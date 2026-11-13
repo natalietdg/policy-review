@@ -45,3 +45,35 @@ export function applyChanges(storage, changes) {
   }
   return { storage: out, conflicts };
 }
+
+// The sentence-level diff between the published page and a draft of it. A block replaced in the same gap is one change
+// (old for new); a block with nothing to replace is an addition placed after the block it follows; a block that is gone
+// is a removal (new text empty). Blocks are matched by exact text, so nothing is guessed about what the author meant.
+export function diffBlocks(before, after) {
+  const a = before.map((b) => b.text);
+  const b = after.map((x) => x.text);
+  const n = a.length;
+  const m = b.length;
+  const lcs = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  const changes = [];
+  let i = 0;
+  let j = 0;
+  let anchor = null;
+  let removed = [];
+  let added = [];
+  const flush = () => {
+    while (removed.length && added.length) changes.push({ oldText: removed.shift(), newText: added.shift() });
+    for (const text of removed) changes.push({ oldText: text, newText: '' });
+    for (const text of added) { changes.push({ oldText: null, newText: text, after: anchor ?? undefined }); anchor = text; }
+    removed = [];
+    added = [];
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) { flush(); anchor = a[i]; i++; j++; }
+    else if (j < m && (i >= n || lcs[i][j + 1] >= lcs[i + 1][j])) { added.push(b[j]); j++; }
+    else { removed.push(a[i]); i++; }
+  }
+  flush();
+  return changes;
+}

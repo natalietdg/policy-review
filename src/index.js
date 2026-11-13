@@ -3,7 +3,7 @@
 // approvals bind to a revision, and a merge against a page that moved on is a conflict, not an overwrite.
 import Resolver from '@forge/resolver';
 import api, { route, storage } from '@forge/api';
-import { applyChanges, blocksOf } from './storage-text.js';
+import { applyChanges, blocksOf, diffBlocks } from './storage-text.js';
 import { approve, isStale, newProposal, receiptsFor, reviewState, revise } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 
@@ -19,6 +19,14 @@ async function readPage(pageId) {
   return { id: page.id, title: page.title, version: page.version?.number ?? 0, storage: page.body?.storage?.value ?? '', status: page.status };
 }
 
+// The person's unpublished draft of the page, read with get-draft=true (same scope as the page itself); null when none.
+async function readDraft(pageId) {
+  const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage&get-draft=true`);
+  if (!res.ok) return null;
+  const page = await res.json();
+  return page.body?.storage?.value ?? null;
+}
+
 async function currentUser() {
   const res = await api.asUser().requestConfluence(route`/wiki/rest/api/user/current`);
   const me = await res.json();
@@ -30,6 +38,25 @@ resolver.define('page', async ({ payload }) => {
   const { pageId } = payload;
   const [page, proposals, receipts, me] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser()]);
   return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me };
+});
+
+// Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
+resolver.define('draft', async ({ payload }) => {
+  const page = await readPage(payload.pageId);
+  const draft = await readDraft(payload.pageId);
+  if (draft === null || draft === page.storage) return { changes: [] };
+  return { changes: diffBlocks(blocksOf(page.storage), blocksOf(draft)) };
+});
+
+// Reviewer search: real people with real account ids, so an approval can be matched to the person who clicks it.
+resolver.define('users', async ({ payload }) => {
+  const query = String(payload.query ?? '').trim();
+  if (query.length < 2) return { users: [] };
+  const cql = `user.fullname~"${query.replace(/"/g, '')}"`;
+  const res = await api.asUser().requestConfluence(route`/wiki/rest/api/search/user?cql=${cql}&limit=8`);
+  if (!res.ok) return { users: [], error: `Confluence ${res.status} searching for people` };
+  const { results = [] } = await res.json();
+  return { users: results.map((r) => ({ accountId: r.user?.accountId, displayName: r.user?.displayName })).filter((u) => u.accountId) };
 });
 
 resolver.define('propose', async ({ payload }) => {

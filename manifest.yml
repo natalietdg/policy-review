@@ -69,5 +69,5 @@ permissions:
   scopes:
     - read:page:confluence
     - write:page:confluence
-    - read:user:confluence
+    - read:user:confluence # /wiki/rest/api/user/current and /search/user; the v1 spec names the classic scopes (read:confluence-user, read:content-details:confluence), the granular mapping is checked at forge lint
     - storage:app

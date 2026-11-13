@@ -5,6 +5,9 @@ import './panel.css';
 import { blame as blameUntyped, reviewState as reviewStateUntyped } from '../../../src/proposals.js';
 const reviewState = reviewStateUntyped as (p: Proposal) => { approved: Reviewer[]; pending: Reviewer[]; ready: boolean };
 const blame = blameUntyped as (receipts: Receipt[], text: string) => Receipt | null;
+import { blocksOf as blocksOfUntyped, diffBlocks as diffBlocksUntyped } from '../../../src/storage-text.js';
+const blocksOf = blocksOfUntyped as (storage: string) => Block[];
+const diffBlocks = diffBlocksUntyped as (before: Block[], after: Block[]) => Change[];
 
 interface Block { tag: string; text: string; heading: string; index: number }
 interface Reviewer { name: string; accountId: string; role: string }
@@ -58,6 +61,16 @@ const DEMO: Data = {
   receipts: [{ id: '1-2:0', proposalId: '1-2', version: 7, oldText: 'Economy class applies to flights under four hours.', newText: 'Economy class applies to flights under six hours.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z' }], mergedBy: 'Sam Lee', mergedAt: '2026-09-30T09:00:00.000Z', effectiveDate: '2026-10-01' }],
 };
 const demo = (): boolean => data === DEMO;
+// The demo's unpublished draft: the allowance edited in the page editor, and one sentence added under Meals.
+const DEMO_DRAFT_STORAGE = DEMO_STORAGE.replace('The allowance is RM 40 per day.', 'The allowance is RM 60 per day, or RM 90 in Singapore.').replace('</p><h2>Receipts</h2>', '</p><p>Breakfast is not claimable when the hotel includes it.</p><h2>Receipts</h2>');
+
+// The proposer's draft, read once per visit to Propose a change; null until read.
+let draft: { changes: Change[]; error?: string } | null = null;
+async function loadDraft(): Promise<void> {
+  if (demo()) draft = { changes: diffBlocks(blocksOf(DEMO_STORAGE), blocksOf(DEMO_DRAFT_STORAGE)) };
+  else draft = (await invoke('draft', { pageId })) as { changes: Change[]; error?: string };
+  render();
+}
 
 async function load(): Promise<void> {
   const params = new URLSearchParams(location.search);
@@ -200,28 +213,92 @@ function proposalView(p: Proposal): HTMLElement[] {
   return parts;
 }
 
+// Propose a change: the sentences that differ between the published page and the proposer's draft, each tickable;
+// one sentence can still be changed by hand. Reviewers are real accounts found by name, so their approvals match.
 function proposeView(): HTMLElement[] {
   const page = data!.page;
+  if (!draft) { setTimeout(() => void loadDraft(), 0); return [el('p', 'muted', 'Reading your unpublished draft of this page…')]; } // after this render, so its own render is not overwritten
+  const parts: HTMLElement[] = [el('p', 'muted', `Version ${page.version} stays in force until every reviewer approves and the proposal merges. Approvals are for the exact wording; editing it asks everyone again.`)];
   const form = el('form', 'form');
+  const wrap = (label: string, field: HTMLElement): HTMLLabelElement => { const l = el('label', undefined, label); l.append(field); return l; };
+
+  const picked = new Set<number>(draft.changes.map((_, i) => i));
+  const changes = el('section', 'changes');
+  if (draft.changes.length) {
+    changes.append(el('h3', undefined, `${draft.changes.length} change${draft.changes.length === 1 ? '' : 's'} in your draft`), el('p', 'small', 'Edited in the page editor and saved as a draft, not published. Untick any that should wait for another proposal.'));
+    draft.changes.forEach((c, i) => {
+      const row = el('label', 'change-row');
+      const tick = el('input'); tick.type = 'checkbox'; tick.checked = true;
+      tick.addEventListener('change', () => { if (tick.checked) picked.add(i); else picked.delete(i); });
+      const body = diffBlock(c, page.blocks);
+      if (!c.newText) body.append(el('p', 'small', 'Removed'));
+      row.append(tick, body);
+      changes.append(row);
+    });
+  } else {
+    changes.append(el('h3', undefined, draft.error ? 'Couldn’t read a draft' : 'No unpublished edits yet'), el('p', 'small', draft.error ?? 'Edit the page as usual and save it as a draft without publishing. Come back here and the changed sentences appear as the proposal.'));
+  }
+  form.append(changes);
+
+  const manual = el('details', 'manual');
+  manual.append(el('summary', undefined, 'Or change one sentence here'));
   const sentence = el('select');
   sentence.append(new Option('Pick the sentence to change', ''));
   for (const b of page.blocks.filter((b) => b.tag === 'p')) sentence.append(new Option(`${b.heading ? b.heading + ' · ' : ''}${b.text}`, b.text));
   const newText = el('textarea'); newText.placeholder = 'The exact new sentence';
+  manual.append(wrap('Sentence', sentence), wrap('Replace it with', newText));
+  form.append(manual);
+
   const title = el('input'); title.placeholder = 'What this proposal does, in one line';
   const effective = el('input'); effective.type = 'date';
-  const reviewers = el('input'); reviewers.placeholder = 'Reviewers: Name (Role), Name (Role)'; reviewers.value = REVIEWERS.map((r) => `${r.name} (${r.role})`).join(', ');
-  const wrap = (label: string, field: HTMLElement): HTMLLabelElement => { const l = el('label', undefined, label); l.append(field); return l; };
+  form.append(wrap('Title', title), wrap('Effective from', effective));
+
+  const reviewers: Reviewer[] = demo() ? REVIEWERS.map((r) => ({ ...r })) : [];
+  const chosen = el('div', 'reviewers');
+  const drawChosen = (): void => {
+    chosen.replaceChildren();
+    for (const r of reviewers) {
+      const chip = el('span', 'chip');
+      const role = el('input', 'role'); role.value = r.role; role.placeholder = 'Role (HR, CFO, Legal)';
+      role.addEventListener('input', () => { r.role = role.value; });
+      chip.append(document.createTextNode(`${r.name} · `), role, button('×', () => { reviewers.splice(reviewers.indexOf(r), 1); drawChosen(); }, 'link'));
+      chosen.append(chip);
+    }
+    if (!reviewers.length) chosen.append(el('span', 'small', 'No reviewers yet'));
+  };
+  drawChosen();
+  const search = el('input'); search.placeholder = 'Add a reviewer by name';
+  const results = el('div', 'results');
+  search.addEventListener('input', async () => {
+    const q = search.value.trim();
+    results.replaceChildren();
+    if (q.length < 2) return;
+    const found = demo()
+      ? REVIEWERS.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name }))
+      : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[]; error?: string }).users;
+    if (!found.length) { results.append(el('span', 'small', 'Nobody found by that name')); return; }
+    for (const u of found) results.append(button(u.displayName, () => {
+      if (!reviewers.some((r) => r.accountId === u.accountId)) reviewers.push({ name: u.displayName, accountId: u.accountId, role: '' });
+      drawChosen(); results.replaceChildren(); search.value = '';
+    }, 'link'));
+  });
+  const who = el('div', 'who-reviews');
+  who.append(chosen, search, results);
+  form.append(wrap('Reviewers · each approves as themselves', who));
+
   const note = el('p', 'small');
-  form.append(wrap('Sentence', sentence), wrap('Replace it with', newText), wrap('Title', title), wrap('Effective from', effective), wrap('Reviewers', reviewers));
   form.append(button('Open the proposal', async () => {
-    if (!sentence.value || !newText.value.trim() || !title.value.trim()) { note.textContent = 'Pick a sentence, write the new one, and give the proposal a title.'; return; }
-    const rs: Reviewer[] = reviewers.value.split(',').map((s) => s.trim()).filter(Boolean).map((s) => { const m = /^(.+?)\s*\((.+)\)$/.exec(s); return { name: m?.[1] ?? s, role: m?.[2] ?? 'Reviewer', accountId: (m?.[1] ?? s).toLowerCase().replace(/\s+/g, '-') }; });
-    const payload = { title: title.value.trim(), changes: [{ oldText: sentence.value, newText: newText.value.trim() }], reviewers: rs, effectiveDate: effective.value || null, reason: '' };
+    const list: Change[] = draft!.changes.filter((_, i) => picked.has(i));
+    if (sentence.value && newText.value.trim()) list.push({ oldText: sentence.value, newText: newText.value.trim() });
+    if (!list.length) { note.textContent = 'Nothing to propose yet: save a draft of the page, or change one sentence below.'; return; }
+    if (!title.value.trim()) { note.textContent = 'Give the proposal a title.'; return; }
+    if (!reviewers.length) { note.textContent = 'Add at least one reviewer.'; return; }
+    const payload = { title: title.value.trim(), changes: list, reviewers: reviewers.map((r) => ({ ...r, role: r.role.trim() || 'Reviewer' })), effectiveDate: effective.value || null, reason: '' };
     const err = await act('propose', payload, () => { data!.proposals.push({ id: `1-${data!.proposals.length + 3}`, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, ...payload }); view = { kind: 'list' }; });
-    if (err) note.textContent = err;
+    if (err) note.textContent = err; else draft = null;
   }, 'button primary'), note);
-  const intro = el('p', 'muted', `Version ${page.version} stays in force until the proposal is approved by every reviewer and merged. Approvals are for the exact wording; editing it asks everyone again.`);
-  return [intro, form];
+  parts.push(form, el('p', 'small', 'After the merge, discard the draft in Confluence so it cannot republish the old wording later.'));
+  return parts;
 }
 
 function blameView(): HTMLElement[] {

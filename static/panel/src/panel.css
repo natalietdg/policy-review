@@ -175,6 +175,17 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .form select, .form input, .form textarea { font: 14px/20px var(--ui); color: var(--fg); background: var(--card); border: 2px solid var(--line); border-radius: 3px; padding: 6px 8px; }
 .form textarea { min-height: 64px; resize: vertical; }
 .form-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.changes { display: grid; gap: 8px; margin-bottom: 12px; }
+.changes h3 { margin: 0; font-size: 14px; }
+.change-row { display: grid; grid-template-columns: 20px 1fr; gap: 8px; align-items: start; }
+.change-row .diff { margin: 0; }
+.manual { margin-bottom: 12px; }
+.manual summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.who-reviews { display: grid; gap: 6px; }
+.reviewers { display: flex; flex-wrap: wrap; gap: 6px; }
+.reviewers .chip { display: inline-flex; align-items: center; gap: 6px; }
+.reviewers input.role { font: inherit; font-size: 12px; width: 9em; padding: 1px 4px; border: 1px solid var(--border); border-radius: 3px; background: inherit; color: inherit; }
+.results { display: flex; flex-wrap: wrap; gap: 8px; }
 .blame { margin-top: 8px; padding: 10px 12px; border-radius: 3px; background: var(--inset); border: 1px solid var(--line); font-size: 13px; }
 .list { list-style: none; margin: 0 0 16px; padding: 0; }
 .list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
