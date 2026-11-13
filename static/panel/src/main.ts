@@ -219,6 +219,7 @@ function proposalView(p: Proposal): HTMLElement[] {
   if (p.scheduled && !p.merged) {
     merge.append(lozenge(p.scheduled.error ? 'Publish stopped' : `Publishes ${longDate(p.scheduled.at)}`, p.scheduled.error ? 'warn' : 'open'));
     merge.append(el('p', 'small', p.scheduled.error ? `Scheduled publish stopped: ${p.scheduled.error}` : `Every reviewer approved revision ${p.revision} and ${p.scheduled.by} approved the merge. The app writes version ${p.baseVersion + 1} on ${longDate(p.scheduled.at)}, unless the page moves first.`));
+    merge.append(button('Cancel the scheduled publish', async () => { const err = await act('unschedule', { proposalId: p.id }, () => { p.scheduled = null; }); if (err) note.textContent = err; }, 'link'), note);
   } else if (!p.merged) {
     if (p.stale) merge.append(button(`Rebase onto version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; p.revision += 1; p.approvals = {}; }); if (err) note.textContent = err; }));
     else {

@@ -49,6 +49,30 @@ modules:
           required: false
           description: "Why the change is proposed"
 
+    - key: get-sentence-receipt
+      name: Where did this sentence come from
+      function: sentenceReceipt
+      actionVerb: GET
+      description: |
+        For an exact sentence on a policy page, returns the receipt that put it there: who proposed it, who approved
+        that wording and when, the version it merged as, and the date it took effect. Returns nothing if there is no receipt.
+      inputs:
+        pageId:
+          title: Page id
+          type: string
+          required: true
+          description: "The Confluence page id"
+        text:
+          title: Sentence
+          type: string
+          required: true
+          description: "The sentence exactly as it appears on the page"
+  rovo:mcp:
+    - key: policy-review-mcp
+      name: Policy review
+      tools:
+        - draft-proposal
+        - get-sentence-receipt
   scheduledTrigger:
     - key: publish-due
       function: publishDue
@@ -63,6 +87,8 @@ function:
     handler: index.handler
   - key: publishDue
     handler: index.publishDue
+  - key: sentenceReceipt
+    handler: index.sentenceReceipt
   - key: draftProposal
     handler: index.draftProposal
 

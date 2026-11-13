@@ -4,7 +4,7 @@
 import Resolver from '@forge/resolver';
 import api, { route, storage } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode } from './storage-text.js';
-import { approve, isStale, newProposal, receiptsFor, reviewState, revise } from './proposals.js';
+import { approve, blame, isStale, newProposal, receiptsFor, reviewState, revise } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 
 const resolver = new Resolver();
@@ -145,6 +145,14 @@ resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.p
   return writeMerge(p, page, me, api.asUser());
 }));
 
+// Cancel a scheduled merge before its date: the approvals stand, the proposal goes back to "ready", nothing was written.
+resolver.define('unschedule', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
+  if (!p.scheduled || p.merged) return { error: 'Nothing is scheduled for this proposal.' };
+  const queue = await readList(SCHEDULED);
+  await storage.set(SCHEDULED, queue.filter((q) => q.proposalId !== p.id));
+  return { proposal: { ...p, scheduled: null } };
+}));
+
 // The hourly trigger: every scheduled merge whose effective date has arrived is written by the app, with the same
 // checks a person's merge gets. A page that moved in the meantime stops the publish and says so on the proposal.
 export async function publishDue() {
@@ -188,6 +196,15 @@ resolver.define('seedSample', async ({ payload }) => {
 });
 
 export const handler = resolver.getDefinitions();
+
+// The Rovo action and MCP tool behind "where did this sentence come from": the receipt, or nothing.
+export async function sentenceReceipt(payload) {
+  const input = payload?.inputs ?? payload ?? {};
+  const { pageId, text } = input;
+  if (!pageId || !text) return { error: 'pageId and text are required' };
+  const receipt = blame(await readList(receiptsKey(pageId)), text.trim());
+  return receipt ? { receipt } : { receipt: null, message: 'No receipt: this sentence predates the app or was edited outside a proposal.' };
+}
 
 // The Rovo action: a held draft. It never has reviewers approved and never merges on its own.
 export async function draftProposal(payload) {
