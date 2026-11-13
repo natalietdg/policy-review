@@ -122,7 +122,7 @@ async function writeMerge(p, page, by, client) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${p.pageId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `Proposal ${p.id} merged, effective ${p.effectiveDate ?? 'on merge'}` } }),
+    body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `${p.title}${p.reason ? ` · ${p.reason}` : ''} · proposal ${p.id.split('-')[1]}, approved by ${reviewState(p).approved.map((r) => r.role).join(', ') || 'nobody'}, effective ${p.effectiveDate ?? 'on merge'}` } }),
   });
   if (!res.ok) return { error: `Confluence ${res.status} writing the page` };
   const written = await res.json();
