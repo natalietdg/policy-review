@@ -27,3 +27,17 @@ Version-bound approval is a commodity on the Marketplace. The parts nobody had w
 ## What's next
 
 Pages that link to the policy marked "needs review" after a merge, with their owners named. A word-level redline for boards.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  C[Confluence page: published + draft] -->|REST v2, as the user| R[Forge resolver]
+  R --> P[Byline modal: proposals, propose, blame]
+  R --> S[(Forge storage: proposals, receipts, read receipts, queue)]
+  R -->|one PUT at merge, version message| C
+  R -->|footer comment to reviewers| C
+  T[Hourly trigger: publish on the effective date] --> R
+  A[Rovo agent: draft, sentence receipt] --> R
+  M[Rovo MCP] --> A
+```
