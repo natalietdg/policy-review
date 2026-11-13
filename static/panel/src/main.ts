@@ -353,6 +353,7 @@ function proposeView(): HTMLElement[] {
     if (!list.length) { note.textContent = 'Nothing to propose yet: save a draft of the page, or change one sentence below.'; return; }
     if (!title.value.trim()) { note.textContent = 'Give the proposal a title.'; return; }
     if (!reviewers.length) { note.textContent = 'Add at least one reviewer.'; return; }
+    if (reviewers.length > 1 && reviewers.some((r) => r.accountId === data!.me.accountId)) { note.textContent = 'You are a reviewer on your own proposal. Either review it alone, or name only other people.'; return; }
     const payload = { title: title.value.trim(), changes: list, reviewers: reviewers.map((r) => ({ ...r, role: r.role.trim() || 'Reviewer' })), effectiveDate: effective.value || null, reason: why.value.trim(), message: message.value.trim() };
     if (demo()) { data!.proposals.push({ id: `1-${data!.proposals.length + 3}`, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }); view = { kind: 'list' }; draft = null; render(); return; }
     // Not through act(): the answer says whether the reviewer comment was posted, and a silent failure is the complaint.

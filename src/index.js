@@ -67,6 +67,8 @@ resolver.define('users', async ({ payload }) => {
 resolver.define('propose', async ({ payload }) => {
   const { pageId, title, changes, reviewers, effectiveDate, reason, message } = payload;
   const [page, me, proposals] = await Promise.all([readPage(pageId), currentUser(), readList(proposalsKey(pageId))]);
+  // A proposer may review their own change only when nobody else is named: a one-person team, not a shortcut past others.
+  if (reviewers.length > 1 && reviewers.some((r) => r.accountId === me.accountId)) return { error: 'You are a reviewer on your own proposal. Either review it alone, or name only other people.' };
   const proposal = newProposal({ id: `${pageId}-${proposals.length + 1}`, pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, at: new Date().toISOString() });
   await storage.set(proposalsKey(pageId), [...proposals, proposal]);
   // Reviewers are told once, in the proposer's words, by a footer comment on the page that mentions each of them.
