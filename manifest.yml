@@ -49,6 +49,11 @@ modules:
           required: false
           description: "Why the change is proposed"
 
+  scheduledTrigger:
+    - key: publish-due
+      function: publishDue
+      interval: hour # a merge approved ahead of its effective date is written on that date, not before
+
 resources:
   - key: panel
     path: static/panel/dist
@@ -56,6 +61,8 @@ resources:
 function:
   - key: resolver
     handler: index.handler
+  - key: publishDue
+    handler: index.publishDue
   - key: draftProposal
     handler: index.draftProposal
 
@@ -69,5 +76,6 @@ permissions:
   scopes:
     - read:page:confluence
     - write:page:confluence
+    - write:comment:confluence # one footer comment mentioning the reviewers when a proposal opens
     - read:user:confluence # /wiki/rest/api/user/current and /search/user; the v1 spec names the classic scopes (read:confluence-user, read:content-details:confluence), the granular mapping is checked at forge lint
     - storage:app

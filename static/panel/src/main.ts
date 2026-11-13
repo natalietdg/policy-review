@@ -12,10 +12,11 @@ const diffBlocks = diffBlocksUntyped as (before: Block[], after: Block[]) => Cha
 interface Block { tag: string; text: string; heading: string; index: number }
 interface Reviewer { name: string; accountId: string; role: string }
 interface Change { oldText: string | null; newText: string; after?: string }
-interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, { name: string; revision: number; at: string }>; held: boolean; createdAt: string; merged: { version: number; at: string; by: string } | null; stale?: boolean }
+interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, { name: string; revision: number; at: string }>; held: boolean; createdAt: string; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; by: string; byId: string; error?: string } | null; stale?: boolean }
 interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; approvedBy: { name: string; role: string; at: string }[]; mergedBy: string; mergedAt: string; effectiveDate: string | null }
 interface Page { id: string; title: string; version: number; storage: string; blocks: Block[] }
-interface Data { page: Page; proposals: Proposal[]; receipts: Receipt[]; me: { accountId: string; displayName: string } }
+interface Ack { name: string; version: number; at: string }
+interface Data { page: Page; proposals: Proposal[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack> }
 
 type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> } };
 let bridge: Bridge | null = null;
@@ -35,6 +36,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return node;
 };
 const when = (iso: string | null): string => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
+const isFuture = (date: string | null): boolean => Boolean(date && date > new Date().toISOString().slice(0, 10));
 const longDate = (iso: string | null): string => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) : 'on merge');
 const lozenge = (text: string, kind: string): HTMLElement => el('span', `lozenge lz-${kind}`, text);
 const button = (text: string, onClick: () => void, className = 'button'): HTMLButtonElement => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
@@ -54,10 +56,11 @@ const DEMO: Data = {
         { oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 60 per day, or RM 90 in Singapore.' },
         { oldText: 'A card statement line is accepted as proof of payment.', newText: 'Any single claim above RM 50 needs an itemised receipt. A card statement line is not a receipt.' },
       ],
-      reviewers: REVIEWERS, approvals: { lim: { name: 'Lim Wei', revision: 1, at: '2026-11-11T10:00:00.000Z' } } },
+      reviewers: REVIEWERS, approvals: { lim: { name: 'Lim Wei', revision: 1, at: '2026-11-11T10:00:00.000Z' }, mei: { name: 'Mei Tan', revision: 1, at: '2026-11-12T08:30:00.000Z' } } }, // demo: Legal and the CFO have approved; HR (you) is the last
     { id: '1-4', pageId: '1', baseVersion: 7, title: 'Align travel class with the new budget', author: 'Rovo', authorId: 'rovo', reason: 'Drafted from the budget page', revision: 1, held: true, createdAt: '2026-11-11T12:00:00.000Z', merged: null, effectiveDate: null,
       changes: [{ oldText: 'Economy class applies to flights under six hours.', newText: 'Economy class applies to flights under eight hours.' }], reviewers: [], approvals: {} },
   ],
+  acks: { lim: { name: 'Lim Wei', version: 7, at: '2026-10-02T09:00:00.000Z' }, sam: { name: 'Sam Lee', version: 6, at: '2026-08-14T09:00:00.000Z' } },
   receipts: [{ id: '1-2:0', proposalId: '1-2', version: 7, oldText: 'Economy class applies to flights under four hours.', newText: 'Economy class applies to flights under six hours.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z' }], mergedBy: 'Sam Lee', mergedAt: '2026-09-30T09:00:00.000Z', effectiveDate: '2026-10-01' }],
 };
 const demo = (): boolean => data === DEMO;
@@ -106,6 +109,7 @@ function header(): HTMLElement[] {
   const bar = el('div', 'tabbar');
   const tabs = [['Proposals', { kind: 'list' } as typeof view], ['Propose a change', { kind: 'propose' } as typeof view], ['Where did this sentence come from?', { kind: 'blame' } as typeof view]] as const;
   for (const [name, target] of tabs) bar.append(button(name, () => { view = target; render(); }, `tab${view.kind === target.kind || (view.kind === 'proposal' && target.kind === 'list') ? ' on' : ''}`));
+  if (view.kind === 'proposal') bar.append(button('Print for approvers outside Confluence', () => window.print(), 'link print'));
   return [crumbs, title, bar];
 }
 
@@ -115,7 +119,7 @@ function listView(): HTMLElement[] {
   for (const p of data!.proposals) {
     const li = el('li');
     const left = button(`${p.title}`, () => { view = { kind: 'proposal', id: p.id }; render(); }, 'link');
-    const state = p.merged ? lozenge(`Merged as v${p.merged.version}`, 'done') : p.held ? lozenge('Held', 'warn') : p.stale ? lozenge('Needs rebase', 'warn') : lozenge(`${reviewState(p).approved.length} of ${p.reviewers.length} approved`, 'open');
+    const state = p.merged ? lozenge(`Merged as v${p.merged.version}`, 'done') : p.scheduled ? lozenge(p.scheduled.error ? 'Publish stopped' : `Publishes ${when(p.scheduled.at)}`, p.scheduled.error ? 'warn' : 'open') : p.held ? lozenge('Held', 'warn') : p.stale ? lozenge('Needs rebase', 'warn') : lozenge(`${reviewState(p).approved.length} of ${p.reviewers.length} approved`, 'open');
     const right = el('span', 'small', `${p.author} · ${when(p.createdAt)} `);
     right.append(state);
     li.append(left, right);
@@ -123,7 +127,26 @@ function listView(): HTMLElement[] {
   }
   if (!data!.proposals.length) parts.push(el('p', 'muted', 'No proposals yet. Propose the first change to this page.'));
   else parts.push(list);
-  return parts;
+  return [readReceipts(), ...parts];
+}
+
+// Read receipts: "I read version 8", kept per person with the version, so the owner sees who last read an older one.
+function readReceipts(): HTMLElement {
+  const v = data!.page.version;
+  const acks = data!.acks ?? {};
+  const mine = acks[data!.me.accountId];
+  const current = Object.values(acks).filter((a) => a.version === v);
+  const older = Object.values(acks).filter((a) => a.version < v);
+  const box = el('section', 'acks');
+  const left = el('div');
+  left.append(el('p', 'label', `Version ${v} is the policy in force`));
+  left.append(el('p', 'small', `${current.length} ${current.length === 1 ? 'person has' : 'people have'} read it${older.length ? ` · last read an older version: ${older.map((a) => `${a.name} (v${a.version})`).join(', ')}` : ''}`));
+  box.append(left);
+  const note = el('p', 'small');
+  if (mine?.version === v) box.append(el('span', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`));
+  else box.append(button(`I’ve read version ${v}`, async () => { const err = await act('ack', { version: v }, () => { data!.acks[data!.me.accountId] = { name: data!.me.displayName, version: v, at: new Date().toISOString() }; }); if (err) note.textContent = err; }));
+  box.append(note);
+  return box;
 }
 
 function diffBlock(change: Change, blocks: Block[]): HTMLElement {
@@ -193,9 +216,23 @@ function proposalView(p: Proposal): HTMLElement[] {
   const merge = el('aside', 'side');
   merge.append(el('p', 'label', p.merged ? 'Merged' : 'When everyone has approved'), el('h3', 'merge-title', p.merged ? `Version ${p.merged.version} · by ${p.merged.by}` : `Merge as version ${p.baseVersion + 1}`), el('p', 'small', p.merged ? `Effective ${longDate(p.effectiveDate)}.` : `Effective ${longDate(p.effectiveDate)}. Version ${page.version} remains the current policy while this proposal is in review.`));
   const note = el('p', 'small');
-  if (!p.merged) {
+  if (p.scheduled && !p.merged) {
+    merge.append(lozenge(p.scheduled.error ? 'Publish stopped' : `Publishes ${longDate(p.scheduled.at)}`, p.scheduled.error ? 'warn' : 'open'));
+    merge.append(el('p', 'small', p.scheduled.error ? `Scheduled publish stopped: ${p.scheduled.error}` : `Every reviewer approved revision ${p.revision} and ${p.scheduled.by} approved the merge. The app writes version ${p.baseVersion + 1} on ${longDate(p.scheduled.at)}, unless the page moves first.`));
+  } else if (!p.merged) {
     if (p.stale) merge.append(button(`Rebase onto version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; p.revision += 1; p.approvals = {}; }); if (err) note.textContent = err; }));
-    else { const b = button(ready ? `Merge version ${p.baseVersion + 1} · effective ${longDate(p.effectiveDate)}` : `Awaiting ${pending.map((r) => r.role).join(' and ') || 'review'}`, async () => { const err = await act('merge', { proposalId: p.id }, () => { p.merged = { version: p.baseVersion + 1, at: new Date().toISOString(), by: me.displayName }; data!.page.version = p.baseVersion + 1; }); if (err) note.textContent = err; }, ready ? 'button primary' : 'button'); b.disabled = !ready; merge.append(b); }
+    else {
+      const future = isFuture(p.effectiveDate);
+      const b = button(ready ? (future ? `Approve the merge · publishes ${longDate(p.effectiveDate)}` : `Merge version ${p.baseVersion + 1} · effective ${longDate(p.effectiveDate)}`) : `Awaiting ${pending.map((r) => r.role).join(' and ') || 'review'}`, async () => {
+        const err = await act('merge', { proposalId: p.id }, () => {
+          if (future) p.scheduled = { at: p.effectiveDate as string, by: me.displayName, byId: me.accountId };
+          else { p.merged = { version: p.baseVersion + 1, at: new Date().toISOString(), by: me.displayName }; data!.page.version = p.baseVersion + 1; }
+        });
+        if (err) note.textContent = err;
+      }, 'button primary');
+      b.disabled = !ready;
+      merge.append(b);
+    }
     merge.append(note);
   }
   side.append(merge);
@@ -286,6 +323,10 @@ function proposeView(): HTMLElement[] {
   who.append(chosen, search, results);
   form.append(wrap('Reviewers · each approves as themselves', who));
 
+  const message = el('textarea'); message.rows = 2;
+  message.value = `A change to ${page.title} needs your review. The current version stays in force until every reviewer approves; nothing is published by this request.`;
+  form.append(wrap('Message to reviewers · posted once as a page comment that mentions them', message));
+
   const note = el('p', 'small');
   form.append(button('Open the proposal', async () => {
     const list: Change[] = draft!.changes.filter((_, i) => picked.has(i));
@@ -293,8 +334,8 @@ function proposeView(): HTMLElement[] {
     if (!list.length) { note.textContent = 'Nothing to propose yet: save a draft of the page, or change one sentence below.'; return; }
     if (!title.value.trim()) { note.textContent = 'Give the proposal a title.'; return; }
     if (!reviewers.length) { note.textContent = 'Add at least one reviewer.'; return; }
-    const payload = { title: title.value.trim(), changes: list, reviewers: reviewers.map((r) => ({ ...r, role: r.role.trim() || 'Reviewer' })), effectiveDate: effective.value || null, reason: '' };
-    const err = await act('propose', payload, () => { data!.proposals.push({ id: `1-${data!.proposals.length + 3}`, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, ...payload }); view = { kind: 'list' }; });
+    const payload = { title: title.value.trim(), changes: list, reviewers: reviewers.map((r) => ({ ...r, role: r.role.trim() || 'Reviewer' })), effectiveDate: effective.value || null, reason: '', message: message.value.trim() };
+    const err = await act('propose', payload, () => { data!.proposals.push({ id: `1-${data!.proposals.length + 3}`, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }); view = { kind: 'list' }; });
     if (err) note.textContent = err; else draft = null;
   }, 'button primary'), note);
   parts.push(form, el('p', 'small', 'After the merge, discard the draft in Confluence so it cannot republish the old wording later.'));

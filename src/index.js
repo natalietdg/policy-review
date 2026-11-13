@@ -3,17 +3,20 @@
 // approvals bind to a revision, and a merge against a page that moved on is a conflict, not an overwrite.
 import Resolver from '@forge/resolver';
 import api, { route, storage } from '@forge/api';
-import { applyChanges, blocksOf, diffBlocks } from './storage-text.js';
+import { applyChanges, blocksOf, diffBlocks, encode } from './storage-text.js';
 import { approve, isStale, newProposal, receiptsFor, reviewState, revise } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 
 const resolver = new Resolver();
 const proposalsKey = (pageId) => `proposals:${pageId}`;
 const receiptsKey = (pageId) => `receipts:${pageId}`;
+const acksKey = (pageId) => `acks:${pageId}`;
+const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for their effective date
 const readList = async (key) => (await storage.get(key)) ?? [];
+const today = () => new Date().toISOString().slice(0, 10);
 
-async function readPage(pageId) {
-  const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
+async function readPage(pageId, client = api.asUser()) {
+  const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
   if (!res.ok) throw new Error(`Confluence ${res.status} reading page ${pageId}`);
   const page = await res.json();
   return { id: page.id, title: page.title, version: page.version?.number ?? 0, storage: page.body?.storage?.value ?? '', status: page.status };
@@ -36,8 +39,8 @@ async function currentUser() {
 // Everything the panel needs in one call.
 resolver.define('page', async ({ payload }) => {
   const { pageId } = payload;
-  const [page, proposals, receipts, me] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser()]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me };
+  const [page, proposals, receipts, me, acks] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId))]);
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me, acks: acks ?? {} };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -60,11 +63,34 @@ resolver.define('users', async ({ payload }) => {
 });
 
 resolver.define('propose', async ({ payload }) => {
-  const { pageId, title, changes, reviewers, effectiveDate, reason } = payload;
+  const { pageId, title, changes, reviewers, effectiveDate, reason, message } = payload;
   const [page, me, proposals] = await Promise.all([readPage(pageId), currentUser(), readList(proposalsKey(pageId))]);
   const proposal = newProposal({ id: `${pageId}-${proposals.length + 1}`, pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, at: new Date().toISOString() });
   await storage.set(proposalsKey(pageId), [...proposals, proposal]);
-  return { proposal };
+  // Reviewers are told once, in the proposer's words, by a footer comment on the page that mentions each of them.
+  let notified = false;
+  if (message?.trim() && reviewers.length) {
+    const mentions = reviewers.map((r) => `<ac:link><ri:user ri:account-id="${r.accountId}" /></ac:link>`).join(' ');
+    const value = `<p>${encode(message.trim())}</p><p>Reviewers: ${mentions}</p><p>Proposal ${proposal.id.split('-')[1]}: ${encode(title)} · ${changes.length} change${changes.length === 1 ? '' : 's'} · open Proposals under the page title.</p>`;
+    const res = await api.asUser().requestConfluence(route`/wiki/api/v2/footer-comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pageId, body: { representation: 'storage', value } }),
+    });
+    notified = res.ok;
+  }
+  return { proposal, notified };
+});
+
+// Read receipts: a person says they read the version in force; stored per person with the version, so a later
+// version shows who last read an older one. Nothing is inferred from page views.
+resolver.define('ack', async ({ payload }) => {
+  const { pageId, version } = payload;
+  const me = await currentUser();
+  const acks = (await storage.get(acksKey(pageId))) ?? {};
+  acks[me.accountId] = { name: me.displayName, version, at: new Date().toISOString() };
+  await storage.set(acksKey(pageId), acks);
+  return { acks };
 });
 
 async function update(pageId, proposalId, fn) {
@@ -89,25 +115,56 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
 
 // Merge: every reviewer approved this revision, the page is still at the base version, every old sentence is still there.
 // Then one page write, one receipt per change, and the proposal closes with the version it became.
-resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
-  const { ready } = reviewState(p);
-  if (!ready) return { error: 'Not every reviewer has approved this revision.' };
-  const [page, me] = await Promise.all([readPage(p.pageId), currentUser()]);
-  if (page.version !== p.baseVersion) return { error: `The page moved to version ${page.version} since this proposal was written against version ${p.baseVersion}. Rebase it first.` };
+// If the effective date is still ahead, the approval is recorded and the write waits for publishDue on that date.
+async function writeMerge(p, page, by, client) {
   const { storage: body, conflicts } = applyChanges(page.storage, p.changes);
   if (conflicts.length) return { error: `${conflicts.length} sentence(s) in this proposal are no longer on the page.`, conflicts };
-  const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${p.pageId}`, {
+  const res = await client.requestConfluence(route`/wiki/api/v2/pages/${p.pageId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `Proposal ${p.id} merged, effective ${p.effectiveDate ?? 'on merge'}` } }),
   });
   if (!res.ok) return { error: `Confluence ${res.status} writing the page` };
   const written = await res.json();
-  const merged = { version: written.version?.number ?? page.version + 1, at: new Date().toISOString(), by: me.displayName, byId: me.accountId };
+  const merged = { version: written.version?.number ?? page.version + 1, at: new Date().toISOString(), by: by.displayName, byId: by.accountId };
   const receipts = await readList(receiptsKey(p.pageId));
   await storage.set(receiptsKey(p.pageId), [...receipts, ...receiptsFor(p, merged)]);
-  return { proposal: { ...p, merged } };
+  return { proposal: { ...p, scheduled: null, merged } };
+}
+
+resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
+  const { ready } = reviewState(p);
+  if (!ready) return { error: 'Not every reviewer has approved this revision.' };
+  const [page, me] = await Promise.all([readPage(p.pageId), currentUser()]);
+  if (page.version !== p.baseVersion) return { error: `The page moved to version ${page.version} since this proposal was written against version ${p.baseVersion}. Rebase it first.` };
+  if (p.effectiveDate && p.effectiveDate > today()) {
+    const queue = await readList(SCHEDULED);
+    await storage.set(SCHEDULED, [...queue.filter((q) => q.proposalId !== p.id), { pageId: p.pageId, proposalId: p.id }]);
+    return { proposal: { ...p, scheduled: { at: p.effectiveDate, by: me.displayName, byId: me.accountId } } };
+  }
+  return writeMerge(p, page, me, api.asUser());
 }));
+
+// The hourly trigger: every scheduled merge whose effective date has arrived is written by the app, with the same
+// checks a person's merge gets. A page that moved in the meantime stops the publish and says so on the proposal.
+export async function publishDue() {
+  const queue = await readList(SCHEDULED);
+  const remaining = [];
+  for (const entry of queue) {
+    const proposals = await readList(proposalsKey(entry.pageId));
+    const i = proposals.findIndex((p) => p.id === entry.proposalId);
+    const p = proposals[i];
+    if (!p || p.merged || !p.scheduled) continue;
+    if (p.scheduled.at > today()) { remaining.push(entry); continue; }
+    const page = await readPage(p.pageId, api.asApp());
+    const result = page.version !== p.baseVersion
+      ? { error: `The page moved to version ${page.version} before the effective date; rebase and approve again.` }
+      : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
+    proposals[i] = result.error ? { ...p, scheduled: { ...p.scheduled, error: result.error } } : result.proposal;
+    await storage.set(proposalsKey(entry.pageId), proposals);
+  }
+  await storage.set(SCHEDULED, remaining);
+}
 
 // Rebase: a stale proposal re-reads the page; sentences still present carry over, missing ones are reported.
 resolver.define('rebase', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {

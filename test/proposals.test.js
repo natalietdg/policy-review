@@ -55,3 +55,12 @@ describe('proposals', () => {
     expect(isStale(base(), 8)).toBe(true);
   });
 });
+
+describe('scheduled merge', () => {
+  it('is not ready to merge again once the approval is waiting for its effective date', () => {
+    let p = base();
+    for (const r of reviewers) p = approve(p, r, '2026-11-11T10:00:00.000Z');
+    expect(reviewState(p).ready).toBe(true);
+    expect(reviewState({ ...p, scheduled: { at: '2026-12-01', by: 'Priya', byId: 'priya' } }).ready).toBe(false);
+  });
+});

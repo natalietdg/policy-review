@@ -9,6 +9,7 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
   approvals: {}, // accountId -> { name, revision, at }
   held, // true for AI drafts: never merges until a person edits or approves it
   createdAt: at,
+  scheduled: null, // { at: effective date, by, byId }: approved to merge, written on that date by the app
   merged: null, // { version, at, by, byId }
 });
 
@@ -25,7 +26,7 @@ export function approve(proposal, reviewer, at) {
 export function reviewState(proposal) {
   const approved = proposal.reviewers.filter((r) => proposal.approvals[r.accountId]?.revision === proposal.revision);
   const pending = proposal.reviewers.filter((r) => proposal.approvals[r.accountId]?.revision !== proposal.revision);
-  return { approved, pending, ready: pending.length === 0 && !proposal.held && !proposal.merged };
+  return { approved, pending, ready: pending.length === 0 && !proposal.held && !proposal.merged && !proposal.scheduled };
 }
 
 // The receipt written at merge: one per change, so a sentence on the page can be traced to who proposed it,
