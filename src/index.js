@@ -13,7 +13,9 @@ const receiptsKey = (pageId) => `receipts:${pageId}`;
 const acksKey = (pageId) => `acks:${pageId}`;
 const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for their effective date
 const readList = async (key) => (await storage.get(key)) ?? [];
-const today = () => new Date().toISOString().slice(0, 10);
+// The calendar date where the approver is: their timezone offset is stored with the schedule, so "1 December" means
+// their 1 December, not UTC's. Offset is minutes behind UTC, as the browser reports it.
+const today = (tzOffsetMinutes = 0) => new Date(Date.now() - tzOffsetMinutes * 60000).toISOString().slice(0, 10);
 
 async function readPage(pageId, client = api.asUser()) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
@@ -137,10 +139,11 @@ resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.p
   if (!ready) return { error: 'Not every reviewer has approved this revision.' };
   const [page, me] = await Promise.all([readPage(p.pageId), currentUser()]);
   if (page.version !== p.baseVersion) return { error: `The page moved to version ${page.version} since this proposal was written against version ${p.baseVersion}. Rebase it first.` };
-  if (p.effectiveDate && p.effectiveDate > today()) {
+  const tz = Number(payload.tzOffsetMinutes) || 0;
+  if (p.effectiveDate && p.effectiveDate > today(tz)) {
     const queue = await readList(SCHEDULED);
     await storage.set(SCHEDULED, [...queue.filter((q) => q.proposalId !== p.id), { pageId: p.pageId, proposalId: p.id }]);
-    return { proposal: { ...p, scheduled: { at: p.effectiveDate, by: me.displayName, byId: me.accountId } } };
+    return { proposal: { ...p, scheduled: { at: p.effectiveDate, by: me.displayName, byId: me.accountId, tzOffsetMinutes: tz } } };
   }
   return writeMerge(p, page, me, api.asUser());
 }));
@@ -163,7 +166,7 @@ export async function publishDue() {
     const i = proposals.findIndex((p) => p.id === entry.proposalId);
     const p = proposals[i];
     if (!p || p.merged || !p.scheduled) continue;
-    if (p.scheduled.at > today()) { remaining.push(entry); continue; }
+    if (p.scheduled.at > today(p.scheduled.tzOffsetMinutes ?? 0)) { remaining.push(entry); continue; }
     const page = await readPage(p.pageId, api.asApp());
     const result = page.version !== p.baseVersion
       ? { error: `The page moved to version ${page.version} before the effective date; rebase and approve again.` }

@@ -242,7 +242,7 @@ function proposalView(p: Proposal): HTMLElement[] {
     else {
       const future = isFuture(p.effectiveDate);
       const b = button(ready ? (future ? `Approve the merge · publishes ${longDate(p.effectiveDate)}` : `Merge version ${p.baseVersion + 1} · effective ${longDate(p.effectiveDate)}`) : `Awaiting ${pending.map((r) => r.role).join(' and ') || 'review'}`, async () => {
-        const err = await act('merge', { proposalId: p.id }, () => {
+        const err = await act('merge', { proposalId: p.id, tzOffsetMinutes: new Date().getTimezoneOffset() }, () => {
           if (future) p.scheduled = { at: p.effectiveDate as string, by: me.displayName, byId: me.accountId };
           else { p.merged = { version: p.baseVersion + 1, at: new Date().toISOString(), by: me.displayName }; data!.page.version = p.baseVersion + 1; }
         });
@@ -305,8 +305,9 @@ function proposeView(): HTMLElement[] {
   form.append(manual);
 
   const title = el('input'); title.placeholder = 'What this proposal does, in one line';
+  const why = el('input'); why.placeholder = 'Why this change, in one line; it goes into the page history';
   const effective = el('input'); effective.type = 'date';
-  form.append(wrap('Title', title), wrap('Effective from', effective));
+  form.append(wrap('Title', title), wrap('Why', why), wrap('Effective from', effective));
 
   const reviewers: Reviewer[] = demo() ? REVIEWERS.map((r) => ({ ...r })) : [];
   const chosen = el('div', 'reviewers');
@@ -352,9 +353,14 @@ function proposeView(): HTMLElement[] {
     if (!list.length) { note.textContent = 'Nothing to propose yet: save a draft of the page, or change one sentence below.'; return; }
     if (!title.value.trim()) { note.textContent = 'Give the proposal a title.'; return; }
     if (!reviewers.length) { note.textContent = 'Add at least one reviewer.'; return; }
-    const payload = { title: title.value.trim(), changes: list, reviewers: reviewers.map((r) => ({ ...r, role: r.role.trim() || 'Reviewer' })), effectiveDate: effective.value || null, reason: '', message: message.value.trim() };
-    const err = await act('propose', payload, () => { data!.proposals.push({ id: `1-${data!.proposals.length + 3}`, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }); view = { kind: 'list' }; });
-    if (err) note.textContent = err; else draft = null;
+    const payload = { title: title.value.trim(), changes: list, reviewers: reviewers.map((r) => ({ ...r, role: r.role.trim() || 'Reviewer' })), effectiveDate: effective.value || null, reason: why.value.trim(), message: message.value.trim() };
+    if (demo()) { data!.proposals.push({ id: `1-${data!.proposals.length + 3}`, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }); view = { kind: 'list' }; draft = null; render(); return; }
+    // Not through act(): the answer says whether the reviewer comment was posted, and a silent failure is the complaint.
+    const result = (await invoke('propose', { pageId, ...payload })) as { error?: string; notified?: boolean };
+    if (result.error) { note.textContent = result.error; return; }
+    draft = null;
+    await reload();
+    if (!result.notified && payload.message) { const warn = el('p', 'error', 'The proposal is open, but the comment to the reviewers could not be posted. Tell them yourself.'); panel.prepend(warn); }
   }, 'button primary'), note);
   parts.push(form, el('p', 'small', 'After the merge, discard the draft in Confluence so it cannot republish the old wording later.'));
   return parts;
