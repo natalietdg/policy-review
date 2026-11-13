@@ -250,3 +250,6 @@ body { font: 14px/21px var(--ui); }
 .reviewer:last-child { padding-bottom: 0; }
 .merge-title { margin: 6px 0 4px; font: 600 18px/26px var(--ui); }
 .held { margin-top: 24px; padding: 14px 20px; }
+.section-head { align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.section-head h2 { flex: none; }
+.stale .button, .hero .pick, .hero .button { background: var(--button); color: var(--fg); }
