@@ -253,3 +253,12 @@ body { font: 14px/21px var(--ui); }
 .section-head { align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .section-head h2 { flex: none; }
 .stale .button, .hero .pick, .hero .button { background: var(--button); color: var(--fg); }
+
+/* Policy banner: same shape as the Jira hero, status first. */
+.hero-label { color: var(--next-bar); font-weight: 700; letter-spacing: 0.06em; }
+.hero-meta { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--next-muted); }
+.hero-q { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--next-fg); white-space: pre; }
+.hero-q-label { font: 600 11px/16px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; color: var(--next-muted); margin-right: 8px; }
+.before-key { font: 500 14px/20px var(--ui); }
+.before-key .key { color: var(--next-fg); }
+.review { margin-top: -8px; }

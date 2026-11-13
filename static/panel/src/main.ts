@@ -42,6 +42,7 @@ const lozenge = (text: string, kind: string): HTMLElement => el('span', `lozenge
 const button = (text: string, onClick: () => void, className = 'button'): HTMLButtonElement => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 const initials = (name: string): string => name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase();
 const avatar = (name: string): HTMLElement => el('span', 'avatar', initials(name));
+const label = (text: string, className = 'label'): HTMLElement => el('p', className, text);
 
 // Outside Confluence the panel shows the expense policy demo: one proposal under review, one held draft, one old receipt.
 const DEMO_STORAGE = '<p>This policy covers expenses claimed by staff while working away from their usual place of work.</p><h2>Meals</h2><p>Staff may claim meals while travelling for work.</p><p>The allowance is RM 40 per day.</p><h2>Receipts</h2><p>Claims are submitted in the expenses tool within 30 days.</p><p>A card statement line is accepted as proof of payment.</p><h2>Travel</h2><p>Economy class applies to flights under six hours.</p>';
@@ -170,18 +171,36 @@ function proposalView(p: Proposal): HTMLElement[] {
   const { approved, pending, ready } = reviewState(p);
   const parts: HTMLElement[] = [];
 
-  const strip = el('div', 'strip');
-  const inForce = el('div'); inForce.append(el('p', 'label', 'In force now'), el('p', 'strip-value', `Version ${page.version}`));
-  const after = el('div'); after.append(el('p', 'label', 'After approval and merge'), el('p', 'strip-value', p.merged ? `Version ${p.merged.version} (merged ${when(p.merged.at)})` : `Version ${p.baseVersion + 1}`));
-  const eff = el('div', 'strip-right'); eff.append(el('p', 'label', 'Effective from'), el('p', 'strip-value', longDate(p.effectiveDate)));
-  strip.append(inForce, el('span', 'arrow', '→'), after, eff);
-  parts.push(strip);
+  // The banner: where this proposal stands and what happens next, then the version it changes and from when.
+  const hero = el('section', 'hero');
+  const left = el('div', 'hero-main');
+  const stateText = p.merged ? `Merged as version ${p.merged.version}`
+    : p.scheduled ? (p.scheduled.error ? 'Publish stopped' : `Approved · publishes ${longDate(p.scheduled.at)}`)
+    : p.held ? 'Held: an AI draft, waiting for a person'
+    : p.stale ? `Needs a rebase onto version ${page.version}`
+    : ready ? `Ready to merge · effective ${longDate(p.effectiveDate)}`
+    : `Waiting on ${pending.map((r) => r.role).join(' and ')}`;
+  left.append(label(p.merged ? 'Merged' : 'Status', 'label hero-label'), el('h2', 'hero-title', stateText));
+  const meta = el('p', 'hero-meta');
+  meta.append(avatar(p.author), document.createTextNode(`${p.author} · ${when(p.createdAt)} · ${p.changes.length} change${p.changes.length === 1 ? '' : 's'} · revision ${p.revision}`));
+  left.append(meta);
+  const signs = el('p', 'hero-q');
+  signs.append(el('span', 'hero-q-label', 'Sign-offs'), document.createTextNode(p.reviewers.map((r) => `${r.role} ${p.approvals[r.accountId]?.revision === p.revision ? '✓' : '·'}`).join('   ') || 'none named'));
+  left.append(signs);
+  hero.append(left);
+  const right = el('div', 'hero-before');
+  right.append(label('Version'));
+  const v = el('p', 'before-key');
+  v.append(el('b', 'key', `${page.version} in force`), document.createTextNode(p.merged ? ` → ${p.merged.version} merged ${when(p.merged.at)}` : ` → ${p.baseVersion + 1} after merge`));
+  right.append(v, el('p', 'small', `Effective ${longDate(p.effectiveDate)}${p.merged ? '' : ` · version ${page.version} stays the policy until then`}`));
+  hero.append(right);
+  parts.push(hero);
 
   const mine = p.reviewers.find((r) => r.accountId === me.accountId);
   if (mine && !p.merged && !p.held && pending.some((r) => r.accountId === me.accountId)) {
     const box = el('section', 'review');
     const text = el('div');
-    text.append(el('p', 'label', `Your review · ${me.displayName} · ${mine.role}`), el('h2', undefined, `${p.changes.length} change${p.changes.length === 1 ? '' : 's'} need your sign-off.`), el('p', 'small', `${approved.map((r) => r.role).join(', ') || 'Nobody'} approved. ${pending.map((r) => r.role).join(' and ')} still pending.`));
+    text.append(el('p', 'label', `Your review · ${me.displayName} · ${mine.role}`), el('h2', undefined, 'Your sign-off is the one missing.'), el('p', 'small', `${approved.map((r) => r.role).join(', ') || 'Nobody'} approved. ${pending.map((r) => r.role).join(' and ')} still pending.`));
     const actions = el('div', 'review-actions');
     const note = el('p', 'small');
     actions.append(button(`Approve revision ${p.revision} ✓`, async () => { const err = await act('approve', { proposalId: p.id }, () => { p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, 'button primary'), button('Request changes', () => { view = { kind: 'propose' }; render(); }, 'link'), note);
@@ -212,7 +231,7 @@ function proposalView(p: Proposal): HTMLElement[] {
   }
   side.append(signoff);
   const merge = el('aside', 'side');
-  merge.append(el('p', 'label', p.merged ? 'Merged' : 'When everyone has approved'), el('h3', 'merge-title', p.merged ? `Version ${p.merged.version} · by ${p.merged.by}` : `Merge as version ${p.baseVersion + 1}`), el('p', 'small', p.merged ? `Effective ${longDate(p.effectiveDate)}.` : `Effective ${longDate(p.effectiveDate)}. Version ${page.version} remains the current policy while this proposal is in review.`));
+  merge.append(el('p', 'label', p.merged ? 'Merged' : 'Merge'), el('h3', 'merge-title', p.merged ? `Version ${p.merged.version} · by ${p.merged.by}` : `As version ${p.baseVersion + 1}`), el('p', 'small', p.merged ? `Effective ${longDate(p.effectiveDate)}.` : 'One page write, after every reviewer has approved this wording.'));
   const note = el('p', 'small');
   if (p.scheduled && !p.merged) {
     merge.append(lozenge(p.scheduled.error ? 'Publish stopped' : `Publishes ${longDate(p.scheduled.at)}`, p.scheduled.error ? 'warn' : 'open'));
