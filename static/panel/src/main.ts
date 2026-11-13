@@ -169,8 +169,6 @@ function proposalView(p: Proposal): HTMLElement[] {
   const me = data!.me;
   const { approved, pending, ready } = reviewState(p);
   const parts: HTMLElement[] = [];
-  const sub = el('p', 'small', `Proposal ${p.id.split('-')[1]} · revision ${p.revision} · proposed by ${p.author} · ${when(p.createdAt)}${p.reason ? ` · ${p.reason}` : ''}`);
-  parts.push(sub);
 
   const strip = el('div', 'strip');
   const inForce = el('div'); inForce.append(el('p', 'label', 'In force now'), el('p', 'strip-value', `Version ${page.version}`));
@@ -193,16 +191,13 @@ function proposalView(p: Proposal): HTMLElement[] {
 
   const grid = el('div', 'grid');
   const main = el('div', 'main');
-  const head = el('div', 'section-head'); head.append(el('h2', undefined, 'What changes'), el('span', 'small', `Proposal ${p.id.split('-')[1]} · revision ${p.revision}`));
+  const head = el('div', 'section-head'); head.append(el('h2', undefined, 'What changes'), el('span', 'small', `${p.author} · ${when(p.createdAt)} · revision ${p.revision}${p.reason ? ` · ${p.reason}` : ''}`));
   main.append(head);
   for (const change of p.changes) {
     const card = el('article', 'card');
     const anchor = page.blocks.find((b) => b.text === (change.oldText ?? change.after));
     const ch = el('div', 'card-head'); ch.append(el('span', 'label', anchor?.heading || 'Page'), lozenge(change.oldText ? 'Updated' : 'New requirement', change.oldText ? 'indeterminate' : 'done'));
     card.append(ch, diffBlock(change, page.blocks));
-    const signs = el('div', 'signs');
-    for (const r of p.reviewers) signs.append(el('span', p.approvals[r.accountId]?.revision === p.revision ? 'ok' : undefined, `${r.role} ${p.approvals[r.accountId]?.revision === p.revision ? '✓' : 'pending'}`));
-    card.append(signs);
     main.append(card);
   }
   const side = el('div', 'sidebar');
@@ -243,7 +238,7 @@ function proposalView(p: Proposal): HTMLElement[] {
   grid.append(main, side);
   parts.push(grid);
 
-  const held = data!.proposals.filter((h) => h.held && !h.merged);
+  const held = data!.proposals.filter((h) => h.held && !h.merged && view.kind === 'list');
   if (held.length) {
     const box = el('section', 'held');
     box.append(el('h3', undefined, 'Held for human review'));
