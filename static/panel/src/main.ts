@@ -120,7 +120,9 @@ async function load(): Promise<void> {
 async function loadBoard(): Promise<void> {
   const result = (await invoke('pages')) as { pages: PageRow[]; last: string | null };
   pagesList = result.pages;
-  pageId = result.last && pagesList.some((p) => p.pageId === result.last) ? result.last : (pagesList[0]?.pageId ?? '');
+  // The page the person came from opens even with no proposal yet: decisions pinned from Jira live there too.
+  if (result.last && !pagesList.some((p) => p.pageId === result.last)) pagesList = [{ pageId: result.last, title: 'This page', open: 0, total: 0 }, ...pagesList];
+  pageId = result.last ?? (pagesList[0]?.pageId ?? '');
   if (!pageId) { data = null; render(); return; }
   await reload();
   const open = data!.proposals.find((p) => !p.merged && !p.held);
@@ -815,6 +817,8 @@ function popupView(): HTMLElement[] {
   // One line for the read receipt: the popup has a fixed height, so the full box lives on the board.
   const v = data!.page.version; const mine = (data!.acks ?? {})[data!.me.accountId];
   const ack = mine?.version === v ? el('p', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`) : button(`I’ve read version ${v}`, async () => { await act('ack', { version: v }, () => { data!.acks[data!.me.accountId] = { name: data!.me.displayName, version: v, at: new Date().toISOString() }; }); }, 'link');
+  const decisions = data!.decisions?.length ?? 0;
+  if (decisions) status.append(document.createTextNode(` · ${decisions} decision${decisions === 1 ? '' : 's'} from Jira touch${decisions === 1 ? 'es' : ''} this page`));
   return [row, status, ack];
 }
 

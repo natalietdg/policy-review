@@ -31,4 +31,14 @@ Demo without Confluence: `cd static/panel && npx vite preview` then `/?demo`, `/
 
 ## Scopes and storage
 
-`read:page:confluence`, `write:page:confluence`, `write:comment:confluence`, `read:user:confluence`, `storage:app`. Proposals, receipts, read receipts and the publish queue live in Forge storage on your site. The page itself is written only at merge, with a version message that says what changed, why, who approved it and from when. No outbound calls.
+`read:page:confluence`, `write:page:confluence`, `write:comment:confluence`, `read:user:confluence`, `read:jira-work`, `write:jira-work`, `storage:app`. Proposals, receipts, read receipts, the publish queue, channel webhooks and Slack pairings live in Forge storage on your site. The page itself is written only at merge, with a version message that says what changed, why, who approved it and from when. Outbound calls go only to the Slack and Teams webhooks you paste; inbound is one Slack-signed web trigger for the Approve button.
+
+## Slack, Teams and Jira
+
+Out: every proposal, approval, rewording, merge and scheduled publish posts one line to the Slack and Teams webhooks pasted on the board. The Slack post for a proposal carries the changed sentences and an Approve button for that exact revision; a press after a rewording is refused.
+
+In: the Approve button. Slack signs the press, the presser must have pasted their own Slack member ID on the board, and must be a named reviewer. The approval binds to the revision like on the board.
+
+Jira: when a merge lands, every Jira issue the page names through a Jira macro gets one comment ("confirm this issue still complies") and an issue property that Petal for Jira shows as "Policy changed". The reverse direction, a Jira decision pinned to this page, shows on the board as "Decisions touching this page".
+
+Setup, once per site: a Slack app with an incoming webhook, interactivity pointed at the "Slack request URL" shown on the board, and its signing secret pasted there. The slash command `/decided` belongs to Petal for Jira and points at that app's own URL.

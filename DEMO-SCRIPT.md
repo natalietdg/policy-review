@@ -17,7 +17,8 @@ Add two reviewers by name, set roles, a title, one line of why, effective date D
 
 ## 1:10 Review (40 s)
 
-As a reviewer (second account or say so): open the page, Proposals, the proposal. Point at the banner: "Waiting on HR and CFO". The review box: "Your sign-off is the one missing". Approve.
+Show the Slack post: the two sentences, "waiting on HR and CFO", the Approve button. Press it as the CFO: the channel answers "approved by CFO · still waiting on HR".
+As the HR reviewer (second account or say so): open the page, Proposals, the proposal. Point at the banner: "Waiting on HR and CFO". The review box: "Your sign-off is the one missing". Approve.
 "Approval is for this exact wording. If the proposer edits a word, every approval drops and they are asked again."
 Show it: as the proposer, edit the proposal wording; the sign-offs reset.
 
@@ -45,4 +46,4 @@ Rovo: "Where did the sentence 'The allowance is RM 60 per day' come from?" It an
 
 ## 4:10 Close (30 s)
 
-"Approvals bound to the wording, a receipt per sentence, and an effective date that is not the approval date. Five scopes. Nothing leaves Atlassian."
+"Approvals bound to the wording, from the board or from the Slack button, a receipt per sentence, and an effective date that is not the approval date. The only thing that leaves Atlassian is one line per event to the channel you chose."

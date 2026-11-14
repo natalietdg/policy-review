@@ -12,9 +12,11 @@ You change a policy by editing the page like you always have, and the edit becom
 
 Every merged sentence gets a receipt: who proposed it, who approved it with their role, when it merged, from when it applies. Pick any live sentence and read where it came from. The version message in Confluence history carries the title, the why, the approvers and the date. Readers sign the version they read; owners see who last read an older one. Print for approvers outside Confluence. Rovo can draft a proposal, held until a person edits it.
 
+The review reaches people where they are. Every proposal, approval, merge and scheduled publish posts one line to Slack and Teams; the Slack post carries the changed sentences and an Approve button bound to that exact revision, pressed by a named reviewer who paired their own Slack ID. When a policy merges, every Jira issue the page names is told to confirm it still complies.
+
 ## How we built it
 
-Forge: a content byline item opening a Custom UI modal, a resolver over the Confluence REST v2 API as the user (page and draft reads, one page write at merge, a footer comment to reviewers), an hourly scheduled trigger for merges waiting on their date, Forge storage for proposals and receipts. A sentence-level diff over storage format with tests. A Rovo agent with two actions, also over Rovo MCP.
+Forge: a content byline item opening a Custom UI modal, a resolver over the Confluence REST v2 API as the user (page and draft reads, one page write at merge, a footer comment to reviewers), an hourly scheduled trigger for merges waiting on their date, Forge storage for proposals and receipts, Slack and Teams webhooks for the outbound line, and a Slack-signed web trigger for the Approve button. A sentence-level diff over storage format with tests. A Rovo agent with two actions, also over Rovo MCP.
 
 ## Challenges
 
