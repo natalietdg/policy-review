@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approve, blame, isStale, newProposal, receiptsFor, reviewState, revise } from '../src/proposals.js';
+import { object, withdrawObjection, approve, blame, isStale, newProposal, receiptsFor, reviewState, revise } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -62,5 +62,15 @@ describe('scheduled merge', () => {
     for (const r of reviewers) p = approve(p, r, '2026-11-11T10:00:00.000Z');
     expect(reviewState(p).ready).toBe(true);
     expect(reviewState({ ...p, scheduled: { at: '2026-12-01', by: 'Priya', byId: 'priya' } }).ready).toBe(false);
+  });
+  it('an objection holds the merge, drops that approval, and approving again withdraws it', () => {
+    const p = newProposal({ id: '1-9', pageId: '1', baseVersion: 1, title: 't', author: 'a', authorId: 'a', changes: [], reviewers: [{ name: 'Nat', accountId: 'n', role: 'HR' }], at: 'now' });
+    const approved = approve(p, p.reviewers[0], 'now');
+    expect(reviewState(approved).ready).toBe(true);
+    const objected = object(approved, p.reviewers[0], 'wrong number', 'later');
+    expect(reviewState(objected)).toMatchObject({ ready: false, objected: [p.reviewers[0]] });
+    expect(objected.approvals.n).toBeUndefined();
+    expect(reviewState(withdrawObjection(objected, 'n')).objected).toEqual([]);
+    expect(reviewState(approve(objected, p.reviewers[0], 'again')).ready).toBe(true);
   });
 });

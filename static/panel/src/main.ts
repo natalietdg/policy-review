@@ -12,7 +12,7 @@ const diffBlocks = diffBlocksUntyped as (before: Block[], after: Block[]) => Cha
 interface Block { tag: string; text: string; heading: string; index: number }
 interface Reviewer { name: string; accountId: string; role: string }
 interface Change { oldText: string | null; newText: string; after?: string }
-interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, { name: string; revision: number; at: string }>; held: boolean; createdAt: string; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; by: string; byId: string; error?: string } | null; stale?: boolean }
+interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, { name: string; revision: number; at: string }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; held: boolean; createdAt: string; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; by: string; byId: string; error?: string } | null; stale?: boolean }
 interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; approvedBy: { name: string; role: string; at: string }[]; mergedBy: string; mergedAt: string; effectiveDate: string | null }
 interface Page { id: string; title: string; version: number; storage: string; blocks: Block[] }
 interface Ack { name: string; version: number; at: string }
@@ -126,6 +126,8 @@ async function loadBoard(): Promise<void> {
   pageId = result.last ?? (pagesList[0]?.pageId ?? '');
   if (!pageId) { data = null; render(); return; }
   await reload();
+  const placeholder = pagesList.find((r) => r.pageId === pageId && r.title === 'This page');
+  if (placeholder && data) placeholder.title = data.page.title;
   const open = data!.proposals.find((p) => !p.merged && !p.held);
   boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' };
   render();
@@ -170,7 +172,7 @@ function listView(): HTMLElement[] {
   for (const p of data!.proposals) {
     const li = el('li');
     const left = button(`${p.title}`, () => { view = { kind: 'proposal', id: p.id }; render(); }, 'link');
-    const state = p.merged ? lozenge(`Merged as v${p.merged.version}`, 'done') : p.scheduled ? lozenge(p.scheduled.error ? 'Publish stopped' : `Publishes ${when(p.scheduled.at)}`, p.scheduled.error ? 'warn' : 'open') : p.held ? lozenge('Held', 'warn') : p.stale ? lozenge('Needs rebase', 'warn') : lozenge(`${reviewState(p).approved.length} of ${p.reviewers.length} approved`, 'open');
+    const state = p.merged ? lozenge(`Merged as v${p.merged.version}`, 'done') : p.scheduled ? lozenge(p.scheduled.error ? 'Publish stopped' : `Publishes ${when(p.scheduled.at)}`, p.scheduled.error ? 'warn' : 'open') : p.held ? lozenge('Held', 'warn') : p.stale ? lozenge('Needs rebase', 'warn') : Object.keys(p.objections ?? {}).length ? lozenge('Objection', 'warn') : lozenge(`${reviewState(p).approved.length} of ${p.reviewers.length} approved`, 'open');
     const right = el('span', 'small', `${p.author} · ${when(p.createdAt)} `);
     right.append(state);
     li.append(left, right);
@@ -215,7 +217,7 @@ function diffBlock(change: Change, blocks: Block[]): HTMLElement {
 function proposalView(p: Proposal): HTMLElement[] {
   const page = data!.page;
   const me = data!.me;
-  const { approved, pending, ready } = reviewState(p);
+  const { approved, pending, ready, objected } = reviewState(p) as { approved: Reviewer[]; pending: Reviewer[]; ready: boolean; objected: Reviewer[] };
   const parts: HTMLElement[] = [];
 
   // The banner: where this proposal stands and what happens next, then the version it changes and from when.
@@ -225,6 +227,7 @@ function proposalView(p: Proposal): HTMLElement[] {
     : p.scheduled ? (p.scheduled.error ? 'Publish stopped' : `Approved · publishes ${longDate(p.scheduled.at)}`)
     : p.held ? 'Held: an AI draft, waiting for a person'
     : p.stale ? `Needs a rebase onto version ${page.version}`
+    : objected.length ? `Objection from ${objected.map((r) => r.role).join(' and ')}`
     : ready ? `Ready to merge · effective ${longDate(p.effectiveDate)}`
     : `Waiting on ${pending.map((r) => r.role).join(' and ')}`;
   left.append(label(p.merged ? 'Merged' : 'Status', 'label hero-label'), el('h2', 'hero-title', stateText));
@@ -232,8 +235,9 @@ function proposalView(p: Proposal): HTMLElement[] {
   meta.append(avatar(p.author), document.createTextNode(`${p.author} · ${when(p.createdAt)} · ${p.changes.length} change${p.changes.length === 1 ? '' : 's'} · revision ${p.revision}`));
   left.append(meta);
   const signs = el('p', 'hero-q');
-  signs.append(el('span', 'hero-q-label', 'Sign-offs'), document.createTextNode(p.reviewers.map((r) => `${r.role} ${p.approvals[r.accountId]?.revision === p.revision ? '✓' : '·'}`).join('   ') || 'none named'));
+  signs.append(el('span', 'hero-q-label', 'Sign-offs'), document.createTextNode(p.reviewers.map((r) => `${r.role} ${p.objections?.[r.accountId] ? '✗' : p.approvals[r.accountId]?.revision === p.revision ? '✓' : '·'}`).join('   ') || 'none named'));
   left.append(signs);
+  for (const r of objected) { const o = el('p', 'before-quote'); o.append(el('q', undefined, p.objections![r.accountId].reason), document.createTextNode(` · ${r.role} (${r.name}) · ${when(p.objections![r.accountId].at)}`)); left.append(o); }
   hero.append(left);
   const right = el('div', 'hero-before');
   right.append(label('Version'));
@@ -244,14 +248,23 @@ function proposalView(p: Proposal): HTMLElement[] {
   parts.push(hero);
 
   const mine = p.reviewers.find((r) => r.accountId === me.accountId);
-  if (mine && !p.merged && !p.held && pending.some((r) => r.accountId === me.accountId)) {
+  const myObjection = p.objections?.[me.accountId];
+  if (mine && !p.merged && !p.held && (myObjection || pending.some((r) => r.accountId === me.accountId))) {
     const box = el('section', 'review');
     const text = el('div');
-    text.append(el('p', 'label', `Your review · ${me.displayName} · ${mine.role}`), el('h2', undefined, 'Your sign-off is the one missing.'), el('p', 'small', `${approved.map((r) => r.role).join(', ') || 'Nobody'} approved. ${pending.map((r) => r.role).join(' and ')} still pending.`));
+    text.append(el('p', 'label', `Your review · ${me.displayName} · ${mine.role}`), el('h2', undefined, myObjection ? 'You objected. The merge waits on you.' : 'Your sign-off is the one missing.'), el('p', 'small', myObjection ? `“${myObjection.reason}” · ${when(myObjection.at)}` : `${approved.map((r) => r.role).join(', ') || 'Nobody'} approved. ${pending.map((r) => r.role).join(' and ')} still pending.`));
     const actions = el('div', 'review-actions');
     const note = el('p', 'small');
-    actions.append(button(`Approve revision ${p.revision} ✓`, async () => { const err = await act('approve', { proposalId: p.id }, () => { p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, 'button primary'), button('Request changes', () => { view = { kind: 'propose' }; render(); }, 'link'), note);
-    box.append(text, actions);
+    // No: one line of reason. It drops your approval, holds the merge and tells the proposer on the page.
+    const objectForm = el('div', 'compose form'); objectForm.style.display = 'none'; // the class sets display, so hidden alone would lose
+    const reason = el('textarea'); reason.rows = 2; reason.placeholder = 'Why not, in one line';
+    const send = button('Object', async () => { const err = await act('object', { proposalId: p.id, reason: reason.value.trim() }, () => { p.objections = { ...(p.objections ?? {}), [me.accountId]: { name: me.displayName, role: mine.role, reason: reason.value.trim(), at: new Date().toISOString() } }; delete p.approvals[me.accountId]; }); if (err) note.textContent = err; }, 'button');
+    const cancelObject = button('Cancel', () => { objectForm.style.display = 'none'; }, 'link');
+    const objectRow = el('div', 'compose-actions'); objectRow.append(send, cancelObject);
+    objectForm.append(reason, objectRow);
+    if (myObjection) actions.append(button('Withdraw my objection', async () => { const err = await act('withdrawObjection', { proposalId: p.id }, () => { delete p.objections![me.accountId]; }); if (err) note.textContent = err; }, 'button'), button(`Approve revision ${p.revision} ✓`, async () => { const err = await act('approve', { proposalId: p.id }, () => { delete p.objections![me.accountId]; p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, 'link'), note);
+    else actions.append(button(`Approve revision ${p.revision} ✓`, async () => { const err = await act('approve', { proposalId: p.id }, () => { p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, 'button primary'), button('Object', () => { objectForm.style.display = ''; reason.focus(); }, 'link'), button('Request changes', () => { view = { kind: 'propose' }; render(); }, 'link'), note);
+    box.append(text, actions, objectForm);
     parts.push(box);
   }
 
@@ -654,7 +667,7 @@ function exportBlock(): HTMLElement {
 }
 // Channels, two halves. Site half (admin page only): the Slack and Teams webhooks and the Slack signing secret.
 // Person half (board / My focus): link my Slack with the code Slack gave me. Nothing about who-is-who is inferred.
-interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null }
+interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null; suggested?: { slackUserId: string; from: string } | null }
 const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
 const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 function channelsAdmin(): HTMLElement {
@@ -686,7 +699,7 @@ function channelsAdmin(): HTMLElement {
   });
   const disconnect = linkButton('Disconnect all', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
   const row = el('div', 'compose-actions'); row.append(save, disconnect);
-  block.append(status, slack, teams, signing, row, inbound, el('p', 'small muted', 'Out: every proposal, approval, rewording, merge and scheduled publish posts one line to Slack and Teams. In: the Approve button on the Slack post approves as the paired reviewer.'));
+  block.append(status, slack, teams, signing, row, inbound, el('p', 'small muted', 'Out: every proposal, approval, rewording, merge and scheduled publish posts one line to Slack and Teams. In: the Approve button on the Slack post approves as the paired reviewer.'), el('p', 'small muted', 'The signing secret is kept per Forge app, so it is pasted here and on Petal for Jira’s admin page. There is no shared store between two apps for a secret.'));
   void refresh();
   return block;
 }
@@ -695,8 +708,15 @@ function channelsMine(): HTMLElement {
   block.append(el('p', 'label', 'Channels'));
   const status = el('p', 'small', demo() ? 'Slack connected · Teams connected · you are linked as U02ABCDEF.' : 'Checking…');
   const code = field('Pairing code from Slack, or your member ID', 'text');
+  const found = el('p', 'small'); found.hidden = true;
   const show = (s: ChannelSettings): void => {
     status.textContent = `${s.slackUserId ? `You are linked as ${s.slackUserId}` : 'Your Slack is not linked'} · site webhooks: Slack ${s.slack ? 'set' : 'not set'}, Teams ${s.teams ? 'set' : 'not set'} (an admin's, under Settings → Policy review channels).`;
+    found.replaceChildren(); found.hidden = !s.suggested;
+    if (s.suggested) {
+      const id = s.suggested.slackUserId;
+      const use = linkButton('Use it', () => { void (async () => { const r = (await invoke('pairSlack', { slackUserId: id })) as { error?: string }; if (r.error) status.textContent = r.error; await refresh(); })(); });
+      found.append(document.createTextNode(`Found your Slack link from ${s.suggested.from}: ${id} · `), use);
+    }
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const link = linkButton('Link', async () => {
@@ -710,7 +730,7 @@ function channelsMine(): HTMLElement {
   });
   const unlink = linkButton('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
   const row = el('div', 'compose-actions'); row.append(link, unlink);
-  block.append(status, code, row, el('p', 'small muted', 'Press Approve in Slack once; it answers with a 6-character code. Type the code here and that approval is recorded. Already linked in Petal for Jira? Paste the same member ID. Nothing is matched by name or email.'));
+  block.append(status, found, code, row, el('p', 'small muted', 'Press Approve in Slack once; it answers with a 6-character code. Type the code here and that approval is recorded. Already linked in Petal for Jira? Paste the same member ID. Nothing is matched by name or email.'));
   void refresh();
   return block;
 }
@@ -719,11 +739,12 @@ function channelsMine(): HTMLElement {
 function proposalRail(p: Proposal): HTMLElement[] {
   const page = data!.page;
   const me = data!.me;
-  const { approved, pending, ready } = reviewState(p);
+  const { approved, pending, ready, objected } = reviewState(p) as { approved: Reviewer[]; pending: Reviewer[]; ready: boolean; objected: Reviewer[] };
   const out: HTMLElement[] = [];
   const stateText = p.merged ? `Merged as version ${p.merged.version}`
     : p.scheduled ? (p.scheduled.error ? 'Publish stopped' : `Approved · publishes ${longDate(p.scheduled.at)}`)
     : p.stale ? `Needs a rebase onto version ${page.version}`
+    : objected.length ? `Objection from ${objected.map((r) => r.role).join(' and ')}`
     : ready ? `Ready to merge · effective ${longDate(p.effectiveDate)}`
     : `Waiting on ${pending.map((r) => r.role).join(' and ')}`;
   const status = el('div', 'rail-block status');
@@ -741,15 +762,25 @@ function proposalRail(p: Proposal): HTMLElement[] {
   out.push(status);
   const mine = p.reviewers.find((r) => r.accountId === me.accountId);
   const note = el('p', 'small');
-  if (mine && !p.merged && !p.held && pending.some((r) => r.accountId === me.accountId)) {
+  const myObjection = p.objections?.[me.accountId];
+  if (mine && !p.merged && !p.held && (myObjection || pending.some((r) => r.accountId === me.accountId))) {
     const box = el('div', 'rail-block review');
-    box.append(el('p', 'label', `Your sign-off · ${mine.role}`), el('p', undefined, `${approved.map((r) => r.role).join(', ') || 'Nobody'} approved. ${pending.map((r) => r.role).join(' and ')} still pending.`));
+    box.append(el('p', 'label', `Your sign-off · ${mine.role}`), el('p', undefined, myObjection ? `You objected: “${myObjection.reason}” · ${when(myObjection.at)}. The merge waits on you.` : `${approved.map((r) => r.role).join(', ') || 'Nobody'} approved. ${pending.map((r) => r.role).join(' and ')} still pending.`));
     const read = p.changes.filter((_, i) => seen.has(`${p.id}:${i}`)).length;
     const allRead = read >= p.changes.length;
-    const approveButton = button(allRead ? `Approve revision ${p.revision} ✓` : `Approve · ${read} of ${p.changes.length} read`, async () => { const err = await act('approve', { proposalId: p.id }, () => { p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, 'button primary');
+    const approveButton = button(allRead ? `Approve revision ${p.revision} ✓` : `Approve · ${read} of ${p.changes.length} read`, async () => { const err = await act('approve', { proposalId: p.id }, () => { if (p.objections) delete p.objections[me.accountId]; p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, myObjection ? 'button' : 'button primary');
     approveButton.disabled = !allRead;
     if (!allRead) box.append(el('p', 'small', 'Scroll past each marked change to approve.'));
-    box.append(approveButton, note);
+    // The no: one line of reason. It drops your approval, holds the merge and tells the proposer on the page.
+    const objectForm = el('div', 'compose form'); objectForm.style.display = 'none';
+    const reason = el('textarea'); reason.rows = 2; reason.placeholder = 'Why not, in one line';
+    const send = button('Object', async () => { const err = await act('object', { proposalId: p.id, reason: reason.value.trim() }, () => { p.objections = { ...(p.objections ?? {}), [me.accountId]: { name: me.displayName, role: mine.role, reason: reason.value.trim(), at: new Date().toISOString() } }; delete p.approvals[me.accountId]; }); if (err) note.textContent = err; }, 'button');
+    const objectRow = el('div', 'compose-actions'); objectRow.append(send, button('Cancel', () => { objectForm.style.display = 'none'; }, 'link'));
+    objectForm.append(reason, objectRow);
+    const actions = el('div', 'compose-actions');
+    if (myObjection) actions.append(button('Withdraw my objection', async () => { const err = await act('withdrawObjection', { proposalId: p.id }, () => { if (p.objections) delete p.objections[me.accountId]; }); if (err) note.textContent = err; }, 'button primary'), approveButton);
+    else actions.append(approveButton, button('Object', () => { objectForm.style.display = ''; reason.focus(); }, 'link'));
+    box.append(actions, objectForm, note);
     out.push(box);
   }
   const signs = el('div', 'rail-block');

@@ -7,6 +7,7 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
   effectiveDate: effectiveDate ?? null,
   revision: 1,
   approvals: {}, // accountId -> { name, revision, at }
+  objections: {}, // accountId -> { name, role, reason, at }: a reviewer's no, which holds the merge until withdrawn
   held, // true for AI drafts: never merges until a person edits or approves it
   createdAt: at,
   scheduled: null, // { at: effective date, by, byId }: approved to merge, written on that date by the app
@@ -15,18 +16,34 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
 
 // Editing the wording makes a new revision; every approval was for the old wording, so none carries over.
 export function revise(proposal, changes, at) {
-  return { ...proposal, changes, revision: proposal.revision + 1, approvals: {}, held: false, revisedAt: at };
+  return { ...proposal, changes, revision: proposal.revision + 1, approvals: {}, objections: {}, held: false, revisedAt: at };
 }
 
+// Approving withdraws your own objection: the two are answers to the same question about this wording.
 export function approve(proposal, reviewer, at) {
-  return { ...proposal, approvals: { ...proposal.approvals, [reviewer.accountId]: { name: reviewer.name, revision: proposal.revision, at } } };
+  const objections = { ...(proposal.objections ?? {}) };
+  delete objections[reviewer.accountId];
+  return { ...proposal, objections, approvals: { ...proposal.approvals, [reviewer.accountId]: { name: reviewer.name, revision: proposal.revision, at } } };
+}
+
+export function object(proposal, reviewer, reason, at) {
+  const approvals = { ...proposal.approvals };
+  delete approvals[reviewer.accountId];
+  return { ...proposal, approvals, objections: { ...(proposal.objections ?? {}), [reviewer.accountId]: { name: reviewer.name, role: reviewer.role, reason, at } } };
+}
+
+export function withdrawObjection(proposal, accountId) {
+  const objections = { ...(proposal.objections ?? {}) };
+  delete objections[accountId];
+  return { ...proposal, objections };
 }
 
 // Who has approved this revision, who is still pending, and whether the proposal can merge.
 export function reviewState(proposal) {
   const approved = proposal.reviewers.filter((r) => proposal.approvals[r.accountId]?.revision === proposal.revision);
   const pending = proposal.reviewers.filter((r) => proposal.approvals[r.accountId]?.revision !== proposal.revision);
-  return { approved, pending, ready: pending.length === 0 && !proposal.held && !proposal.merged && !proposal.scheduled };
+  const objected = proposal.reviewers.filter((r) => proposal.objections?.[r.accountId]);
+  return { approved, pending, objected, ready: pending.length === 0 && objected.length === 0 && !proposal.held && !proposal.merged && !proposal.scheduled };
 }
 
 // The receipt written at merge: one per change, so a sentence on the page can be traced to who proposed it,

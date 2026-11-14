@@ -6,7 +6,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { approve, blame, isStale, newProposal, receiptsFor, reviewState, revise } from './proposals.js';
+import { approve, object, withdrawObjection, blame, isStale, newProposal, receiptsFor, reviewState, revise } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -38,7 +38,8 @@ const approveBlocks = async (text, p) => {
     ...p.changes.slice(0, SHOWN_CHANGES).map((c) => ({ type: 'section', text: { type: 'mrkdwn', text: `• ${c.newText}${c.oldText ? `\n    _was: ${c.oldText}_` : ''}` } })),
     hidden
       ? { type: 'section', text: { type: 'mrkdwn', text: `_+${hidden} more change${hidden === 1 ? '' : 's'} not shown here._ ${board ? `<${board}|Read all ${p.changes.length} on the board>` : 'Read all of them on the board'} before approving.` } }
-      : { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: `Approve revision ${p.revision}` }, action_id: 'approve', value: `${p.pageId}|${p.id}|${p.revision}` }] },
+      : { type: 'context', elements: [{ type: 'mrkdwn', text: `All ${p.changes.length} change${p.changes.length === 1 ? ' is' : 's are'} above. Approving here counts as having read ${p.changes.length === 1 ? 'it' : 'them'}, the same as scrolling past ${p.changes.length === 1 ? 'it' : 'them'} on the board.` }] },
+    ...(hidden ? [] : [{ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: `Approve revision ${p.revision}` }, action_id: 'approve', value: `${p.pageId}|${p.id}|${p.revision}` }] }]),
   ];
 };
 const today = (tzOffsetMinutes = 0) => new Date(Date.now() - tzOffsetMinutes * 60000).toISOString().slice(0, 10);
@@ -102,7 +103,8 @@ async function tellJira(p, page, merged, client) {
       await client.requestJira(route`/rest/api/3/issue/${key}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] } }) });
       const res = await client.requestJira(route`/rest/api/3/issue/${key}/properties/${POLICY_FLAGS}`);
       const flags = res.ok ? ((await res.json()).value?.flags ?? []) : [];
-      flags.push({ pageId: p.pageId, title: page.title, version: merged.version, effectiveDate: p.effectiveDate ?? null, proposal: p.title, at: merged.at, by: merged.by });
+      const first = p.changes[0];
+      flags.push({ pageId: p.pageId, title: page.title, version: merged.version, effectiveDate: p.effectiveDate ?? null, proposal: p.title, proposalId: p.id, change: first ? { newText: first.newText, oldText: first.oldText ?? null, more: p.changes.length - 1 } : null, at: merged.at, by: merged.by });
       await client.requestJira(route`/rest/api/3/issue/${key}/properties/${POLICY_FLAGS}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flags }) });
     } catch { /* the page is merged; telling Jira is best effort */ }
   }
@@ -117,13 +119,13 @@ async function currentUser() {
 const APP_ID = '03d8c463-ecf3-4653-a460-343157c75f5d'; // manifest app.id; the board lives at /wiki/apps/{appId}/{envId}/board
 resolver.define('channelSettings', async ({ context }) => {
   if (context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/wiki/apps/${APP_ID}/${context.environmentId}/board`);
-  return channelSettings((await currentUser()).accountId);
+  return channelSettings((await currentUser()).accountId, 'Policy review');
 });
 resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: 'Policy review' }) : { error: 'Channels are set by a Confluence admin under Settings → Policy review.' }));
 // Linking replays the Approve press that Slack was holding, as the reviewer who just linked, and tells the channel.
 resolver.define('pairSlack', async ({ payload }) => {
   const me = await currentUser();
-  const paired = await pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId });
+  const paired = await pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId, appName: 'Policy review' });
   if (paired.error || !paired.pending) return paired;
   const done = await approveFromSlack({ accountId: me.accountId, name: me.displayName }, paired.pending);
   if (done.error) return { slackUserId: paired.slackUserId, replayed: done.error };
@@ -230,6 +232,27 @@ resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.
   return { proposal: next };
 }));
 
+// A reviewer's no. One line of reason, posted on the page mentioning the proposer, and the merge waits until the
+// objection is withdrawn or the wording is revised. Approving later withdraws it.
+resolver.define('object', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
+  const me = await currentUser();
+  const reviewer = p.reviewers.find((r) => r.accountId === me.accountId);
+  if (!reviewer) return { error: 'Only a named reviewer can object to this proposal.' };
+  const reason = (payload.reason ?? '').trim();
+  if (!reason) return { error: 'Say why, in one line.' };
+  if (p.merged || p.scheduled) return { error: 'This proposal is already merged or scheduled.' };
+  const next = object(p, reviewer, reason, new Date().toISOString());
+  if (p.authorId && p.authorId !== 'rovo') await postComment(p.pageId, `<p>${mention(p.authorId)} ${encode(reviewer.role)} (${encode(reviewer.name)}) objects to “${encode(p.title)}”: ${encode(reason)}. The merge waits until it is withdrawn or the wording is revised.</p>`);
+  await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · proposal ${number(p)} “${p.title}” · objection from ${names([reviewer])}: ${reason}`);
+  return { proposal: next };
+}));
+resolver.define('withdrawObjection', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
+  const me = await currentUser();
+  if (!p.objections?.[me.accountId]) return { error: 'You have no objection on this proposal.' };
+  const next = withdrawObjection(p, me.accountId);
+  await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · proposal ${number(p)} “${p.title}” · objection withdrawn by ${me.displayName}`);
+  return { proposal: next };
+}));
 resolver.define('approve', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const me = await currentUser();
   const reviewer = p.reviewers.find((r) => r.accountId === me.accountId);
@@ -251,7 +274,7 @@ async function tellAudience(p, page, merged, client) {
   const audience = await readList(audienceKey(p.pageId));
   if (!audience.length) return [];
   try {
-    await postComment(p.pageId, `<p>${audience.map((a) => mention(a.accountId)).join(' ')} version ${merged.version} of “${encode(page.title)}” is in force${p.effectiveDate ? ` from ${p.effectiveDate}` : ''}: “${encode(p.title)}”. Please read it and press “I've read version ${merged.version}” on the Policy review board.</p>`, client);
+    await postComment(p.pageId, `<p>${audience.map((a) => mention(a.accountId)).join(' ')} version ${merged.version} of “${encode(page.title)}” is in force${p.effectiveDate ? ` from ${p.effectiveDate}` : ''}: “${encode(p.title)}”. Please read it, then press “I've read version ${merged.version}” in the byline popup on this page, or on the Policy review board.</p>`, client);
   } catch { /* the merge is done; telling the audience is best effort */ }
   return audience;
 }

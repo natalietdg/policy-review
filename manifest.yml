@@ -133,5 +133,6 @@ permissions:
     - write:comment:confluence
     - read:user:confluence
     - storage:app
+    - read:jira-user
     - read:jira-work
     - write:jira-work
