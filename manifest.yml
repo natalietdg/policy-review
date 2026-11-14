@@ -7,11 +7,13 @@ modules:
       viewportContainer: modal
       viewportSize: large
       title: Proposals
-      tooltip: Propose an exact change to this page, review it while the current version stays in force, merge with a receipt.
+      tooltip: Propose an exact change to this page, review it while the current
+        version stays in force, merge with a receipt.
   rovo:agent:
     - key: policy-review-agent
       name: Policy review
-      description: Drafts a proposal for an exact wording change on a policy page. Drafts are held until a person reviews them; the agent never merges.
+      description: Drafts a proposal for an exact wording change on a policy page.
+        Drafts are held until a person reviews them; the agent never merges.
       prompt: |
         You help people propose precise wording changes to a Confluence policy page using the draft-proposal action.
         Always quote the exact current sentence you would replace and the exact new sentence. Never claim a change is approved or in force.
@@ -26,7 +28,8 @@ modules:
       name: Draft a held proposal for a policy page
       function: draftProposal
       actionVerb: CREATE
-      description: Creates a proposal that replaces one exact sentence of a page with another. It is held until a person reviews it.
+      description: Creates a proposal that replaces one exact sentence of a page with
+        another. It is held until a person reviews it.
       inputs:
         pageId:
           title: Page id
@@ -78,30 +81,31 @@ modules:
       function: publishDue
       interval: hour # a merge approved ahead of its effective date is written on that date, not before
 
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: publishDue
+      handler: index.publishDue
+    - key: sentenceReceipt
+      handler: index.sentenceReceipt
+    - key: draftProposal
+      handler: index.draftProposal
+
 resources:
   - key: panel
     path: static/panel/dist
 
-function:
-  - key: resolver
-    handler: index.handler
-  - key: publishDue
-    handler: index.publishDue
-  - key: sentenceReceipt
-    handler: index.sentenceReceipt
-  - key: draftProposal
-    handler: index.draftProposal
-
 app:
-  # Replaced by `forge register` on first deploy; the placeholder keeps `forge lint` honest until then.
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/03d8c463-ecf3-4653-a460-343157c75f5d
   runtime:
     name: nodejs22.x
 
 permissions:
   scopes:
+    - read:confluence-user
+    - read:content-details:confluence
     - read:page:confluence
     - write:page:confluence
-    - write:comment:confluence # one footer comment mentioning the reviewers when a proposal opens
-    - read:user:confluence # /wiki/rest/api/user/current and /search/user; the v1 spec names the classic scopes (read:confluence-user, read:content-details:confluence), the granular mapping is checked at forge lint
+    - write:comment:confluence
+    - read:user:confluence
     - storage:app
