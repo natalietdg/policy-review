@@ -227,7 +227,7 @@ function proposalView(p: Proposal): HTMLElement[] {
   right.append(label('Version'));
   const v = el('p', 'before-key');
   v.append(el('b', 'key', `${page.version} in force`), document.createTextNode(p.merged ? ` → ${p.merged.version} merged ${when(p.merged.at)}` : ` → ${p.baseVersion + 1} after merge`));
-  right.append(v, el('p', 'small', `Effective ${longDate(p.effectiveDate)}${p.merged ? '' : ` · version ${page.version} stays the policy until then`}`));
+  right.append(v, el('p', 'small', `Effective ${longDate(p.effectiveDate)}`));
   hero.append(right);
   parts.push(hero);
 
@@ -266,11 +266,11 @@ function proposalView(p: Proposal): HTMLElement[] {
   }
   side.append(signoff);
   const merge = el('aside', 'side');
-  merge.append(el('p', 'label', p.merged ? 'Merged' : 'Merge'), el('h3', 'merge-title', p.merged ? `Version ${p.merged.version} · by ${p.merged.by}` : `As version ${p.baseVersion + 1}`), el('p', 'small', p.merged ? `Effective ${longDate(p.effectiveDate)}.` : 'One page write, after every reviewer has approved this wording.'));
+  merge.append(el('p', 'label', p.merged ? 'Merged' : 'Merge'), el('h3', 'merge-title', p.merged ? `Version ${p.merged.version} · by ${p.merged.by}` : `As version ${p.baseVersion + 1}`), el('p', 'small', p.merged ? `Effective ${longDate(p.effectiveDate)}.` : ''));
   const note = el('p', 'small');
   if (p.scheduled && !p.merged) {
     merge.append(lozenge(p.scheduled.error ? 'Publish stopped' : `Publishes ${longDate(p.scheduled.at)}`, p.scheduled.error ? 'warn' : 'open'));
-    merge.append(el('p', 'small', p.scheduled.error ? `Scheduled publish stopped: ${p.scheduled.error}` : `Every reviewer approved revision ${p.revision} and ${p.scheduled.by} approved the merge. The app writes version ${p.baseVersion + 1} on ${longDate(p.scheduled.at)}, unless the page moves first.`));
+    merge.append(el('p', 'small', p.scheduled.error ? `Scheduled publish stopped: ${p.scheduled.error}` : `Writes version ${p.baseVersion + 1} on ${longDate(p.scheduled.at)}.`));
     merge.append(button('Cancel the scheduled publish', async () => { const err = await act('unschedule', { proposalId: p.id }, () => { p.scheduled = null; }); if (err) note.textContent = err; }, 'link'), note);
   } else if (!p.merged) {
     if (p.stale) merge.append(button(`Rebase onto version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; p.revision += 1; p.approvals = {}; }); if (err) note.textContent = err; }));
@@ -308,14 +308,14 @@ function proposalView(p: Proposal): HTMLElement[] {
 function proposeView(): HTMLElement[] {
   const page = data!.page;
   if (!draft) { setTimeout(() => void loadDraft(), 0); return [el('p', 'muted', 'Reading your unpublished draft of this page…')]; } // after this render, so its own render is not overwritten
-  const parts: HTMLElement[] = [el('p', 'muted', `Version ${page.version} stays in force until every reviewer approves and the proposal merges. Approvals are for the exact wording; editing it asks everyone again.`)];
+  const parts: HTMLElement[] = [el('p', 'muted', `Version ${page.version} is in force. Approvals are for the exact wording.`)];
   const form = el('form', 'form');
   const wrap = (label: string, field: HTMLElement): HTMLLabelElement => { const l = el('label', undefined, label); l.append(field); return l; };
 
   const picked = new Set<number>(draft.changes.map((_, i) => i));
   const changes = el('section', 'changes');
   if (draft.changes.length) {
-    changes.append(el('h3', undefined, `${draft.changes.length} change${draft.changes.length === 1 ? '' : 's'} in your draft`), el('p', 'small', 'Edited in the page editor and saved as a draft, not published. Untick any that should wait for another proposal.'));
+    changes.append(el('h3', undefined, `${draft.changes.length} change${draft.changes.length === 1 ? '' : 's'} in your draft`), el('p', 'small', 'From your unpublished draft.'));
     draft.changes.forEach((c, i) => {
       const row = el('label', 'change-row');
       const tick = el('input'); tick.type = 'checkbox'; tick.checked = true;
@@ -378,7 +378,7 @@ function proposeView(): HTMLElement[] {
   form.append(wrap('Reviewers · each approves as themselves', who));
 
   const message = el('textarea'); message.rows = 2;
-  message.value = `A change to ${page.title} needs your review. The current version stays in force until every reviewer approves; nothing is published by this request.`;
+  message.value = `A change to ${page.title} needs your review.`;
   form.append(wrap('Message to reviewers · posted once as a page comment that mentions them', message));
 
   const note = el('p', 'small');
@@ -574,7 +574,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const row = (k: string, v: string | HTMLElement): void => { kv.append(el('dt', undefined, k)); const dd = el('dd'); if (typeof v === 'string') dd.textContent = v; else dd.append(v); kv.append(dd); };
   row('By', `${p.author} · ${when(p.createdAt)} · revision ${p.revision}`);
   if (p.reason) row('Why', p.reason);
-  row('Effective', `${longDate(p.effectiveDate)}${p.merged ? '' : ` · version ${page.version} stays until then`}`);
+  row('Effective', longDate(p.effectiveDate));
   const jump = el('span', 'jumps');
   p.changes.forEach((c, i) => { const under = page.blocks.find((b) => b.text === (c.oldText ?? c.after))?.heading; const a = el('a', undefined, `${under ? under + ' · ' : ''}${(c.newText || c.oldText || '').slice(0, 42)}${(c.newText || c.oldText || '').length > 42 ? '…' : ''}`); a.href = `#change-${i}`; a.addEventListener('click', (e) => { e.preventDefault(); document.getElementById(`change-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }); jump.append(a); });
   row(`${p.changes.length} change${p.changes.length === 1 ? '' : 's'}`, jump);
@@ -597,7 +597,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const mnote = el('p', 'small');
   if (p.merged) merge.append(el('p', undefined, `Version ${p.merged.version} · by ${p.merged.by}`));
   else if (p.scheduled) {
-    merge.append(el('p', 'small', p.scheduled.error ? `Scheduled publish stopped: ${p.scheduled.error}` : `The app writes version ${p.baseVersion + 1} on ${longDate(p.scheduled.at)}, unless the page moves first.`));
+    merge.append(el('p', 'small', p.scheduled.error ? `Scheduled publish stopped: ${p.scheduled.error}` : `Writes version ${p.baseVersion + 1} on ${longDate(p.scheduled.at)}.`));
     merge.append(button('Cancel the scheduled publish', async () => { const err = await act('unschedule', { proposalId: p.id }, () => { p.scheduled = null; }); if (err) mnote.textContent = err; }, 'link'));
   } else if (p.stale) merge.append(button(`Rebase onto version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; p.revision += 1; p.approvals = {}; }); if (err) mnote.textContent = err; }));
   else {
@@ -622,7 +622,7 @@ function proposeRail(ticks: Set<number>): HTMLElement[] {
   if (!draft) { setTimeout(() => void loadDraft(), 0); return [el('p', 'small', 'Reading your unpublished draft…')]; }
   const out: HTMLElement[] = [];
   const head = el('div', 'rail-block');
-  head.append(el('p', 'label', 'Propose'), el('p', undefined, draft.changes.length ? `${draft.changes.length} change${draft.changes.length === 1 ? '' : 's'} in your draft, marked on the page. Untick any that should wait.` : (draft.error ?? 'No unpublished edits yet. Edit the page as usual, close without publishing, and come back.')));
+  head.append(el('p', 'label', 'Propose'), el('p', undefined, draft.changes.length ? `${draft.changes.length} change${draft.changes.length === 1 ? '' : 's'} in your draft, marked on the page.` : (draft.error ?? 'No unpublished edits yet. Edit the page as usual, close without publishing, and come back.')));
   out.push(head);
   const form = el('div', 'rail-block form');
   const title = el('input'); title.placeholder = 'Title, one line';
@@ -643,7 +643,7 @@ function proposeRail(ticks: Set<number>): HTMLElement[] {
     if (!seen.size) results.append(el('span', 'small', 'Nobody found by that name'));
   });
   const who = el('div', 'who-reviews'); who.append(chosen, search, results);
-  const message = el('textarea'); message.rows = 2; message.value = `A change to ${page.title} needs your review. The current version stays in force until every reviewer approves.`;
+  const message = el('textarea'); message.rows = 2; message.value = `A change to ${page.title} needs your review.`;
   const note = el('p', 'small');
   form.append(wrap('Title', title), wrap('Why', why), wrap('Effective from', effective), wrap('Reviewers', who), wrap('Message to reviewers', message));
   form.append(button('Open the proposal', async () => {
@@ -688,7 +688,7 @@ function render(): void {
     parts.push(seed);
   }
   const foot = el('div', 'foot');
-  foot.append(el('span', 'small', `${data.receipts.length} receipt${data.receipts.length === 1 ? '' : 's'} on this page · version ${data.page.version} in force`), el('span', 'small', 'Approvals bind to the wording. The page is written once, at merge.'));
+  foot.append(el('span', 'small', `${data.receipts.length} receipt${data.receipts.length === 1 ? '' : 's'} on this page · version ${data.page.version} in force`), el('span', 'small', ''));
   parts.push(foot);
   panel.replaceChildren(...parts);
 }
