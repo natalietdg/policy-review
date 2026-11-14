@@ -262,3 +262,9 @@ body { font: 14px/21px var(--ui); }
 .before-key { font: 500 14px/20px var(--ui); }
 .before-key .key { color: var(--next-fg); }
 .review { margin-top: -8px; }
+
+/* Inside Forge the iframe fills its modal or panel with no gutter of its own, so the panel carries one. The demo page
+   wrapper already pads the body, so it drops it. */
+.panel { padding: 20px 28px 28px; }
+body.demo .panel { padding: 12px 0 24px; }
+.modal-backdrop { padding: 48px 28px; }
