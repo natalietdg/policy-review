@@ -18,7 +18,7 @@ interface Page { id: string; title: string; version: number; storage: string; bl
 interface Ack { name: string; version: number; at: string }
 interface Data { page: Page; proposals: Proposal[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack> }
 
-type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> } };
+type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> }; router: { navigate: (url: string) => Promise<void> } };
 let bridge: Bridge | null = null;
 const invoke = async (key: string, payload?: Record<string, unknown>): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).invoke(key, payload);
 const getContext = async (): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.getContext();
@@ -28,6 +28,13 @@ let pageId = '';
 let spaceId = '';
 let data: Data | null = null;
 let view: { kind: 'list' } | { kind: 'proposal'; id: string } | { kind: 'propose' } | { kind: 'blame' } = { kind: 'list' };
+// Surfaces: the byline popup (a summary that opens the board) and the board itself (a global page the app owns).
+let surface: 'popup' | 'board' | 'modal' = 'modal';
+let appPath = ''; // /wiki/apps/{appId}/{envId}, parsed from the extension id, for the popup to open the board
+interface PageRow { pageId: string; title: string; open: number; total: number }
+let pagesList: PageRow[] = [];
+let boardMode: { kind: 'read' } | { kind: 'proposal'; id: string } | { kind: 'propose' } = { kind: 'read' };
+let picked: Block | null = null; // the sentence clicked on the board, for its receipt
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
@@ -81,16 +88,43 @@ async function load(): Promise<void> {
   // Published as a Claude artifact: a global marks demo mode and the hash picks the view (#proposal, #propose, #blame).
   const host = window as unknown as { __PETAL_DEMO__?: string };
   if (host.__PETAL_DEMO__) document.body.classList.add('demo');
-  if (host.__PETAL_DEMO__ && !params.has('demo')) { params.set('demo', '1'); const v = location.hash.slice(1); if (v === 'propose' || v === 'blame') params.set('view', v); }
+  if (host.__PETAL_DEMO__ && !params.has('demo')) { params.set('demo', '1'); const v = location.hash.slice(1); params.set('view', ['board', 'popup', 'propose', 'blame', 'proposal'].includes(v) ? v : 'board'); }
   const theme = params.get('theme');
   if (theme) document.documentElement.dataset.theme = theme;
-  if (params.has('demo')) { data = DEMO; pageId = '1'; view = params.get('view') === 'propose' ? { kind: 'propose' } : params.get('view') === 'blame' ? { kind: 'blame' } : { kind: 'proposal', id: '1-3' }; render(); return; }
-  const context = (await getContext()) as { extension?: { content?: { id?: string }; space?: { id?: string } } };
+  if (params.has('demo')) {
+    data = DEMO; pageId = '1';
+    const v = params.get('view');
+    if (!v || v === 'board') { surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, total: 2 }, { pageId: '2', title: 'Leave policy', open: 0, total: 3 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return; }
+    if (v === 'popup') { surface = 'popup'; render(); return; }
+    view = v === 'propose' ? { kind: 'propose' } : v === 'blame' ? { kind: 'blame' } : { kind: 'proposal', id: '1-3' }; render(); return;
+  }
+  const context = (await getContext()) as { localId?: string; extension?: { content?: { id?: string }; space?: { id?: string } } };
+  const m = /extension\/([^/]+)\/([^/]+)\//.exec(context.localId ?? '');
+  if (m) appPath = `/wiki/apps/${m[1]}/${m[2]}`;
   pageId = context.extension?.content?.id ?? '';
   spaceId = context.extension?.space?.id ?? '';
-  if (!pageId) { panel.replaceChildren(el('p', 'error', 'No page in context.')); return; }
+  if (!pageId) { surface = 'board'; await loadBoard(); return; }
+  surface = 'popup';
   await reload();
 }
+// The board: every page with proposals on the left, the chosen page in the middle, its rail on the right.
+async function loadBoard(): Promise<void> {
+  const result = (await invoke('pages')) as { pages: PageRow[]; last: string | null };
+  pagesList = result.pages;
+  pageId = result.last && pagesList.some((p) => p.pageId === result.last) ? result.last : (pagesList[0]?.pageId ?? '');
+  if (!pageId) { data = null; render(); return; }
+  await reload();
+  const open = data!.proposals.find((p) => !p.merged && !p.held);
+  boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' };
+  render();
+}
+async function openBoard(): Promise<void> {
+  if (demo()) { surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, total: 2 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return; }
+  await invoke('openBoard', { pageId });
+  const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge);
+  await b.router.navigate(appPath || '/wiki/apps');
+}
+
 async function reload(): Promise<void> {
   if (demo()) { render(); return; }
   data = (await invoke('page', { pageId })) as Data;
@@ -387,8 +421,217 @@ function blameView(): HTMLElement[] {
   return [pick, out];
 }
 
+// ---- The board. The page is read as it will read after the change: changed sentences marked in place, with what they
+// replace underneath. No red/green columns. Clicking any sentence shows where it came from, in the rail.
+const changesFor = (): Change[] => {
+  if (!data) return [];
+  if (boardMode.kind === 'proposal') { const id = boardMode.id; return data.proposals.find((p) => p.id === id)?.changes ?? []; }
+  if (boardMode.kind === 'propose') return draft?.changes ?? [];
+  return [];
+};
+function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElement {
+  const doc = el('article', 'doc');
+  doc.append(el('h1', 'doc-title', page.title));
+  const byOld = new Map<string, { c: Change; i: number }>();
+  const additions = new Map<string, { c: Change; i: number }[]>();
+  changes.forEach((c, i) => { if (c.oldText) byOld.set(c.oldText, { c, i }); else { const k = c.after ?? ''; additions.set(k, [...(additions.get(k) ?? []), { c, i }]); } });
+  const tagOf = (b: Block): 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'li' | 'p' => (/^h[1-6]$/.test(b.tag) ? (b.tag as 'h2') : b.tag === 'li' ? 'li' : 'p');
+  const sentence = (b: Block, text: string): HTMLElement => {
+    const node = el(tagOf(b), 'sentence', text);
+    if (b.tag === 'li') node.classList.add('li');
+    node.addEventListener('click', () => { picked = { ...b, text }; render(); });
+    if (picked && picked.text === text) node.classList.add('picked');
+    return node;
+  };
+  const mark = (node: HTMLElement, c: Change, i: number): HTMLElement => {
+    const wrap = el('div', `changed${c.oldText && !c.newText ? ' removed' : ''}`);
+    wrap.id = `change-${i}`;
+    if (ticks) { const t = el('input'); t.type = 'checkbox'; t.checked = ticks.has(i); t.className = 'tick'; t.addEventListener('change', () => { if (t.checked) ticks.add(i); else ticks.delete(i); }); wrap.append(t); }
+    wrap.append(node);
+    if (c.oldText && c.newText) wrap.append(el('p', 'was', `was: ${c.oldText}`));
+    if (!c.oldText) wrap.append(el('p', 'was', 'new sentence'));
+    if (c.oldText && !c.newText) wrap.append(el('p', 'was', 'removed'));
+    return wrap;
+  };
+  for (const block of page.blocks) {
+    const hit = byOld.get(block.text);
+    if (hit) doc.append(mark(sentence(block, hit.c.newText || block.text), hit.c, hit.i));
+    else doc.append(sentence(block, block.text));
+    for (const { c, i } of additions.get(block.text) ?? []) doc.append(mark(sentence(block, c.newText), c, i));
+  }
+  for (const { c, i } of additions.get('') ?? []) doc.append(mark(el('p', 'sentence', c.newText), c, i));
+  return doc;
+}
+function receiptCard(): HTMLElement | null {
+  if (!picked || !data) return null;
+  const card = el('div', 'rail-block');
+  card.append(el('p', 'label', 'This sentence'), el('q', 'picked-q', picked.text));
+  const r = blame(data.receipts, picked.text);
+  if (!r) card.append(el('p', 'small', 'No receipt: it predates the app or was edited outside a proposal.'));
+  else {
+    card.append(el('p', undefined, `Version ${r.version}, merged ${when(r.mergedAt)} by ${r.mergedBy}, effective ${longDate(r.effectiveDate)}.`));
+    card.append(el('p', 'small', `Proposed by ${r.proposedBy}. Approved by ${r.approvedBy.map((a) => `${a.name} (${a.role}, ${when(a.at)})`).join(', ') || 'nobody on record'}.`));
+    if (r.oldText) card.append(el('p', 'small', `Replaced: “${r.oldText}”`));
+  }
+  card.append(button('Close', () => { picked = null; render(); }, 'link'));
+  return card;
+}
+function boardView(): HTMLElement[] {
+  const board = el('div', 'board');
+  const nav = el('nav', 'board-nav');
+  nav.append(el('p', 'label', 'Pages with proposals'));
+  for (const row of pagesList) {
+    const b = button(row.title, async () => { pageId = row.pageId; picked = null; if (!demo()) await reload(); const open = data?.proposals.find((p) => !p.merged && !p.held); boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' }; render(); }, `nav-row${row.pageId === pageId ? ' on' : ''}`);
+    b.append(el('span', 'small', row.open ? `${row.open} open` : 'none open'));
+    nav.append(b);
+  }
+  if (!pagesList.length) nav.append(el('p', 'small muted', 'No page has a proposal yet. Open Proposals under a page title to start one.'));
+  board.append(nav);
+  if (!data) { board.append(el('div', 'doc-wrap'), el('div', 'rail')); return [board]; }
+  const page = data.page;
+  const wrap = el('div', 'doc-wrap');
+  const ticks = boardMode.kind === 'propose' ? new Set<number>((draft?.changes ?? []).map((_, i) => i)) : undefined;
+  wrap.append(docView(page, changesFor(), ticks));
+  board.append(wrap);
+  const rail = el('div', 'rail');
+  const picker = el('div', 'rail-block');
+  picker.append(el('p', 'label', `${page.title} · version ${page.version} in force`));
+  const modes = el('div', 'modes');
+  modes.append(button('Read', () => { boardMode = { kind: 'read' }; render(); }, `tab${boardMode.kind === 'read' ? ' on' : ''}`));
+  for (const p of data.proposals.filter((x) => !x.held)) modes.append(button(p.merged ? `${p.title} · merged` : p.title, () => { boardMode = { kind: 'proposal', id: p.id }; picked = null; render(); }, `tab${boardMode.kind === 'proposal' && boardMode.id === p.id ? ' on' : ''}`));
+  modes.append(button('Propose from my draft', () => { boardMode = { kind: 'propose' }; picked = null; draft = null; render(); }, `tab${boardMode.kind === 'propose' ? ' on' : ''}`));
+  picker.append(modes);
+  rail.append(picker);
+  const receipt = receiptCard();
+  if (receipt) rail.append(receipt);
+  if (boardMode.kind === 'proposal') {
+    const id = boardMode.id;
+    const p = data.proposals.find((x) => x.id === id);
+    if (p) rail.append(...proposalRail(p));
+  } else if (boardMode.kind === 'propose') {
+    rail.append(...proposeRail(ticks as Set<number>));
+  } else {
+    rail.append(readReceipts());
+  }
+  board.append(rail);
+  return [board];
+}
+// The proposal's status, the reviewer's own action, sign-offs and the merge, as rail blocks.
+function proposalRail(p: Proposal): HTMLElement[] {
+  const page = data!.page;
+  const me = data!.me;
+  const { approved, pending, ready } = reviewState(p);
+  const out: HTMLElement[] = [];
+  const stateText = p.merged ? `Merged as version ${p.merged.version}`
+    : p.scheduled ? (p.scheduled.error ? 'Publish stopped' : `Approved · publishes ${longDate(p.scheduled.at)}`)
+    : p.stale ? `Needs a rebase onto version ${page.version}`
+    : ready ? `Ready to merge · effective ${longDate(p.effectiveDate)}`
+    : `Waiting on ${pending.map((r) => r.role).join(' and ')}`;
+  const status = el('div', 'rail-block status');
+  status.append(el('p', 'label', 'Status'), el('h2', 'rail-title', stateText), el('p', 'small', `${p.author} · ${when(p.createdAt)} · ${p.changes.length} change${p.changes.length === 1 ? '' : 's'} · revision ${p.revision}${p.reason ? ` · ${p.reason}` : ''}`));
+  status.append(el('p', 'small', `Effective ${longDate(p.effectiveDate)}${p.merged ? '' : ` · version ${page.version} stays the policy until then`}`));
+  const jump = el('p', 'small jumps');
+  p.changes.forEach((_, i) => { const a = el('a', undefined, `change ${i + 1}`); a.href = `#change-${i}`; a.addEventListener('click', (e) => { e.preventDefault(); document.getElementById(`change-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }); jump.append(a); });
+  status.append(jump);
+  out.push(status);
+  const mine = p.reviewers.find((r) => r.accountId === me.accountId);
+  const note = el('p', 'small');
+  if (mine && !p.merged && !p.held && pending.some((r) => r.accountId === me.accountId)) {
+    const box = el('div', 'rail-block review');
+    box.append(el('p', 'label', `Your sign-off · ${mine.role}`), el('p', undefined, `${approved.map((r) => r.role).join(', ') || 'Nobody'} approved. ${pending.map((r) => r.role).join(' and ')} still pending.`));
+    box.append(button(`Approve revision ${p.revision} ✓`, async () => { const err = await act('approve', { proposalId: p.id }, () => { p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, 'button primary'), note);
+    out.push(box);
+  }
+  const signs = el('div', 'rail-block');
+  signs.append(el('p', 'label', `Sign-offs · ${approved.length} of ${p.reviewers.length}`));
+  for (const r of p.reviewers) { const a = p.approvals[r.accountId]; const row = el('p', 'sign-row'); row.append(avatar(r.name), document.createTextNode(` ${r.name} · ${r.role} · `), el('span', a?.revision === p.revision ? 'ok' : 'small', a?.revision === p.revision ? `approved ${when(a.at)}` : a ? `approved revision ${a.revision}, not this one` : 'pending')); signs.append(row); }
+  out.push(signs);
+  const merge = el('div', 'rail-block');
+  merge.append(el('p', 'label', p.merged ? 'Merged' : 'Merge'));
+  const mnote = el('p', 'small');
+  if (p.merged) merge.append(el('p', undefined, `Version ${p.merged.version} · by ${p.merged.by}`));
+  else if (p.scheduled) {
+    merge.append(el('p', 'small', p.scheduled.error ? `Scheduled publish stopped: ${p.scheduled.error}` : `The app writes version ${p.baseVersion + 1} on ${longDate(p.scheduled.at)}, unless the page moves first.`));
+    merge.append(button('Cancel the scheduled publish', async () => { const err = await act('unschedule', { proposalId: p.id }, () => { p.scheduled = null; }); if (err) mnote.textContent = err; }, 'link'));
+  } else if (p.stale) merge.append(button(`Rebase onto version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; p.revision += 1; p.approvals = {}; }); if (err) mnote.textContent = err; }));
+  else {
+    const future = isFuture(p.effectiveDate);
+    const b = button(ready ? (future ? `Approve the merge · publishes ${longDate(p.effectiveDate)}` : `Merge as version ${p.baseVersion + 1}`) : `Awaiting ${pending.map((r) => r.role).join(' and ') || 'review'}`, async () => {
+      const err = await act('merge', { proposalId: p.id, tzOffsetMinutes: new Date().getTimezoneOffset() }, () => {
+        if (future) p.scheduled = { at: p.effectiveDate as string, by: me.displayName, byId: me.accountId };
+        else { p.merged = { version: p.baseVersion + 1, at: new Date().toISOString(), by: me.displayName }; data!.page.version = p.baseVersion + 1; }
+      });
+      if (err) mnote.textContent = err;
+    }, 'button primary');
+    b.disabled = !ready;
+    merge.append(b);
+  }
+  merge.append(mnote);
+  out.push(merge);
+  return out;
+}
+// Propose from the draft: the page shows the draft's sentences in place with a tick each; the rail holds the rest.
+function proposeRail(ticks: Set<number>): HTMLElement[] {
+  const page = data!.page;
+  if (!draft) { setTimeout(() => void loadDraft(), 0); return [el('p', 'small', 'Reading your unpublished draft…')]; }
+  const out: HTMLElement[] = [];
+  const head = el('div', 'rail-block');
+  head.append(el('p', 'label', 'Propose'), el('p', undefined, draft.changes.length ? `${draft.changes.length} change${draft.changes.length === 1 ? '' : 's'} in your draft, marked on the page. Untick any that should wait.` : (draft.error ?? 'No unpublished edits yet. Edit the page as usual, close without publishing, and come back.')));
+  out.push(head);
+  const form = el('div', 'rail-block form');
+  const title = el('input'); title.placeholder = 'Title, one line';
+  const why = el('input'); why.placeholder = 'Why, one line; it goes into the page history';
+  const effective = el('input'); effective.type = 'date';
+  const wrap = (name: string, field: HTMLElement): HTMLLabelElement => { const l = el('label', undefined, name); l.append(field); return l; };
+  const reviewers: Reviewer[] = demo() ? REVIEWERS.map((r) => ({ ...r })) : [];
+  const chosen = el('div', 'reviewers');
+  const drawChosen = (): void => { chosen.replaceChildren(); for (const r of reviewers) { const chip = el('span', 'chip'); const role = el('input', 'role'); role.value = r.role; role.placeholder = 'Role'; role.addEventListener('input', () => { r.role = role.value; }); chip.append(document.createTextNode(`${r.name} · `), role, button('×', () => { reviewers.splice(reviewers.indexOf(r), 1); drawChosen(); }, 'link')); chosen.append(chip); } if (!reviewers.length) chosen.append(el('span', 'small', 'No reviewers yet')); };
+  drawChosen();
+  const search = el('input'); search.placeholder = 'Add a reviewer by name';
+  const results = el('div', 'results');
+  search.addEventListener('input', async () => {
+    const q = search.value.trim(); results.replaceChildren(); if (q.length < 2) return;
+    const found = demo() ? REVIEWERS.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name })) : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[] }).users;
+    const seen = new Set<string>();
+    for (const u of found) { if (seen.has(u.accountId)) continue; seen.add(u.accountId); results.append(button(u.displayName, () => { if (!reviewers.some((r) => r.accountId === u.accountId)) reviewers.push({ name: u.displayName, accountId: u.accountId, role: '' }); drawChosen(); results.replaceChildren(); search.value = ''; }, 'link')); }
+    if (!seen.size) results.append(el('span', 'small', 'Nobody found by that name'));
+  });
+  const who = el('div', 'who-reviews'); who.append(chosen, search, results);
+  const message = el('textarea'); message.rows = 2; message.value = `A change to ${page.title} needs your review. The current version stays in force until every reviewer approves.`;
+  const note = el('p', 'small');
+  form.append(wrap('Title', title), wrap('Why', why), wrap('Effective from', effective), wrap('Reviewers', who), wrap('Message to reviewers', message));
+  form.append(button('Open the proposal', async () => {
+    const list = (draft as { changes: Change[] }).changes.filter((_, i) => ticks.has(i));
+    if (!list.length) { note.textContent = 'Nothing ticked.'; return; }
+    if (!title.value.trim()) { note.textContent = 'Give it a title.'; return; }
+    if (!reviewers.length) { note.textContent = 'Add at least one reviewer.'; return; }
+    if (reviewers.length > 1 && reviewers.some((r) => r.accountId === data!.me.accountId)) { note.textContent = 'You are a reviewer on your own proposal. Review it alone, or name only other people.'; return; }
+    const payload = { title: title.value.trim(), changes: list, reviewers: reviewers.map((r) => ({ ...r, role: r.role.trim() || 'Reviewer' })), effectiveDate: effective.value || null, reason: why.value.trim(), message: message.value.trim() };
+    if (demo()) { const id = `1-${data!.proposals.length + 3}`; data!.proposals.push({ id, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }); boardMode = { kind: 'proposal', id }; draft = null; render(); return; }
+    const result = (await invoke('propose', { pageId, ...payload })) as { error?: string; notified?: boolean; proposal?: Proposal };
+    if (result.error) { note.textContent = result.error; return; }
+    draft = null; await reload();
+    boardMode = result.proposal ? { kind: 'proposal', id: result.proposal.id } : { kind: 'read' };
+    render();
+    if (!result.notified && payload.message) panel.prepend(el('p', 'error', 'The proposal is open, but the comment to the reviewers could not be posted. Tell them yourself.'));
+  }, 'button primary'), note);
+  out.push(form);
+  return out;
+}
+// The byline popup: where this page's proposals stand, and the way to the board.
+function popupView(): HTMLElement[] {
+  const open = data!.proposals.filter((p) => !p.merged && !p.held);
+  const parts: HTMLElement[] = [el('h2', 'rail-title', data!.page.title)];
+  parts.push(el('p', undefined, open.length ? open.map((p) => `${p.title} · ${reviewState(p).ready ? 'ready to merge' : `waiting on ${reviewState(p).pending.map((r) => r.role).join(' and ')}`}`).join('; ') : `No open proposals. Version ${data!.page.version} is in force.`));
+  parts.push(button('Open the board', () => void openBoard(), 'button primary'));
+  parts.push(readReceipts());
+  return parts;
+}
+
 function render(): void {
+  if (surface === 'board') { panel.replaceChildren(el('p', 'crumbs', 'Policy review'), ...boardView()); return; }
   if (!data) return;
+  if (surface === 'popup') { panel.replaceChildren(...popupView()); return; }
   const parts: HTMLElement[] = [...header()];
   if (view.kind === 'proposal') { const p = data.proposals.find((x) => x.id === (view as { id: string }).id); parts.push(...(p ? proposalView(p) : listView())); }
   else if (view.kind === 'propose') parts.push(...proposeView());

@@ -4,11 +4,16 @@ modules:
       resource: panel
       resolver:
         function: resolver
-      viewportContainer: modal
-      viewportSize: large
+      viewportContainer: popup
+      viewportSize: medium
       title: Proposals
-      tooltip: Propose an exact change to this page, review it while the current
-        version stays in force, merge with a receipt.
+      tooltip: Where this page's proposals stand, and the board where they are reviewed in place.
+  confluence:globalPage:
+    - key: policy-board
+      resource: panel
+      resolver:
+        function: resolver
+      title: Policy review
   rovo:agent:
     - key: policy-review-agent
       name: Policy review

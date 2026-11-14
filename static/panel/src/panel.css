@@ -268,3 +268,40 @@ body { font: 14px/21px var(--ui); }
 .panel { padding: 20px 28px 28px; }
 body.demo .panel { padding: 12px 0 24px; }
 .modal-backdrop { padding: 48px 28px; }
+
+/* The board: pages on the left, the page itself in the middle with changes in place, the rail on the right. */
+.board { display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 28px; align-items: start; }
+@media (max-width: 900px) { .board { grid-template-columns: 1fr; } }
+.board-nav { position: sticky; top: 12px; display: grid; gap: 4px; }
+.nav-row { text-align: left; font: 500 14px/20px var(--ui); color: var(--fg); background: none; border: 0; border-radius: 3px; padding: 6px 8px; cursor: pointer; display: grid; }
+.nav-row:hover { background: var(--button); }
+.nav-row.on { background: var(--brand-bg); color: var(--brand); }
+.doc-wrap { max-width: 720px; }
+.doc { font: 16px/26px var(--ui); color: var(--fg); }
+.doc-title { font: 600 28px/36px var(--ui); margin: 0 0 20px; letter-spacing: -0.01em; }
+.doc h2 { font: 600 20px/28px var(--ui); margin: 28px 0 8px; }
+.doc h3 { font: 600 17px/24px var(--ui); margin: 20px 0 6px; }
+.doc p, .doc li { margin: 0 0 12px; }
+.doc .li { list-style: disc inside; }
+.doc .sentence { cursor: pointer; border-radius: 3px; padding: 2px 6px; margin-left: -6px; }
+.doc .sentence:hover { background: var(--inset); }
+.doc .sentence.picked { background: var(--brand-bg); }
+.changed { position: relative; margin: 0 0 12px; padding: 8px 12px 8px 14px; border-left: 3px solid var(--decide); background: var(--decide-bg); border-radius: 0 6px 6px 0; }
+.changed .sentence { margin: 0; padding: 0; margin-left: 0; }
+.changed .sentence:hover { background: transparent; }
+.changed.removed { border-left-color: var(--blocked); background: var(--blocked-bg); }
+.changed.removed .sentence { text-decoration: line-through; color: var(--blocked); }
+.was { margin: 6px 0 0; font: 13px/18px var(--ui); color: var(--muted); }
+.tick { position: absolute; left: -28px; top: 12px; }
+.rail { position: sticky; top: 12px; display: grid; gap: 12px; }
+.rail-block { padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); display: grid; gap: 6px; }
+.rail-block.status { border-left: 3px solid var(--next-bar); background: var(--next-bg); color: var(--next-fg); }
+.rail-block.review { border-left: 3px solid var(--open); background: var(--open-bg); }
+.rail-title { margin: 0; font: 600 18px/26px var(--ui); }
+.modes { display: flex; flex-wrap: wrap; gap: 4px; }
+.modes .tab { padding: 4px 8px; font-size: 13px; }
+.sign-row { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.sign-row .avatar { width: 20px; height: 20px; font-size: 9px; }
+.jumps a { color: var(--brand); text-decoration: none; margin-right: 8px; }
+.picked-q { display: block; font-style: italic; margin: 0 0 8px; }
+.rail .form input, .rail .form textarea { font-size: 13px; }

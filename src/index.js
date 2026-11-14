@@ -4,7 +4,7 @@
 import ResolverModule from '@forge/resolver';
 // The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
-import api, { route, storage } from '@forge/api';
+import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode } from './storage-text.js';
 import { approve, blame, isStale, newProposal, receiptsFor, reviewState, revise } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
@@ -39,6 +39,23 @@ async function currentUser() {
   const me = await res.json();
   return { accountId: me.accountId, displayName: me.displayName };
 }
+
+// The board's left column: every page with proposals, from storage keys, with its title and open count.
+resolver.define('pages', async () => {
+  const { results = [] } = await storage.query().where('key', startsWith('proposals:')).limit(50).getMany();
+  const pages = await Promise.all(results.map(async ({ key, value }) => {
+    const pageId = key.slice('proposals:'.length);
+    const proposals = Array.isArray(value) ? value : [];
+    let title = `Page ${pageId}`;
+    try { title = (await readPage(pageId)).title; } catch { /* a page the user cannot read keeps its id */ }
+    return { pageId, title, open: proposals.filter((p) => !p.merged && !p.held).length, total: proposals.length };
+  }));
+  const me = await currentUser();
+  const last = await storage.get(`lastPage:${me.accountId}`);
+  return { pages, last: last ?? null };
+});
+// The byline popup remembers which page to open the board on.
+resolver.define('openBoard', async ({ payload }) => { const me = await currentUser(); await storage.set(`lastPage:${me.accountId}`, payload.pageId); return { ok: true }; });
 
 // Everything the panel needs in one call.
 resolver.define('page', async ({ payload }) => {
