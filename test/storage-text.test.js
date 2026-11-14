@@ -53,3 +53,11 @@ describe('tables', () => {
     expect(diffBlocks(blocksOf(table), blocksOf(table.replace('RM 40', 'RM 60')))).toEqual([{ oldText: 'RM 40', newText: 'RM 60' }]);
   });
 });
+
+import { issueKeysOn } from '../src/storage-text.js';
+describe('issueKeysOn', () => {
+  it('reads Jira macro keys once each, ignoring plain text keys', () => {
+    const page = '<p>See KAN-1 in text.</p><ac:structured-macro ac:name="jira" ac:schema-version="1"><ac:parameter ac:name="server">Jira</ac:parameter><ac:parameter ac:name="key">KAN-9</ac:parameter></ac:structured-macro><ac:structured-macro ac:name="jira"><ac:parameter ac:name="key">KAN-9</ac:parameter></ac:structured-macro><ac:structured-macro ac:name="jira"><ac:parameter ac:name="key">PAY-431</ac:parameter></ac:structured-macro>';
+    expect(issueKeysOn(page)).toEqual(['KAN-9', 'PAY-431']);
+  });
+});

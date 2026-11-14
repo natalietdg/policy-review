@@ -17,7 +17,8 @@ interface Receipt { id: string; proposalId: string; version: number; oldText: st
 interface Page { id: string; title: string; version: number; storage: string; blocks: Block[] }
 interface Ack { name: string; version: number; at: string }
 interface Person { accountId: string; name: string }
-interface Data { page: Page; proposals: Proposal[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null }
+interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
+interface Data { page: Page; proposals: Proposal[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[] }
 
 type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> }; router: { navigate: (url: string) => Promise<void>; open: (url: string) => Promise<void> } };
 let bridge: Bridge | null = null;
@@ -73,6 +74,7 @@ const DEMO: Data = {
       changes: [{ oldText: 'Economy class applies to flights under six hours.', newText: 'Economy class applies to flights under eight hours.' }], reviewers: [], approvals: {} },
   ],
   acks: { lim: { name: 'Lim Wei', version: 7, at: '2026-10-02T09:00:00.000Z' }, sam: { name: 'Sam Lee', version: 6, at: '2026-08-14T09:00:00.000Z' } },
+  decisions: [{ issueKey: 'PAY-512', commentId: 'c4', text: 'Decided: retries use the payout budget; meal claims over RM 60 need a receipt', by: 'Arjun', at: '2026-11-04T10:12:00.000Z' }],
   audience: [{ accountId: 'lim', name: 'Lim Wei' }, { accountId: 'sam', name: 'Sam Lee' }, { accountId: 'dana', name: 'Dana Ong' }, { accountId: 'priya', name: 'Priya' }],
   review: { dueDate: '2027-05-01', by: 'Dana Ong' },
   receipts: [{ id: '1-2:0', proposalId: '1-2', version: 7, oldText: 'Economy class applies to flights under four hours.', newText: 'Economy class applies to flights under six hours.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z' }], mergedBy: 'Sam Lee', mergedAt: '2026-09-30T09:00:00.000Z', effectiveDate: '2026-10-01' }],
@@ -570,12 +572,27 @@ function boardView(): HTMLElement[] {
   } else if (boardMode.kind === 'propose') {
     rail.append(...proposeRail(ticks as Set<number>));
   } else {
-    rail.append(readReceipts(), audienceBlock(), reviewBlock(), exportBlock(), slackBlock());
+    rail.append(readReceipts(), decisionsBlock(), audienceBlock(), reviewBlock(), exportBlock(), channelsBlock());
   }
   board.append(rail);
   return [board];
 }
 // Must read: the owner names who has to read this policy; the block then says who has, and who has not.
+// Decisions made in Jira that someone picked as touching this page. Petal for Jira wrote them; nothing is inferred.
+function decisionsBlock(): HTMLElement {
+  const block = el('div', 'rail-block');
+  const list = data!.decisions ?? [];
+  block.append(el('p', 'label', `Decisions touching this page · ${list.length}`));
+  if (!list.length) block.append(el('p', 'small', 'None picked. In Jira, a decision’s Touches can name this page.'));
+  for (const d of list.slice(-5).reverse()) {
+    const p = el('p', 'small');
+    const a = el('a', undefined, d.issueKey); a.href = `${siteUrl}/browse/${d.issueKey}`; a.target = '_blank'; a.rel = 'noopener';
+    p.append(a, document.createTextNode(` · ${d.text} · picked by ${d.by} · ${longDate(d.at.slice(0, 10))}`));
+    block.append(p);
+  }
+  if (list.length) block.append(el('p', 'small', 'Propose from my draft if the page has to change; otherwise the owner says it is unaffected on the issue.'));
+  return block;
+}
 function audienceBlock(): HTMLElement {
   const block = el('div', 'rail-block');
   const v = data!.page.version;
@@ -632,23 +649,49 @@ function exportBlock(): HTMLElement {
   block.append(el('p', 'small', 'Receipts also sit on the page as a content property, so they stay if the app goes.'));
   return block;
 }
-// Slack: one incoming webhook for the site. Every proposal, approval, merge and scheduled publish posts one line there.
-function slackBlock(): HTMLElement {
+// Channels: one Slack and one Teams webhook for the site, the Slack signing secret for the way back in, and this
+// person's own Slack member ID. Pasted once; nothing about who-is-who is inferred.
+interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null }
+function channelsBlock(): HTMLElement {
   const block = el('div', 'rail-block');
-  block.append(el('p', 'label', 'Slack updates'));
-  const status = el('p', 'small', demo() ? 'Posting to #policy-changes.' : 'Checking…');
-  const input = el('input'); input.type = 'url'; input.placeholder = 'https://hooks.slack.com/services/…';
-  const save = button('Save', async () => {
-    if (demo()) { status.textContent = input.value ? 'Posting to Slack.' : 'Not connected.'; return; }
-    const r = (await invoke('slackSet', { url: input.value, siteUrl })) as { set?: boolean; delivered?: boolean; error?: string };
-    status.textContent = r.error ?? (r.set ? (r.delivered ? 'Connected. A test line was posted.' : 'Saved, but the test post failed. Check the URL.') : 'Disconnected.');
-    if (r.set) input.value = '';
-  }, 'link');
-  const row = el('div', 'compose-actions'); row.append(input, save);
-  block.append(status, row, el('p', 'small', 'Paste a Slack incoming-webhook URL. Proposals, approvals, merges and scheduled publishes post one line each; clear the field to stop.'));
-  if (!demo()) void invoke('slackSettings').then((r) => { status.textContent = (r as { set: boolean }).set ? 'Connected. Posting one line per event.' : 'Not connected.'; });
+  block.append(el('p', 'label', 'Channels'));
+  const status = el('p', 'small', demo() ? 'Slack connected · Teams connected · you are linked as U02ABCDEF.' : 'Checking…');
+  const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
+  const slack = field('Slack incoming webhook · https://hooks.slack.com/services/…');
+  const teams = field('Teams workflow webhook · https://….webhook.office.com/…');
+  const signing = field('Slack signing secret, for the way back in', 'password');
+  const mine = field('My Slack member ID · U0123ABCDE', 'text');
+  const inbound = el('p', 'small muted', '');
+  const show = (s: ChannelSettings): void => {
+    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.slackUserId ? `you are linked as ${s.slackUserId}` : 'your Slack is not linked'}.`;
+    inbound.textContent = s.inbound ? `Slack request URL (slash command and buttons): ${s.inbound}` : '';
+  };
+  const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
+  const link = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
+  const save = link('Save', async () => {
+    if (demo()) { status.textContent = 'Saved.'; return; }
+    const payload: Record<string, unknown> = { siteUrl };
+    if (slack.value.trim()) payload.slackUrl = slack.value.trim();
+    if (teams.value.trim()) payload.teamsUrl = teams.value.trim();
+    if (signing.value.trim()) payload.signingSecret = signing.value.trim();
+    if (Object.keys(payload).length > 1) {
+      const r = (await invoke('channelSet', payload)) as { error?: string; delivered?: { slack?: boolean; teams?: boolean } };
+      if (r.error) { status.textContent = r.error; return; }
+      const failed = Object.entries(r.delivered ?? {}).filter(([, ok]) => !ok).map(([k]) => k);
+      if (failed.length) { status.textContent = `Saved, but the test post to ${failed.join(' and ')} failed. Check the URL.`; return; }
+    }
+    if (mine.value.trim()) { const r = (await invoke('pairSlack', { slackUserId: mine.value.trim() })) as { error?: string }; if (r.error) { status.textContent = r.error; return; } }
+    slack.value = teams.value = signing.value = mine.value = '';
+    await refresh();
+  });
+  const disconnect = link('Disconnect channels', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
+  const unlink = link('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
+  const row = el('div', 'compose-actions'); row.append(save, disconnect, unlink);
+  block.append(status, slack, teams, signing, mine, row, inbound, el('p', 'small muted', 'Out: every proposal, approval, merge and scheduled publish posts one line to Slack and Teams. In: the Approve button on the Slack post approves as you once you are linked.'));
+  void refresh();
   return block;
 }
+
 // The proposal's status, the reviewer's own action, sign-offs and the merge, as rail blocks.
 function proposalRail(p: Proposal): HTMLElement[] {
   const page = data!.page;

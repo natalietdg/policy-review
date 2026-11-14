@@ -86,3 +86,7 @@ export function diffBlocks(before, after) {
   flush();
   return changes;
 }
+
+// Jira issues the page names through Jira macros: the page's own evidence of which work it governs.
+const JIRA_MACRO = /<ac:structured-macro[^>]*ac:name="jira"[\s\S]*?<ac:parameter ac:name="key">([A-Z][A-Z0-9]+-\d+)<\/ac:parameter>/g;
+export const issueKeysOn = (storageFormat) => [...new Set([...storageFormat.matchAll(JIRA_MACRO)].map((m) => m[1]))];

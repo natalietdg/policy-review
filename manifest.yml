@@ -88,7 +88,12 @@ modules:
       function: publishDue
       interval: hour # a merge approved ahead of its effective date is written on that date, not before
 
+  webtrigger:
+    - key: slack-events
+      function: slackEvents
   function:
+    - key: slackEvents
+      handler: index.slackEvents
     - key: resolver
       handler: index.handler
     - key: publishDue
@@ -112,6 +117,8 @@ permissions:
     fetch:
       backend:
         - address: https://hooks.slack.com
+        - address: '*.webhook.office.com'
+        - address: '*.logic.azure.com'
   scopes:
     - read:confluence-user
     - read:content-details:confluence
@@ -120,3 +127,5 @@ permissions:
     - write:comment:confluence
     - read:user:confluence
     - storage:app
+    - read:jira-work
+    - write:jira-work
