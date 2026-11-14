@@ -4,7 +4,12 @@ const BLOCK = /<(p|h[1-6]|li)\b[^>]*>([\s\S]*?)<\/\1>/g;
 const TAG = /<[^>]+>/g;
 const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' };
 
-export const decode = (html) => html.replace(TAG, '').replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => ENTITIES[m]).replace(/\s+/g, ' ').trim();
+// Editor-only placeholders and macro settings are not words on the page: a status macro's colour, a layout's options,
+// a "type / to add" hint. Only a macro's title parameter and its rich-text body are what a reader sees.
+const PLACEHOLDER = /<ac:placeholder\b[^>]*>[\s\S]*?<\/ac:placeholder>/g;
+const HIDDEN_PARAMETER = /<ac:parameter\b(?![^>]*ac:name="title")[^>]*>[\s\S]*?<\/ac:parameter>/g;
+// Tags become spaces, not nothing, so two cells or two inline nodes never glue into one word.
+export const decode = (html) => html.replace(PLACEHOLDER, '').replace(HIDDEN_PARAMETER, '').replace(TAG, ' ').replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => ENTITIES[m]).replace(/\s+/g, ' ').trim();
 export const encode = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // Every paragraph, heading and list item of the page, with the heading it sits under, in page order.

@@ -20,3 +20,20 @@ describe('diffBlocks', () => {
     expect(diffBlocks(blocksOf(page), blocksOf(draft))).toEqual([{ oldText: 'Claims go in the tool.', newText: '' }]);
   });
 });
+
+describe('decode on real page markup', () => {
+  it('reads a status macro as its title only, never its colour', () => {
+    expect(blocksOf('<p><ac:structured-macro ac:name="status"><ac:parameter ac:name="colour">Yellow</ac:parameter><ac:parameter ac:name="title">in progress</ac:parameter></ac:structured-macro></p>')[0].text).toBe('in progress');
+  });
+  it('drops editor placeholders, which are not on the published page', () => {
+    expect(blocksOf('<p><ac:placeholder>Add a timeline link here</ac:placeholder></p><p>Real text</p>').map((b) => b.text)).toEqual(['Real text']);
+  });
+  it('keeps a space where a tag separated two words', () => {
+    expect(blocksOf('<p><strong>Milestones and deadlines</strong><em>Milestone</em></p>')[0].text).toBe('Milestones and deadlines Milestone');
+  });
+  it('reads the same text from a draft that serialises the same macro with its parameters in another order', () => {
+    const a = blocksOf('<p><ac:structured-macro ac:name="status"><ac:parameter ac:name="colour">Green</ac:parameter><ac:parameter ac:name="title">complete</ac:parameter></ac:structured-macro></p>');
+    const b = blocksOf('<p><ac:structured-macro ac:name="status"><ac:parameter ac:name="title">complete</ac:parameter><ac:parameter ac:name="colour">Green</ac:parameter></ac:structured-macro></p>');
+    expect(diffBlocks(a, b)).toEqual([]);
+  });
+});
