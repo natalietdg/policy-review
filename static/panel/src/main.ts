@@ -671,7 +671,10 @@ function popupView(): HTMLElement[] {
   const row = el('div', 'popup-row');
   row.append(button(open.length ? `Open the board · ${open.length} open` : 'Open the board', () => void openBoard(), 'button primary'));
   const status = el('p', 'small', open.length ? open.map((p) => `${p.title}: ${reviewState(p).ready ? 'ready to merge' : `waiting on ${reviewState(p).pending.map((r) => r.role).join(' and ')}`}`).join(' · ') : `No open proposals · version ${data!.page.version} in force`);
-  return [row, status, readReceipts()];
+  // One line for the read receipt: the popup has a fixed height, so the full box lives on the board.
+  const v = data!.page.version; const mine = (data!.acks ?? {})[data!.me.accountId];
+  const ack = mine?.version === v ? el('p', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`) : button(`I’ve read version ${v}`, async () => { await act('ack', { version: v }, () => { data!.acks[data!.me.accountId] = { name: data!.me.displayName, version: v, at: new Date().toISOString() }; }); }, 'link');
+  return [row, status, ack];
 }
 
 function render(): void {
