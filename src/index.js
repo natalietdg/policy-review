@@ -1,7 +1,9 @@
 // The Forge side: reads the page, stores proposals and receipts, and writes the page once at merge.
 // The panel does the reading; this file only moves data and enforces the two rules that must hold server-side:
 // approvals bind to a revision, and a merge against a page that moved on is a conflict, not an overwrite.
-import Resolver from '@forge/resolver';
+import ResolverModule from '@forge/resolver';
+// The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
+const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode } from './storage-text.js';
 import { approve, blame, isStale, newProposal, receiptsFor, reviewState, revise } from './proposals.js';
