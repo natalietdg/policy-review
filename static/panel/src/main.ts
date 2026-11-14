@@ -31,7 +31,7 @@ let spaceId = '';
 let data: Data | null = null;
 let view: { kind: 'list' } | { kind: 'proposal'; id: string } | { kind: 'propose' } | { kind: 'blame' } = { kind: 'list' };
 // Surfaces: the byline popup (a summary that opens the board) and the board itself (a global page the app owns).
-let surface: 'popup' | 'board' | 'modal' = 'modal';
+let surface: 'popup' | 'board' | 'modal' | 'admin' = 'modal';
 let siteUrl = ''; // https://site.atlassian.net, for the links in Slack posts
 let appPath = ''; // /wiki/apps/{appId}/{envId}, parsed from the extension id, for the popup to open the board
 interface PageRow { pageId: string; title: string; open: number; total: number }
@@ -106,8 +106,9 @@ async function load(): Promise<void> {
     if (v === 'popup') { surface = 'popup'; render(); return; }
     view = v === 'propose' ? { kind: 'propose' } : v === 'blame' ? { kind: 'blame' } : { kind: 'proposal', id: '1-3' }; render(); return;
   }
-  const context = (await getContext()) as { localId?: string; siteUrl?: string; extension?: { content?: { id?: string }; space?: { id?: string } } };
+  const context = (await getContext()) as { localId?: string; siteUrl?: string; extension?: { type?: string; content?: { id?: string }; space?: { id?: string } } };
   siteUrl = context.siteUrl ?? '';
+  if (context.extension?.type === 'confluence:globalSettings') { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', 'Policy review'), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
   const m = /extension\/([^/]+)\/([^/]+)\//.exec(context.localId ?? '');
   if (m) appPath = `/wiki/apps/${m[1]}/${m[2]}`;
   pageId = context.extension?.content?.id ?? '';
@@ -574,7 +575,7 @@ function boardView(): HTMLElement[] {
   } else if (boardMode.kind === 'propose') {
     rail.append(...proposeRail(ticks as Set<number>));
   } else {
-    rail.append(readReceipts(), decisionsBlock(), audienceBlock(), reviewBlock(), exportBlock(), channelsBlock());
+    rail.append(readReceipts(), decisionsBlock(), audienceBlock(), reviewBlock(), exportBlock(), channelsMine());
   }
   board.append(rail);
   return [board];
@@ -651,45 +652,64 @@ function exportBlock(): HTMLElement {
   block.append(el('p', 'small', 'Receipts also sit on the page as a content property, so they stay if the app goes.'));
   return block;
 }
-// Channels: one Slack and one Teams webhook for the site, the Slack signing secret for the way back in, and this
-// person's own Slack member ID. Pasted once; nothing about who-is-who is inferred.
+// Channels, two halves. Site half (admin page only): the Slack and Teams webhooks and the Slack signing secret.
+// Person half (board / My focus): link my Slack with the code Slack gave me. Nothing about who-is-who is inferred.
 interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null }
-function channelsBlock(): HTMLElement {
+const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
+const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
+function channelsAdmin(): HTMLElement {
   const block = el('div', 'rail-block');
-  block.append(el('p', 'label', 'Channels'));
-  const status = el('p', 'small', demo() ? 'Slack connected · Teams connected · you are linked as U02ABCDEF.' : 'Checking…');
-  const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
+  block.append(el('p', 'label', 'Channels · site'));
+  const status = el('p', 'small', demo() ? 'Slack connected · Teams connected.' : 'Checking…');
   const slack = field('Slack incoming webhook · https://hooks.slack.com/services/…');
   const teams = field('Teams workflow webhook · https://….webhook.office.com/…');
   const signing = field('Slack signing secret, for the way back in', 'password');
-  const mine = field('My Slack member ID · U0123ABCDE', 'text');
   const inbound = el('p', 'small muted', '');
   const show = (s: ChannelSettings): void => {
-    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.slackUserId ? `you are linked as ${s.slackUserId}` : 'your Slack is not linked'}.`;
-    inbound.textContent = s.inbound ? `Slack request URL (slash command and buttons): ${s.inbound}` : '';
+    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.signing ? 'signing secret set' : 'no signing secret, so nothing comes back in'}.`;
+    inbound.textContent = s.inbound ? `Slack request URL (paste as the Slack app’s interactivity URL): ${s.inbound}` : '';
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
-  const link = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
-  const save = link('Save', async () => {
+  const save = linkButton('Save', async () => {
     if (demo()) { status.textContent = 'Saved.'; return; }
     const payload: Record<string, unknown> = { siteUrl };
     if (slack.value.trim()) payload.slackUrl = slack.value.trim();
     if (teams.value.trim()) payload.teamsUrl = teams.value.trim();
     if (signing.value.trim()) payload.signingSecret = signing.value.trim();
-    if (Object.keys(payload).length > 1) {
-      const r = (await invoke('channelSet', payload)) as { error?: string; delivered?: { slack?: boolean; teams?: boolean } };
-      if (r.error) { status.textContent = r.error; return; }
-      const failed = Object.entries(r.delivered ?? {}).filter(([, ok]) => !ok).map(([k]) => k);
-      if (failed.length) { status.textContent = `Saved, but the test post to ${failed.join(' and ')} failed. Check the URL.`; return; }
-    }
-    if (mine.value.trim()) { const r = (await invoke('pairSlack', { slackUserId: mine.value.trim() })) as { error?: string }; if (r.error) { status.textContent = r.error; return; } }
-    slack.value = teams.value = signing.value = mine.value = '';
+    if (Object.keys(payload).length === 1) return;
+    const r = (await invoke('channelSet', payload)) as { error?: string; delivered?: { slack?: boolean; teams?: boolean } };
+    if (r.error) { status.textContent = r.error; return; }
+    const failed = Object.entries(r.delivered ?? {}).filter(([, ok]) => !ok).map(([k]) => k);
+    if (failed.length) { status.textContent = `Saved, but the test post to ${failed.join(' and ')} failed. Check the URL.`; return; }
+    slack.value = teams.value = signing.value = '';
     await refresh();
   });
-  const disconnect = link('Disconnect channels', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
-  const unlink = link('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
-  const row = el('div', 'compose-actions'); row.append(save, disconnect, unlink);
-  block.append(status, slack, teams, signing, mine, row, inbound, el('p', 'small muted', 'Out: every proposal, approval, merge and scheduled publish posts one line to Slack and Teams. In: the Approve button on the Slack post approves as you once you are linked.'));
+  const disconnect = linkButton('Disconnect all', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
+  const row = el('div', 'compose-actions'); row.append(save, disconnect);
+  block.append(status, slack, teams, signing, row, inbound, el('p', 'small muted', 'Out: every proposal, approval, rewording, merge and scheduled publish posts one line to Slack and Teams. In: the Approve button on the Slack post approves as the paired reviewer.'));
+  void refresh();
+  return block;
+}
+function channelsMine(): HTMLElement {
+  const block = el('div', 'rail-block');
+  block.append(el('p', 'label', 'Channels'));
+  const status = el('p', 'small', demo() ? 'Slack connected · Teams connected · you are linked as U02ABCDEF.' : 'Checking…');
+  const code = field('Pairing code from Slack, or your member ID', 'text');
+  const show = (s: ChannelSettings): void => {
+    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.slackUserId ? `you are linked as ${s.slackUserId}` : 'your Slack is not linked'}. Site settings are an admin's, under Settings → Policy review channels.`;
+  };
+  const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
+  const link = linkButton('Link', async () => {
+    if (demo()) { status.textContent = 'Linked.'; return; }
+    if (!code.value.trim()) return;
+    const r = (await invoke('pairSlack', { slackUserId: code.value.trim() })) as { error?: string };
+    if (r.error) { status.textContent = r.error; return; }
+    code.value = '';
+    await refresh();
+  });
+  const unlink = linkButton('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
+  const row = el('div', 'compose-actions'); row.append(link, unlink);
+  block.append(status, code, row, el('p', 'small muted', 'Press Approve in Slack once; it answers with a 6-character code. Type the code here and you are linked. Nothing is matched by name or email.'));
   void refresh();
   return block;
 }

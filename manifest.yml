@@ -16,6 +16,12 @@ modules:
         function: resolver
       route: board # the board lives at /wiki/apps/{appId}/{envId}/board
       title: Policy review
+  confluence:globalSettings:
+    - key: policy-channels-admin
+      resource: panel
+      resolver:
+        function: resolver
+      title: Policy review channels
   rovo:agent:
     - key: policy-review-agent
       name: Policy review

@@ -8,7 +8,7 @@ import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
 import { approve, blame, isStale, newProposal, receiptsFor, reviewState, revise } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
-import { channelSettings, notify, pairSlack, pairedAccount, parseForm, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
+import { channelSettings, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
 const proposalsKey = (pageId) => `proposals:${pageId}`;
@@ -106,7 +106,7 @@ async function currentUser() {
 }
 
 resolver.define('channelSettings', async () => channelSettings((await currentUser()).accountId));
-resolver.define('channelSet', async ({ payload }) => setChannels({ ...payload, appName: 'Policy review' }));
+resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: 'Policy review' }) : { error: 'Channels are set by a Confluence admin under Settings → Policy review.' }));
 resolver.define('pairSlack', async ({ payload }) => { const me = await currentUser(); return pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId }); });
 
 // The board's left column: every page with proposals, from storage keys, with its title and open count.
@@ -327,7 +327,7 @@ export async function slackEvents(request) {
   const [pageId, proposalId, revision] = String(action.value).split('|');
   const say = (text) => respond(payload.response_url, { response_type: 'ephemeral', replace_original: false, text });
   const person = await pairedAccount(payload.user?.id);
-  if (!person) { await say('Your Slack is not linked. Open the Policy review board and paste your Slack member ID.'); return plain(200, ''); }
+  if (!person) { await say(`Your Slack is not linked to a Confluence account yet. Your code is *${await issuePairCode(payload.user?.id)}* (15 minutes). Open the Policy review board, type it under Channels, then press Approve again.`); return plain(200, ''); }
   const proposals = await readList(proposalsKey(pageId));
   const i = proposals.findIndex((q) => q.id === proposalId);
   const p = proposals[i];
