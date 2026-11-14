@@ -1,8 +1,6 @@
-# Policy review
+Pull requests for Confluence policy pages. Edit the draft, reviewers approve the exact wording, it publishes on the date, and every sentence keeps a receipt.
 
-Edit a policy page the way you always have. The edit becomes the review; the live page stays in force until it is approved and its date arrives. Built on Forge for Codegeist 2026 (Business Teams).
-
-Edit the page as usual and save it as a draft. The app reads the draft, shows the sentences that differ from the published page, and opens them as a proposal with named reviewers. The published page stays the policy in force while the proposal is reviewed. Approvals bind to that exact wording; editing the proposal asks everyone again. Merge happens once, only when every reviewer has approved and the page has not moved, and it writes a receipt for every sentence: who proposed it, who approved it, when it merged, and from when it applies.
+Policy review is a Forge app for Confluence, built for Codegeist 2026 (Business Teams). Edit a policy page the way you always have and save it as a draft. The app shows the sentences that differ from the published page and opens them as a proposal with named reviewers. The published page stays the policy in force until every reviewer has approved that exact wording and the effective date arrives. Merge writes the page once, with a version message in Confluence history and a receipt per sentence.
 
 ## What is in the app
 
@@ -10,16 +8,16 @@ Edit the page as usual and save it as a draft. The app reads the draft, shows th
 - **A proposal page** opens with its status: Waiting on HR, Ready to merge, Approved · publishes December 1, Merged as version 8. Then the reviewer's own sign-off box, the changes as before/after diffs, the sign-offs, and the merge.
 - **Propose from a draft.** Tickable changes from your unpublished draft, or one sentence by hand. Reviewers are real accounts found by name. One page comment mentions them, in your words. A Why line goes into the page history at merge.
 - **Effective date.** A merge approved before its date is held and written by the app on that date, in the approver's timezone, with the same checks; it can be cancelled until then.
-- **Where did this sentence come from?** Pick a live sentence and read its receipt.
+- **Where did this sentence come from?** Pick a live sentence and read its receipt. Receipts also sit on the page as a content property, so they stay if the app goes.
 - **Print** for approvers outside Confluence.
-- **Rovo.** Agent "Policy review" drafts a proposal from an exact sentence; drafts are held until a person edits them. `get-sentence-receipt` answers provenance. Both over Rovo MCP too.
+- **Rovo.** Agent "Policy review" drafts a proposal from an exact sentence; drafts are held until a person edits them, and the agent never merges. `get-sentence-receipt` answers provenance. Both over Rovo MCP too.
 
-## Run
+## Install
 
 ```
 nvm use 22
 npm install && npm --prefix static/panel install
-npm test                                   # 13 tests: proposals, receipts, blame, the draft diff
+npm test                                   # 30 tests: the draft diff and storage text (12), proposals and receipts (9), channels and Slack signing (9)
 npm run build
 forge register "Policy review" --accept-terms
 forge lint && forge deploy && forge install      # Confluence, your dev site
@@ -29,16 +27,68 @@ With no proposals on a page the app offers "Create a sample policy page in this 
 
 Demo without Confluence: `cd static/panel && npx vite preview` then `/?demo`, `/?demo&view=propose`, `/?demo&view=blame`.
 
-## Scopes and storage
+## Scopes
 
-`read:page:confluence`, `write:page:confluence`, `write:comment:confluence`, `read:user:confluence`, `read:jira-work`, `write:jira-work`, `storage:app`. Proposals, receipts, read receipts, the publish queue, channel webhooks and Slack pairings live in Forge storage on your site. The page itself is written only at merge, with a version message that says what changed, why, who approved it and from when. Outbound calls go only to the Slack and Teams webhooks you paste; inbound is one Slack-signed web trigger for the Approve button.
+From `manifest.yml`:
 
-## Slack, Teams and Jira
+```yaml
+scopes:
+  - read:confluence-user
+  - read:content-details:confluence
+  - read:page:confluence
+  - write:page:confluence
+  - write:comment:confluence
+  - read:user:confluence
+  - storage:app
+  - read:jira-work
+  - write:jira-work
+```
 
-Out: every proposal, approval, rewording, merge and scheduled publish posts one line to the Slack and Teams webhooks pasted on the board. The Slack post for a proposal carries the changed sentences and an Approve button for that exact revision; a press after a rewording is refused.
+The page itself is written only at merge, as the user, with a version message that says what changed, why, who approved it and from when. Jira is written at merge too: one comment and one issue property per issue the page names.
 
-In: the Approve button. Slack signs the press, the presser must have pasted their own Slack member ID on the board, and must be a named reviewer. The approval binds to the revision like on the board.
+## Storage
 
-Jira: when a merge lands, every Jira issue the page names through a Jira macro gets one comment ("confirm this issue still complies") and an issue property that Petal for Jira shows as "Policy changed". The reverse direction, a Jira decision pinned to this page, shows on the board as "Decisions touching this page".
+Proposals, receipts, read receipts, the publish queue, the channel webhooks, the Slack signing secret and Slack pairings live in Forge storage on your site. Webhooks and the signing secret are kept as a Forge secret.
 
-Setup, once per site: a Slack app with an incoming webhook, interactivity pointed at the "Slack request URL" shown on the board, and its signing secret pasted there. The slash command `/decided` belongs to Petal for Jira and points at that app's own URL.
+## What goes out
+
+The only outbound addresses in the manifest are the webhooks. Nothing else is fetched.
+
+```yaml
+permissions:
+  external:
+    fetch:
+      backend:
+        - address: https://hooks.slack.com
+        - address: '*.webhook.office.com'
+        - address: '*.logic.azure.com'
+```
+
+Every proposal, approval, rewording, merge and scheduled publish posts one line to the Slack and Teams webhooks you pasted. Inbound is one Slack-signed web trigger (`slack-events`) for the Approve button; a request that fails the signature is not read.
+
+## Slack and Teams
+
+Out: one line per event to both channels. The Slack post for a proposal carries the changed sentences and an Approve button for that exact revision; a press after a rewording is refused. Slack shows at most five changes; past that the post says how many are missing and sends the reviewer to the board instead of offering the button.
+
+In, Slack only: the Approve button. Slack signs the press, the presser must have paired their own Slack identity, and must be a named reviewer. The approval binds to the revision like on the board. Teams is outbound only.
+
+Pairing, once per person, on the board under Channels: press Approve in Slack once and it answers with a 6-character code; type the code on the board and that approval is recorded. The code lasts 15 minutes. Or paste your member ID (profile → ⋯ → Copy member ID). Already linked in Petal for Jira? Paste the same member ID. Nothing is matched by name or email.
+
+## Slack app setup
+
+Once per site, by an admin, under Settings → Policy review channels: paste the Slack incoming webhook, the Teams workflow webhook, and the Slack signing secret. A newly saved webhook gets one test line.
+
+One Slack app serves both apps:
+
+- This app's "Slack request URL", shown on that settings page, goes under **Interactivity** in the Slack app.
+- Petal for Jira's URL goes under **Slash Commands** (the `/decided` command belongs to Petal for Jira).
+- The same signing secret is saved on both admin pages.
+
+## Jira
+
+When a merge lands, every Jira issue the page names through a Jira macro gets one comment (the change title, the new version, the effective date, who approved it, "confirm this issue still complies") and an issue property that Petal for Jira shows as "Policy changed". Telling Jira is best effort; the page is merged either way. The reverse direction, a Jira decision pinned to this page, shows on the board as "Decisions touching this page".
+
+## Links
+
+- Atlassian Community thread: <Community thread URL>
+- Demo site: <demo site URL>
