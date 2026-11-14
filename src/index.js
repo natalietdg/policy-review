@@ -13,6 +13,8 @@ const resolver = new Resolver();
 const proposalsKey = (pageId) => `proposals:${pageId}`;
 const receiptsKey = (pageId) => `receipts:${pageId}`;
 const acksKey = (pageId) => `acks:${pageId}`;
+const audienceKey = (pageId) => `audience:${pageId}`; // who must read this policy: [{ accountId, name }]
+const reviewKey = (pageId) => `review:${pageId}`; // { dueDate } the owner sets; ISO 27001 wants a review cycle, not a one-off approval
 const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for their effective date
 const readList = async (key) => (await storage.get(key)) ?? [];
 // The calendar date where the approver is: their timezone offset is stored with the schedule, so "1 December" means
@@ -45,6 +47,20 @@ async function postComment(pageId, value, client = api.asUser()) {
 }
 const mention = (accountId) => `<ac:link><ri:user ri:account-id="${accountId}" /></ac:link>`;
 
+// The receipts, copied onto the page as a content property, so they stay with the page if the app is uninstalled.
+const RECEIPTS_PROPERTY = 'policy-review-receipts';
+async function writeReceiptsProperty(pageId, receipts, client = api.asUser()) {
+  try {
+    const list = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/properties?key=${RECEIPTS_PROPERTY}`);
+    const existing = list.ok ? ((await list.json()).results ?? [])[0] : null;
+    const body = { key: RECEIPTS_PROPERTY, value: { receipts } };
+    const res = existing
+      ? await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/properties/${existing.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, version: { number: (existing.version?.number ?? 0) + 1 } }) })
+      : await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/properties`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return res.ok;
+  } catch { return false; }
+}
+
 async function currentUser() {
   const res = await api.asUser().requestConfluence(route`/wiki/rest/api/user/current`);
   const me = await res.json();
@@ -71,8 +87,8 @@ resolver.define('openBoard', async ({ payload }) => { const me = await currentUs
 // Everything the panel needs in one call.
 resolver.define('page', async ({ payload }) => {
   const { pageId } = payload;
-  const [page, proposals, receipts, me, acks] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId))]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me, acks: acks ?? {} };
+  const [page, proposals, receipts, me, acks, audience, review] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId)), readList(audienceKey(pageId)), storage.get(reviewKey(pageId))]);
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me, acks: acks ?? {}, audience, review: review ?? null };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -91,7 +107,8 @@ resolver.define('users', async ({ payload }) => {
   const res = await api.asUser().requestConfluence(route`/wiki/rest/api/search/user?cql=${cql}&limit=8`);
   if (!res.ok) return { users: [], error: `Confluence ${res.status} searching for people` };
   const { results = [] } = await res.json();
-  return { users: results.map((r) => ({ accountId: r.user?.accountId, displayName: r.user?.displayName })).filter((u) => u.accountId) };
+  const seen = new Set();
+  return { users: results.map((r) => ({ accountId: r.user?.accountId, displayName: r.user?.displayName })).filter((u) => u.accountId && !seen.has(u.accountId) && seen.add(u.accountId)) };
 });
 
 resolver.define('propose', async ({ payload }) => {
@@ -109,6 +126,12 @@ resolver.define('propose', async ({ payload }) => {
   }
   return { proposal, notified };
 });
+
+// The audience: the people who must read this policy, picked by name. "Who has not read version N" is only
+// answerable against a list someone set; nothing is inferred from groups or views.
+resolver.define('audience', async ({ payload }) => { await storage.set(audienceKey(payload.pageId), payload.people ?? []); return { audience: payload.people ?? [] }; });
+// Review cycle: a due date the owner sets; the board shows it and says when it is overdue.
+resolver.define('reviewDue', async ({ payload }) => { const review = payload.dueDate ? { dueDate: payload.dueDate, by: (await currentUser()).displayName } : null; if (review) await storage.set(reviewKey(payload.pageId), review); else await storage.delete(reviewKey(payload.pageId)); return { review }; });
 
 // Read receipts: a person says they read the version in force; stored per person with the version, so a later
 // version shows who last read an older one. Nothing is inferred from page views.
@@ -153,13 +176,14 @@ async function writeMerge(p, page, by, client) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${p.pageId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `${p.title}${p.reason ? ` · ${p.reason}` : ''} · proposal ${p.id.split('-')[1]}, approved by ${reviewState(p).approved.map((r) => r.role).join(', ') || 'nobody'}, effective ${p.effectiveDate ?? 'on merge'}` } }),
+    body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `${p.title}${p.reason ? ` · ${p.reason}` : ''} · proposal ${p.id.split('-')[1]}, approved by ${reviewState(p).approved.map((r) => `${r.role} (${r.name})`).join(', ') || 'nobody'}, effective ${p.effectiveDate ?? 'on merge'}` } }),
   });
   if (!res.ok) return { error: `Confluence ${res.status} writing the page` };
   const written = await res.json();
   const merged = { version: written.version?.number ?? page.version + 1, at: new Date().toISOString(), by: by.displayName, byId: by.accountId };
-  const receipts = await readList(receiptsKey(p.pageId));
-  await storage.set(receiptsKey(p.pageId), [...receipts, ...receiptsFor(p, merged)]);
+  const receipts = [...(await readList(receiptsKey(p.pageId))), ...receiptsFor(p, merged)];
+  await storage.set(receiptsKey(p.pageId), receipts);
+  await writeReceiptsProperty(p.pageId, receipts, client);
   return { proposal: { ...p, scheduled: null, merged } };
 }
 

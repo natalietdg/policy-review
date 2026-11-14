@@ -16,7 +16,8 @@ interface Proposal { id: string; pageId: string; baseVersion: number; title: str
 interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; approvedBy: { name: string; role: string; at: string }[]; mergedBy: string; mergedAt: string; effectiveDate: string | null }
 interface Page { id: string; title: string; version: number; storage: string; blocks: Block[] }
 interface Ack { name: string; version: number; at: string }
-interface Data { page: Page; proposals: Proposal[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack> }
+interface Person { accountId: string; name: string }
+interface Data { page: Page; proposals: Proposal[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null }
 
 type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> }; router: { navigate: (url: string) => Promise<void>; open: (url: string) => Promise<void> } };
 let bridge: Bridge | null = null;
@@ -71,6 +72,8 @@ const DEMO: Data = {
       changes: [{ oldText: 'Economy class applies to flights under six hours.', newText: 'Economy class applies to flights under eight hours.' }], reviewers: [], approvals: {} },
   ],
   acks: { lim: { name: 'Lim Wei', version: 7, at: '2026-10-02T09:00:00.000Z' }, sam: { name: 'Sam Lee', version: 6, at: '2026-08-14T09:00:00.000Z' } },
+  audience: [{ accountId: 'lim', name: 'Lim Wei' }, { accountId: 'sam', name: 'Sam Lee' }, { accountId: 'dana', name: 'Dana Ong' }, { accountId: 'priya', name: 'Priya' }],
+  review: { dueDate: '2027-05-01', by: 'Dana Ong' },
   receipts: [{ id: '1-2:0', proposalId: '1-2', version: 7, oldText: 'Economy class applies to flights under four hours.', newText: 'Economy class applies to flights under six hours.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z' }], mergedBy: 'Sam Lee', mergedAt: '2026-09-30T09:00:00.000Z', effectiveDate: '2026-10-01' }],
 };
 const demo = (): boolean => data === DEMO;
@@ -565,10 +568,67 @@ function boardView(): HTMLElement[] {
   } else if (boardMode.kind === 'propose') {
     rail.append(...proposeRail(ticks as Set<number>));
   } else {
-    rail.append(readReceipts());
+    rail.append(readReceipts(), audienceBlock(), reviewBlock(), exportBlock());
   }
   board.append(rail);
   return [board];
+}
+// Must read: the owner names who has to read this policy; the block then says who has, and who has not.
+function audienceBlock(): HTMLElement {
+  const block = el('div', 'rail-block');
+  const v = data!.page.version;
+  const people = data!.audience ?? [];
+  const acks = data!.acks ?? {};
+  const read = people.filter((p) => acks[p.accountId]?.version === v);
+  const notRead = people.filter((p) => acks[p.accountId]?.version !== v);
+  block.append(el('p', 'label', `Must read · ${people.length}`));
+  if (people.length) {
+    block.append(el('p', 'small ok', `${read.length} read version ${v}${read.length ? `: ${read.map((p) => p.name).join(', ')}` : ''}`));
+    block.append(el('p', 'small', notRead.length ? `${notRead.length} have not: ${notRead.map((p) => `${p.name}${acks[p.accountId] ? ` (last read v${acks[p.accountId].version})` : ''}`).join(', ')}` : 'Everyone has read it.'));
+  } else block.append(el('p', 'small', 'Nobody named yet. Name who must read this policy, and the board lists who has not.'));
+  const search = el('input'); search.placeholder = 'Add a person by name';
+  const results = el('div', 'results');
+  const save = async (next: Person[]): Promise<void> => { if (demo()) { data!.audience = next; render(); return; } await invoke('audience', { pageId, people: next }); data!.audience = next; render(); };
+  search.addEventListener('input', async () => {
+    const q = search.value.trim(); results.replaceChildren(); if (q.length < 2) return;
+    const found = demo() ? REVIEWERS.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name })) : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[] }).users;
+    for (const u of found) results.append(button(u.displayName, () => { if (!people.some((p) => p.accountId === u.accountId)) void save([...people, { accountId: u.accountId, name: u.displayName }]); }, 'link'));
+    if (!found.length) results.append(el('span', 'small', 'Nobody found by that name'));
+  });
+  block.append(search, results);
+  if (people.length) { const chips = el('div', 'reviewers'); for (const p of people) { const c = el('span', 'chip'); c.append(document.createTextNode(p.name + ' '), button('×', () => void save(people.filter((x) => x.accountId !== p.accountId)), 'link')); chips.append(c); } block.append(chips); }
+  return block;
+}
+// Review cycle: a date the policy must be reviewed by, shown plainly, overdue when past.
+function reviewBlock(): HTMLElement {
+  const block = el('div', 'rail-block');
+  const r = data!.review;
+  const today = new Date().toISOString().slice(0, 10);
+  block.append(el('p', 'label', 'Review due'));
+  if (r) block.append(el('p', r.dueDate < today ? 'error' : undefined, `${longDate(r.dueDate)}${r.dueDate < today ? ' · overdue' : ''} · set by ${r.by}`));
+  else block.append(el('p', 'small', 'No review date set.'));
+  const input = el('input'); input.type = 'date'; input.value = r?.dueDate ?? '';
+  const set = button('Save', async () => { if (demo()) { data!.review = input.value ? { dueDate: input.value, by: data!.me.displayName } : null; render(); return; } const res = (await invoke('reviewDue', { pageId, dueDate: input.value || null })) as { review: Data['review'] }; data!.review = res.review; render(); }, 'link');
+  const row = el('div', 'compose-actions'); row.append(input, set);
+  block.append(row);
+  return block;
+}
+// The audit register: every receipt, every read, the audience and the review date, as a CSV the auditor keeps.
+function exportBlock(): HTMLElement {
+  const block = el('div', 'rail-block');
+  block.append(el('p', 'label', 'Audit register'));
+  block.append(button('Download CSV', () => {
+    const q = (s: unknown): string => `"${String(s ?? '').replace(/"/g, '""')}"`;
+    const rows: string[][] = [['type', 'page', 'version', 'sentence', 'replaced', 'proposed by', 'approved by', 'merged by', 'merged at', 'effective', 'person', 'read version', 'read at']];
+    for (const r of data!.receipts) rows.push(['receipt', data!.page.title, String(r.version), r.newText, r.oldText ?? '', r.proposedBy, r.approvedBy.map((a) => `${a.name} (${a.role}, ${a.at})`).join('; '), r.mergedBy, r.mergedAt, r.effectiveDate ?? 'on merge', '', '', '']);
+    for (const [id, a] of Object.entries(data!.acks ?? {})) rows.push(['read', data!.page.title, String(data!.page.version), '', '', '', '', '', '', '', `${a.name} (${id})`, String(a.version), a.at]);
+    for (const p of data!.audience ?? []) rows.push(['must read', data!.page.title, String(data!.page.version), '', '', '', '', '', '', '', p.name, (data!.acks ?? {})[p.accountId] ? String((data!.acks ?? {})[p.accountId].version) : 'never', '']);
+    if (data!.review) rows.push(['review due', data!.page.title, String(data!.page.version), '', '', '', '', '', '', data!.review.dueDate, data!.review.by, '', '']);
+    const csv = rows.map((r) => r.map(q).join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `${data!.page.title.replace(/[^\w]+/g, '-')}-audit-register.csv`; a.click();
+  }, 'link'));
+  block.append(el('p', 'small', 'Receipts also sit on the page as a content property, so they stay if the app goes.'));
+  return block;
 }
 // The proposal's status, the reviewer's own action, sign-offs and the merge, as rail blocks.
 function proposalRail(p: Proposal): HTMLElement[] {

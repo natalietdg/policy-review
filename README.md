@@ -1,6 +1,6 @@
 # Policy review
 
-Pull requests for a Confluence policy page. Built on Forge for Codegeist 2026 (Business Teams).
+Edit a policy page the way you always have. The edit becomes the review; the live page stays in force until it is approved and its date arrives. Built on Forge for Codegeist 2026 (Business Teams).
 
 Edit the page as usual and save it as a draft. The app reads the draft, shows the sentences that differ from the published page, and opens them as a proposal with named reviewers. The published page stays the policy in force while the proposal is reviewed. Approvals bind to that exact wording; editing the proposal asks everyone again. Merge happens once, only when every reviewer has approved and the page has not moved, and it writes a receipt for every sentence: who proposed it, who approved it, when it merged, and from when it applies.
 

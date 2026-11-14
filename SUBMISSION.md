@@ -8,7 +8,7 @@ HR and compliance people told the same story on Atlassian Community and Reddit: 
 
 ## What it does
 
-Pull requests for a policy page. Edit the page as usual and save a draft; the app shows the sentences that differ from the published page and opens them as a proposal with named reviewers, who are told once by a comment in your words. The published page stays the policy in force while the proposal is reviewed. Approvals bind to the exact wording; editing the proposal asks everyone again. Merge happens once, only when every reviewer approved and the page has not moved. A merge approved before its effective date is written on that date, in the approver's timezone.
+You change a policy by editing the page like you always have, and the edit becomes the review. Edit the page as usual and save a draft; the app shows the sentences that differ from the published page and opens them as a proposal with named reviewers, who are told once by a comment in your words. The published page stays the policy in force while the proposal is reviewed. Approvals bind to the exact wording; editing the proposal asks everyone again. Merge happens once, only when every reviewer approved and the page has not moved. A merge approved before its effective date is written on that date, in the approver's timezone.
 
 Every merged sentence gets a receipt: who proposed it, who approved it with their role, when it merged, from when it applies. Pick any live sentence and read where it came from. The version message in Confluence history carries the title, the why, the approvers and the date. Readers sign the version they read; owners see who last read an older one. Print for approvers outside Confluence. Rovo can draft a proposal, held until a person edits it.
 
