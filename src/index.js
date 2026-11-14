@@ -34,6 +34,17 @@ async function readDraft(pageId) {
   return page.body?.storage?.value ?? null;
 }
 
+// One footer comment on the page, in storage format; mentions are ri:user links. Returns whether it landed.
+async function postComment(pageId, value, client = api.asUser()) {
+  const res = await client.requestConfluence(route`/wiki/api/v2/footer-comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pageId, body: { representation: 'storage', value } }),
+  });
+  return res.ok;
+}
+const mention = (accountId) => `<ac:link><ri:user ri:account-id="${accountId}" /></ac:link>`;
+
 async function currentUser() {
   const res = await api.asUser().requestConfluence(route`/wiki/rest/api/user/current`);
   const me = await res.json();
@@ -93,14 +104,8 @@ resolver.define('propose', async ({ payload }) => {
   // Reviewers are told once, in the proposer's words, by a footer comment on the page that mentions each of them.
   let notified = false;
   if (message?.trim() && reviewers.length) {
-    const mentions = reviewers.map((r) => `<ac:link><ri:user ri:account-id="${r.accountId}" /></ac:link>`).join(' ');
-    const value = `<p>${encode(message.trim())}</p><p>Reviewers: ${mentions}</p><p>Proposal ${proposal.id.split('-')[1]}: ${encode(title)} · ${changes.length} change${changes.length === 1 ? '' : 's'} · open Proposals under the page title.</p>`;
-    const res = await api.asUser().requestConfluence(route`/wiki/api/v2/footer-comments`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pageId, body: { representation: 'storage', value } }),
-    });
-    notified = res.ok;
+    const mentions = reviewers.map((r) => mention(r.accountId)).join(' ');
+    notified = await postComment(pageId, `<p>${encode(message.trim())}</p><p>Reviewers: ${mentions}</p><p>Proposal ${proposal.id.split('-')[1]}: ${encode(title)} · ${changes.length} change${changes.length === 1 ? '' : 's'} · open Proposals under the page title.</p>`);
   }
   return { proposal, notified };
 });
@@ -133,7 +138,10 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
   const me = await currentUser();
   const reviewer = p.reviewers.find((r) => r.accountId === me.accountId);
   if (!reviewer) return { error: 'Only a named reviewer can approve this proposal.' };
-  return { proposal: approve(p, reviewer, new Date().toISOString()) };
+  const next = approve(p, reviewer, new Date().toISOString());
+  // The last approval is the moment the proposer waits for; say so on the page, once, mentioning them.
+  if (reviewState(next).ready && p.authorId && p.authorId !== 'rovo') await postComment(p.pageId, `<p>${mention(p.authorId)} every reviewer has approved “${encode(p.title)}”. It can be merged${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}.</p>`);
+  return { proposal: next };
 }));
 
 // Merge: every reviewer approved this revision, the page is still at the base version, every old sentence is still there.
@@ -192,6 +200,7 @@ export async function publishDue() {
     const result = page.version !== p.baseVersion
       ? { error: `The page moved to version ${page.version} before the effective date; rebase and approve again.` }
       : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
+    if (result.error) await postComment(p.pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp());
     proposals[i] = result.error ? { ...p, scheduled: { ...p.scheduled, error: result.error } } : result.proposal;
     await storage.set(proposalsKey(entry.pageId), proposals);
   }

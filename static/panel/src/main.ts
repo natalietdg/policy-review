@@ -35,6 +35,8 @@ interface PageRow { pageId: string; title: string; open: number; total: number }
 let pagesList: PageRow[] = [];
 let boardMode: { kind: 'read' } | { kind: 'proposal'; id: string } | { kind: 'propose' } = { kind: 'read' };
 let picked: Block | null = null; // the sentence clicked on the board, for its receipt
+const seen = new Set<string>(); // `${proposalId}:${changeIndex}` once the change has been on screen
+let watcher: IntersectionObserver | null = null;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
@@ -533,6 +535,17 @@ function boardView(): HTMLElement[] {
   const ticks = boardMode.kind === 'propose' ? new Set<number>((draft?.changes ?? []).map((_, i) => i)) : undefined;
   wrap.append(docView(page, changesFor(), ticks));
   board.append(wrap);
+  // Watch the marked changes; the Approve button counts them as they pass through the viewport.
+  if (boardMode.kind === 'proposal') {
+    const pid = boardMode.id;
+    watcher?.disconnect();
+    watcher = new IntersectionObserver((entries) => {
+      let changed = false;
+      for (const e of entries) if (e.isIntersecting) { const key = `${pid}:${e.target.id.replace('change-', '')}`; if (!seen.has(key)) { seen.add(key); changed = true; } }
+      if (changed) render();
+    }, { threshold: 0.6 });
+    setTimeout(() => wrap.querySelectorAll('.changed').forEach((n) => watcher?.observe(n)), 0);
+  }
   const rail = el('div', 'rail');
   const picker = el('div', 'rail-block');
   picker.append(el('p', 'label', `${page.title} · version ${page.version} in force`));
@@ -541,6 +554,7 @@ function boardView(): HTMLElement[] {
   for (const p of data.proposals.filter((x) => !x.held)) modes.append(button(p.merged ? `${p.title} · merged` : p.title, () => { boardMode = { kind: 'proposal', id: p.id }; picked = null; render(); }, `tab${boardMode.kind === 'proposal' && boardMode.id === p.id ? ' on' : ''}`));
   modes.append(button('Propose from my draft', () => { boardMode = { kind: 'propose' }; picked = null; draft = null; render(); }, `tab${boardMode.kind === 'propose' ? ' on' : ''}`));
   picker.append(modes);
+  if (boardMode.kind === 'proposal') picker.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
   rail.append(picker);
   const receipt = receiptCard();
   if (receipt) rail.append(receipt);
@@ -585,7 +599,12 @@ function proposalRail(p: Proposal): HTMLElement[] {
   if (mine && !p.merged && !p.held && pending.some((r) => r.accountId === me.accountId)) {
     const box = el('div', 'rail-block review');
     box.append(el('p', 'label', `Your sign-off · ${mine.role}`), el('p', undefined, `${approved.map((r) => r.role).join(', ') || 'Nobody'} approved. ${pending.map((r) => r.role).join(' and ')} still pending.`));
-    box.append(button(`Approve revision ${p.revision} ✓`, async () => { const err = await act('approve', { proposalId: p.id }, () => { p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, 'button primary'), note);
+    const read = p.changes.filter((_, i) => seen.has(`${p.id}:${i}`)).length;
+    const allRead = read >= p.changes.length;
+    const approveButton = button(allRead ? `Approve revision ${p.revision} ✓` : `Approve · ${read} of ${p.changes.length} read`, async () => { const err = await act('approve', { proposalId: p.id }, () => { p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, 'button primary');
+    approveButton.disabled = !allRead;
+    if (!allRead) box.append(el('p', 'small', 'Scroll past each marked change to approve.'));
+    box.append(approveButton, note);
     out.push(box);
   }
   const signs = el('div', 'rail-block');
