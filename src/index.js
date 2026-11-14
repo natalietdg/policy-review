@@ -373,7 +373,10 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   const reviewer = p.reviewers.find((r) => r.accountId === person.accountId);
   if (!reviewer) return { error: `Only a named reviewer can approve. Reviewers: ${names(p.reviewers)}.` };
   if (p.merged || p.scheduled) return { error: 'This proposal is already merged or scheduled.' };
-  if (revision !== p.revision) return { error: `The wording changed since this was posted (now revision ${p.revision}). Read the current proposal on the board before approving.` };
+  if (revision !== p.revision) {
+    const board = await homeUrl();
+    return { error: `The wording changed since this was posted (now revision ${p.revision}). Read the current proposal ${board ? `<${board}|on the board>` : 'on the board'} before approving.` };
+  }
   const next = approve(p, reviewer, new Date().toISOString());
   proposals[i] = next;
   await storage.set(proposalsKey(pageId), proposals);

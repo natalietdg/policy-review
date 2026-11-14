@@ -667,7 +667,7 @@ function channelsAdmin(): HTMLElement {
   const inbound = el('p', 'small muted', '');
   const show = (s: ChannelSettings): void => {
     status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.signing ? 'signing secret set' : 'no signing secret, so nothing comes back in'}.`;
-    inbound.textContent = s.inbound ? `Slack request URL (paste as the Slack app’s interactivity URL): ${s.inbound}` : '';
+    inbound.textContent = s.inbound ? `One Slack app serves both apps. Paste this URL as the Slack app’s Interactivity request URL: ${s.inbound} · Petal for Jira's URL goes under Slash Commands, and the same signing secret is saved on both admin pages.` : '';
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const save = linkButton('Save', async () => {
@@ -696,7 +696,7 @@ function channelsMine(): HTMLElement {
   const status = el('p', 'small', demo() ? 'Slack connected · Teams connected · you are linked as U02ABCDEF.' : 'Checking…');
   const code = field('Pairing code from Slack, or your member ID', 'text');
   const show = (s: ChannelSettings): void => {
-    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.slackUserId ? `you are linked as ${s.slackUserId}` : 'your Slack is not linked'}. Site settings are an admin's, under Settings → Policy review channels.`;
+    status.textContent = `${s.slackUserId ? `You are linked as ${s.slackUserId}` : 'Your Slack is not linked'} · site webhooks: Slack ${s.slack ? 'set' : 'not set'}, Teams ${s.teams ? 'set' : 'not set'} (an admin's, under Settings → Policy review channels).`;
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const link = linkButton('Link', async () => {
