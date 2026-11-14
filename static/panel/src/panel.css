@@ -322,3 +322,6 @@ body.demo .panel { padding: 12px 0 24px; }
 body.popup .panel { padding: 12px 14px 14px; display: grid; gap: 8px; }
 body.popup .acks { margin: 0; padding: 8px 10px; }
 .popup-row { display: flex; align-items: center; gap: 8px; }
+
+.rail-block .compose-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.rail-block .compose-actions .link { text-align: left; }
