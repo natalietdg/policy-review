@@ -310,3 +310,8 @@ body.demo .panel { padding: 12px 0 24px; }
 .jumps a { color: var(--brand); text-decoration: none; margin-right: 8px; }
 .picked-q { display: block; font-style: italic; margin: 0 0 8px; }
 .rail .form input, .rail .form textarea { font-size: 13px; }
+
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 4px 0 0; font-size: 13px; line-height: 18px; }
+.kv dt { color: var(--next-muted); font-weight: 500; }
+.kv dd { margin: 0; }
+.kv .jumps { display: grid; gap: 2px; }

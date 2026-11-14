@@ -568,11 +568,17 @@ function proposalRail(p: Proposal): HTMLElement[] {
     : ready ? `Ready to merge · effective ${longDate(p.effectiveDate)}`
     : `Waiting on ${pending.map((r) => r.role).join(' and ')}`;
   const status = el('div', 'rail-block status');
-  status.append(el('p', 'label', 'Status'), el('h2', 'rail-title', stateText), el('p', 'small', `${p.author} · ${when(p.createdAt)} · ${p.changes.length} change${p.changes.length === 1 ? '' : 's'} · revision ${p.revision}${p.reason ? ` · ${p.reason}` : ''}`));
-  status.append(el('p', 'small', `Effective ${longDate(p.effectiveDate)}${p.merged ? '' : ` · version ${page.version} stays the policy until then`}`));
-  const jump = el('p', 'small jumps');
+  status.append(el('p', 'label', 'Status'), el('h2', 'rail-title', stateText));
+  // One fact per row, labelled, so the block scans instead of reading as a sentence.
+  const kv = el('dl', 'kv');
+  const row = (k: string, v: string | HTMLElement): void => { kv.append(el('dt', undefined, k)); const dd = el('dd'); if (typeof v === 'string') dd.textContent = v; else dd.append(v); kv.append(dd); };
+  row('By', `${p.author} · ${when(p.createdAt)} · revision ${p.revision}`);
+  if (p.reason) row('Why', p.reason);
+  row('Effective', `${longDate(p.effectiveDate)}${p.merged ? '' : ` · version ${page.version} stays until then`}`);
+  const jump = el('span', 'jumps');
   p.changes.forEach((c, i) => { const under = page.blocks.find((b) => b.text === (c.oldText ?? c.after))?.heading; const a = el('a', undefined, `${under ? under + ' · ' : ''}${(c.newText || c.oldText || '').slice(0, 42)}${(c.newText || c.oldText || '').length > 42 ? '…' : ''}`); a.href = `#change-${i}`; a.addEventListener('click', (e) => { e.preventDefault(); document.getElementById(`change-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }); jump.append(a); });
-  status.append(jump);
+  row(`${p.changes.length} change${p.changes.length === 1 ? '' : 's'}`, jump);
+  status.append(kv);
   out.push(status);
   const mine = p.reviewers.find((r) => r.accountId === me.accountId);
   const note = el('p', 'small');
