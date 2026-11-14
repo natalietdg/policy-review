@@ -1,6 +1,8 @@
 // The page body in Confluence storage format, read as paragraphs and written back with one exact sentence replaced.
 // Nothing is reflowed: a change is a paragraph's text swapped for another, so the diff is exactly what the author typed.
-const BLOCK = /<(p|h[1-6]|li)\b[^>]*>([\s\S]*?)<\/\1>/g;
+// A table cell is a block too, so a rate inside a table is diffed and marked like a paragraph. A cell's own <p> is
+// inside the cell match, so it is never counted twice.
+const BLOCK = /<(td|th|p|h[1-6]|li)\b[^>]*>([\s\S]*?)<\/\1>/g;
 const TAG = /<[^>]+>/g;
 const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' };
 
@@ -37,7 +39,9 @@ export function applyChanges(storage, changes) {
     if (hit) {
       const open = out.indexOf('>', hit.index) + 1;
       const close = out.indexOf(`</${hit.tag}>`, open);
-      out = out.slice(0, open) + encode(change.newText) + out.slice(close);
+      // A cell keeps a paragraph inside it, as Confluence writes cells.
+      const inner = hit.tag === 'td' || hit.tag === 'th' ? `<p>${encode(change.newText)}</p>` : encode(change.newText);
+      out = out.slice(0, open) + inner + out.slice(close);
     } else if (change.after) {
       // An added sentence goes in a new paragraph after the block it follows.
       const anchor = blocks.find((b) => b.text === change.after);

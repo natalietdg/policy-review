@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blocksOf, diffBlocks } from '../src/storage-text.js';
+import { applyChanges, blocksOf, diffBlocks } from '../src/storage-text.js';
 
 const page = '<h2>Meals</h2><p>Staff may claim meals.</p><p>The allowance is RM 40 per day.</p><h2>Receipts</h2><p>Claims go in the tool.</p>';
 
@@ -35,5 +35,21 @@ describe('decode on real page markup', () => {
     const a = blocksOf('<p><ac:structured-macro ac:name="status"><ac:parameter ac:name="colour">Green</ac:parameter><ac:parameter ac:name="title">complete</ac:parameter></ac:structured-macro></p>');
     const b = blocksOf('<p><ac:structured-macro ac:name="status"><ac:parameter ac:name="title">complete</ac:parameter><ac:parameter ac:name="colour">Green</ac:parameter></ac:structured-macro></p>');
     expect(diffBlocks(a, b)).toEqual([]);
+  });
+});
+
+describe('tables', () => {
+  const table = '<table><tbody><tr><th><p>Item</p></th><th><p>Limit</p></th></tr><tr><td><p>Meals</p></td><td><p>RM 40</p></td></tr></tbody></table>';
+  it('reads each cell once, as one block', () => {
+    expect(blocksOf(table).map((b) => b.text)).toEqual(['Item', 'Limit', 'Meals', 'RM 40']);
+  });
+  it('replaces a cell and keeps the paragraph inside it', () => {
+    const { storage, conflicts } = applyChanges(table, [{ oldText: 'RM 40', newText: 'RM 60' }]);
+    expect(conflicts).toEqual([]);
+    expect(storage).toContain('<td><p>RM 60</p></td>');
+    expect(storage).not.toContain('RM 40');
+  });
+  it('diffs a cell edit as one change', () => {
+    expect(diffBlocks(blocksOf(table), blocksOf(table.replace('RM 40', 'RM 60')))).toEqual([{ oldText: 'RM 40', newText: 'RM 60' }]);
   });
 });
