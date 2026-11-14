@@ -8,7 +8,7 @@ import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
 import { approve, blame, isStale, newProposal, receiptsFor, reviewState, revise } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
-import { channelSettings, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
+import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
 const proposalsKey = (pageId) => `proposals:${pageId}`;
@@ -27,11 +27,20 @@ const number = (p) => p.id.split('-')[1];
 // The Slack post carries an Approve button; it works when the webhook belongs to a Slack app whose interactivity
 // URL is this app's web trigger. Pressing it approves as the paired reviewer, bound to the revision like on the board.
 // The button carries the revision it was posted for, so a press after the wording changed is refused, not applied.
-const approveBlocks = (text, p) => [
-  { type: 'section', text: { type: 'mrkdwn', text } },
-  ...p.changes.slice(0, 5).map((c) => ({ type: 'section', text: { type: 'mrkdwn', text: `• ${c.newText}${c.oldText ? `\n    _was: ${c.oldText}_` : ''}` } })),
-  { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: `Approve revision ${p.revision}` }, action_id: 'approve', value: `${p.pageId}|${p.id}|${p.revision}` }] },
-];
+// Slack shows at most five changes. Past that the post says how many are missing and sends the reviewer to the
+// board instead of offering the button, so no one approves wording they have not seen.
+const SHOWN_CHANGES = 5;
+const approveBlocks = async (text, p) => {
+  const hidden = Math.max(0, p.changes.length - SHOWN_CHANGES);
+  const board = await homeUrl();
+  return [
+    { type: 'section', text: { type: 'mrkdwn', text } },
+    ...p.changes.slice(0, SHOWN_CHANGES).map((c) => ({ type: 'section', text: { type: 'mrkdwn', text: `• ${c.newText}${c.oldText ? `\n    _was: ${c.oldText}_` : ''}` } })),
+    hidden
+      ? { type: 'section', text: { type: 'mrkdwn', text: `_+${hidden} more change${hidden === 1 ? '' : 's'} not shown here._ ${board ? `<${board}|Read all ${p.changes.length} on the board>` : 'Read all of them on the board'} before approving.` } }
+      : { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: `Approve revision ${p.revision}` }, action_id: 'approve', value: `${p.pageId}|${p.id}|${p.revision}` }] },
+  ];
+};
 const today = (tzOffsetMinutes = 0) => new Date(Date.now() - tzOffsetMinutes * 60000).toISOString().slice(0, 10);
 
 async function readPage(pageId, client = api.asUser()) {
@@ -105,9 +114,22 @@ async function currentUser() {
   return { accountId: me.accountId, displayName: me.displayName };
 }
 
-resolver.define('channelSettings', async () => channelSettings((await currentUser()).accountId));
+const APP_ID = '03d8c463-ecf3-4653-a460-343157c75f5d'; // manifest app.id; the board lives at /wiki/apps/{appId}/{envId}/board
+resolver.define('channelSettings', async ({ context }) => {
+  if (context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/wiki/apps/${APP_ID}/${context.environmentId}/board`);
+  return channelSettings((await currentUser()).accountId);
+});
 resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: 'Policy review' }) : { error: 'Channels are set by a Confluence admin under Settings → Policy review.' }));
-resolver.define('pairSlack', async ({ payload }) => { const me = await currentUser(); return pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId }); });
+// Linking replays the Approve press that Slack was holding, as the reviewer who just linked, and tells the channel.
+resolver.define('pairSlack', async ({ payload }) => {
+  const me = await currentUser();
+  const paired = await pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId });
+  if (paired.error || !paired.pending) return paired;
+  const done = await approveFromSlack({ accountId: me.accountId, name: me.displayName }, paired.pending);
+  if (done.error) return { slackUserId: paired.slackUserId, replayed: done.error };
+  if (paired.pending.responseUrl) await respond(paired.pending.responseUrl, { response_type: 'in_channel', replace_original: false, text: done.line });
+  return { slackUserId: paired.slackUserId, replayed: 'Linked, and your approval from Slack is recorded.' };
+});
 
 // The board's left column: every page with proposals, from storage keys, with its title and open count.
 resolver.define('pages', async () => {
@@ -167,7 +189,7 @@ resolver.define('propose', async ({ payload }) => {
     notified = await postComment(pageId, `<p>${encode(message.trim())}</p><p>Reviewers: ${mentions}</p><p>Proposal ${proposal.id.split('-')[1]}: ${encode(title)} · ${changes.length} change${changes.length === 1 ? '' : 's'} · open Proposals under the page title.</p>`);
   }
   const line = `${await slackPage(proposal, page.title)} · proposal ${number(proposal)} “${title}” by ${me.displayName} · ${changes.length} change${changes.length === 1 ? '' : 's'} · waiting on ${names(reviewers)}${effectiveDate ? ` · effective ${effectiveDate}` : ''}`;
-  await notify(line, { blocks: approveBlocks(line, proposal) });
+  await notify(line, { blocks: await approveBlocks(line, proposal) });
   return { proposal, notified };
 });
 
@@ -204,7 +226,7 @@ resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.
   // The wording changed, so every approval dropped; the channel gets the new sentences and a button for this revision.
   const page = await readPage(p.pageId);
   const line = `${await slackPage(p, page.title)} · proposal ${number(p)} “${p.title}” reworded (revision ${next.revision}) · approvals reset · waiting on ${names(next.reviewers)}`;
-  await notify(line, { blocks: approveBlocks(line, next) });
+  await notify(line, { blocks: await approveBlocks(line, next) });
   return { proposal: next };
 }));
 
@@ -325,17 +347,33 @@ export async function slackEvents(request) {
   const action = payload.actions?.[0];
   if (payload.type !== 'block_actions' || action?.action_id !== 'approve') return plain(200, '');
   const [pageId, proposalId, revision] = String(action.value).split('|');
+  const pending = { pageId, proposalId, revision: Number(revision), responseUrl: payload.response_url };
   const say = (text) => respond(payload.response_url, { response_type: 'ephemeral', replace_original: false, text });
   const person = await pairedAccount(payload.user?.id);
-  if (!person) { await say(`Your Slack is not linked to a Confluence account yet. Your code is *${await issuePairCode(payload.user?.id)}* (15 minutes). Open the Policy review board, type it under Channels, then press Approve again.`); return plain(200, ''); }
+  if (!person) {
+    const code = await issuePairCode(payload.user?.id, pending);
+    const board = await homeUrl();
+    const where = board ? `<${board}|the Policy review board → Channels>` : 'the Policy review board, under Channels';
+    await say(`Your Slack is not linked to a Confluence account yet. Your code is *${code}* (15 minutes). Type it under ${where} and this approval is recorded for you, no second press.`);
+    return plain(200, '');
+  }
+  const done = await approveFromSlack(person, pending);
+  if (done.error) await say(done.error);
+  // A new line, not a replacement: the post with its button stays for the reviewers still pending.
+  else await respond(payload.response_url, { response_type: 'in_channel', replace_original: false, text: done.line });
+  return plain(200, '');
+}
+
+// The approval itself: named reviewer only, not after merge, bound to the revision the button was posted for.
+async function approveFromSlack(person, { pageId, proposalId, revision }) {
   const proposals = await readList(proposalsKey(pageId));
   const i = proposals.findIndex((q) => q.id === proposalId);
   const p = proposals[i];
-  if (!p) { await say('That proposal no longer exists.'); return plain(200, ''); }
+  if (!p) return { error: 'That proposal no longer exists.' };
   const reviewer = p.reviewers.find((r) => r.accountId === person.accountId);
-  if (!reviewer) { await say(`Only a named reviewer can approve. Reviewers: ${names(p.reviewers)}.`); return plain(200, ''); }
-  if (p.merged || p.scheduled) { await say('This proposal is already merged or scheduled.'); return plain(200, ''); }
-  if (Number(revision) !== p.revision) { await say(`The wording changed since this was posted (now revision ${p.revision}). Read the current proposal on the board before approving.`); return plain(200, ''); }
+  if (!reviewer) return { error: `Only a named reviewer can approve. Reviewers: ${names(p.reviewers)}.` };
+  if (p.merged || p.scheduled) return { error: 'This proposal is already merged or scheduled.' };
+  if (revision !== p.revision) return { error: `The wording changed since this was posted (now revision ${p.revision}). Read the current proposal on the board before approving.` };
   const next = approve(p, reviewer, new Date().toISOString());
   proposals[i] = next;
   await storage.set(proposalsKey(pageId), proposals);
@@ -343,10 +381,8 @@ export async function slackEvents(request) {
   const page = await readPage(pageId, api.asApp());
   if (state.ready && p.authorId && p.authorId !== 'rovo') await postComment(pageId, `<p>${mention(p.authorId)} every reviewer has approved “${encode(p.title)}”. It can be merged${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}.</p>`, api.asApp());
   const line = `${await slackPage(p, page.title)} · proposal ${number(p)} “${p.title}” approved by ${names([reviewer])} from Slack · ${state.ready ? `ready to merge${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}` : `still waiting on ${names(state.pending)}`}`;
-  // A new line, not a replacement: the post with its button stays for the reviewers still pending.
-  await respond(payload.response_url, { response_type: 'in_channel', replace_original: false, text: line });
   await notify(line, { skipSlack: true });
-  return plain(200, '');
+  return { line };
 }
 
 // The Rovo action and MCP tool behind "where did this sentence come from": the receipt, or nothing.
