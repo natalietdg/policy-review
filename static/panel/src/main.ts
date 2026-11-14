@@ -453,13 +453,24 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
     if (c.oldText && !c.newText) wrap.append(el('p', 'was', 'removed'));
     return wrap;
   };
+  // A change whose old sentence is gone but whose new sentence is on the page (merged, or merged by another proposal)
+  // is shown against that sentence; one with neither is listed at the end as no longer matching the page.
+  const onPage = new Set(page.blocks.map((b) => b.text));
+  const byNew = new Map<string, { c: Change; i: number }>();
+  changes.forEach((c, i) => { if (c.oldText && !onPage.has(c.oldText) && c.newText && onPage.has(c.newText)) byNew.set(c.newText, { c, i }); });
+  const shown = new Set<number>();
   for (const block of page.blocks) {
-    const hit = byOld.get(block.text);
-    if (hit) doc.append(mark(sentence(block, hit.c.newText || block.text), hit.c, hit.i));
+    const hit = byOld.get(block.text) ?? byNew.get(block.text);
+    if (hit) { doc.append(mark(sentence(block, hit.c.newText || block.text), hit.c, hit.i)); shown.add(hit.i); }
     else doc.append(sentence(block, block.text));
-    for (const { c, i } of additions.get(block.text) ?? []) doc.append(mark(sentence(block, c.newText), c, i));
+    for (const { c, i } of additions.get(block.text) ?? []) { doc.append(mark(sentence(block, c.newText), c, i)); shown.add(i); }
   }
-  for (const { c, i } of additions.get('') ?? []) doc.append(mark(el('p', 'sentence', c.newText), c, i));
+  for (const { c, i } of additions.get('') ?? []) { doc.append(mark(el('p', 'sentence', c.newText), c, i)); shown.add(i); }
+  const gone = changes.map((c, i) => ({ c, i })).filter(({ i }) => !shown.has(i));
+  if (gone.length) {
+    doc.append(el('h2', undefined, 'No longer on this page'));
+    for (const { c, i } of gone) { const w = el('div', 'changed removed'); w.id = `change-${i}`; w.append(el('p', 'sentence', c.oldText ?? c.newText), el('p', 'was', 'the page moved on since this was proposed; rebase it to see it in place')); doc.append(w); }
+  }
   return doc;
 }
 function receiptCard(): HTMLElement | null {
