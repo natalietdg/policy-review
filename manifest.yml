@@ -13,6 +13,7 @@ modules:
       resource: panel
       resolver:
         function: resolver
+      route: board # the board lives at /wiki/apps/{appId}/{envId}/board
       title: Policy review
   rovo:agent:
     - key: policy-review-agent

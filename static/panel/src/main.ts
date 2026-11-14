@@ -122,7 +122,7 @@ async function openBoard(): Promise<void> {
   if (demo()) { surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, total: 2 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return; }
   await invoke('openBoard', { pageId });
   const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge);
-  await b.router.navigate(appPath || '/wiki/apps');
+  await b.router.navigate(appPath ? `${appPath}/board` : '/wiki/apps');
 }
 
 async function reload(): Promise<void> {
