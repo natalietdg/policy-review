@@ -245,6 +245,16 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
 // Merge: every reviewer approved this revision, the page is still at the base version, every old sentence is still there.
 // Then one page write, one receipt per change, and the proposal closes with the version it became.
 // If the effective date is still ahead, the approval is recorded and the write waits for publishDue on that date.
+// The Must read audience hears about each merge where they read: a page comment that mentions them. Without this
+// the audience list had no trigger and "who has not read version N" stayed at everyone.
+async function tellAudience(p, page, merged, client) {
+  const audience = await readList(audienceKey(p.pageId));
+  if (!audience.length) return [];
+  try {
+    await postComment(p.pageId, `<p>${audience.map((a) => mention(a.accountId)).join(' ')} version ${merged.version} of “${encode(page.title)}” is in force${p.effectiveDate ? ` from ${p.effectiveDate}` : ''}: “${encode(p.title)}”. Please read it and press “I've read version ${merged.version}” on the Policy review board.</p>`, client);
+  } catch { /* the merge is done; telling the audience is best effort */ }
+  return audience;
+}
 async function writeMerge(p, page, by, client) {
   const { storage: body, conflicts } = applyChanges(page.storage, p.changes);
   if (conflicts.length) return { error: `${conflicts.length} sentence(s) in this proposal are no longer on the page.`, conflicts };
@@ -260,7 +270,8 @@ async function writeMerge(p, page, by, client) {
   await storage.set(receiptsKey(p.pageId), receipts);
   await writeReceiptsProperty(p.pageId, receipts, client);
   await tellJira(p, page, merged, client);
-  await notify(`${await slackPage(p, page.title)} is now version ${merged.version} · “${p.title}” · approved by ${names(reviewState(p).approved)} · effective ${p.effectiveDate ?? 'now'} · merged by ${by.displayName}`);
+  const audience = await tellAudience(p, page, merged, client);
+  await notify(`${await slackPage(p, page.title)} is now version ${merged.version} · “${p.title}” · approved by ${names(reviewState(p).approved)} · effective ${p.effectiveDate ?? 'now'} · merged by ${by.displayName}${audience.length ? ` · must read: ${audience.map((a) => a.name).join(', ')}` : ''}`);
   return { proposal: { ...p, scheduled: null, merged } };
 }
 
