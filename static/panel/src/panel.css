@@ -315,3 +315,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .kv dt { color: var(--next-muted); font-weight: 500; }
 .kv dd { margin: 0; }
 .kv .jumps { display: grid; gap: 2px; }
+
+body.popup .panel { padding: 12px 14px 14px; display: grid; gap: 8px; }
+body.popup .acks { margin: 0; padding: 8px 10px; }
+.popup-row { display: flex; align-items: center; gap: 8px; }

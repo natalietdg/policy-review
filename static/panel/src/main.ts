@@ -666,12 +666,12 @@ function proposeRail(ticks: Set<number>): HTMLElement[] {
 }
 // The byline popup: where this page's proposals stand, and the way to the board.
 function popupView(): HTMLElement[] {
+  document.body.classList.add('popup');
   const open = data!.proposals.filter((p) => !p.merged && !p.held);
-  const parts: HTMLElement[] = [el('h2', 'rail-title', data!.page.title)];
-  parts.push(el('p', undefined, open.length ? open.map((p) => `${p.title} · ${reviewState(p).ready ? 'ready to merge' : `waiting on ${reviewState(p).pending.map((r) => r.role).join(' and ')}`}`).join('; ') : `No open proposals. Version ${data!.page.version} is in force.`));
-  parts.push(button('Open the board', () => void openBoard(), 'button primary'));
-  parts.push(readReceipts());
-  return parts;
+  const row = el('div', 'popup-row');
+  row.append(button(open.length ? `Open the board · ${open.length} open` : 'Open the board', () => void openBoard(), 'button primary'));
+  const status = el('p', 'small', open.length ? open.map((p) => `${p.title}: ${reviewState(p).ready ? 'ready to merge' : `waiting on ${reviewState(p).pending.map((r) => r.role).join(' and ')}`}`).join(' · ') : `No open proposals · version ${data!.page.version} in force`);
+  return [row, status, readReceipts()];
 }
 
 function render(): void {
