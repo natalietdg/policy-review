@@ -18,7 +18,7 @@ interface Page { id: string; title: string; version: number; storage: string; bl
 interface Ack { name: string; version: number; at: string }
 interface Data { page: Page; proposals: Proposal[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack> }
 
-type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> }; router: { navigate: (url: string) => Promise<void> } };
+type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> }; router: { navigate: (url: string) => Promise<void>; open: (url: string) => Promise<void> } };
 let bridge: Bridge | null = null;
 const invoke = async (key: string, payload?: Record<string, unknown>): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).invoke(key, payload);
 const getContext = async (): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.getContext();
@@ -122,7 +122,7 @@ async function openBoard(): Promise<void> {
   if (demo()) { surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, total: 2 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return; }
   await invoke('openBoard', { pageId });
   const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge);
-  await b.router.navigate(appPath ? `${appPath}/board` : '/wiki/apps');
+  await b.router.open(appPath ? `${appPath}/board` : '/wiki/apps'); // a new tab: the page you were reading stays put
 }
 
 async function reload(): Promise<void> {
@@ -669,7 +669,7 @@ function popupView(): HTMLElement[] {
   document.body.classList.add('popup');
   const open = data!.proposals.filter((p) => !p.merged && !p.held);
   const row = el('div', 'popup-row');
-  row.append(button(open.length ? `Open the board · ${open.length} open` : 'Open the board', () => void openBoard(), 'button primary'));
+  row.append(button(open.length ? `Open the board in a new tab · ${open.length} open` : 'Open the board in a new tab', () => void openBoard(), 'button primary'));
   const status = el('p', 'small', open.length ? open.map((p) => `${p.title}: ${reviewState(p).ready ? 'ready to merge' : `waiting on ${reviewState(p).pending.map((r) => r.role).join(' and ')}`}`).join(' · ') : `No open proposals · version ${data!.page.version} in force`);
   // One line for the read receipt: the popup has a fixed height, so the full box lives on the board.
   const v = data!.page.version; const mine = (data!.acks ?? {})[data!.me.accountId];
