@@ -429,9 +429,38 @@ const changesFor = (): Change[] => {
   if (boardMode.kind === 'propose') return draft?.changes ?? [];
   return [];
 };
+// Which words changed inside a sentence: a token diff, so a 70-word paragraph with one number swapped shows that number.
+function wordDiff(oldText: string, newText: string): { added: Set<number>; removed: Set<number> } {
+  const a = oldText.split(/(\s+)/), b = newText.split(/(\s+)/);
+  const n = a.length, m = b.length;
+  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  const added = new Set<number>(), removed = new Set<number>();
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) { i++; j++; }
+    else if (j < m && (i >= n || lcs[i][j + 1] >= lcs[i + 1][j])) { added.add(j); j++; }
+    else { removed.add(i); i++; }
+  }
+  return { added, removed };
+}
+function withMarks(text: string, marked: Set<number>, tag: 'mark' | 's'): HTMLElement {
+  const span = el('span');
+  text.split(/(\s+)/).forEach((tok, k) => { if (marked.has(k) && tok.trim()) span.append(el(tag, undefined, tok)); else span.append(document.createTextNode(tok)); });
+  return span;
+}
 function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElement {
   const doc = el('article', 'doc');
   doc.append(el('h1', 'doc-title', page.title));
+  const count = (re: RegExp): number => (page.storage.match(re) ?? []).length;
+  const hidden = [[count(/<table\b/g), 'table'], [count(/<ac:image\b/g), 'image'], [count(/<ac:structured-macro\b/g), 'macro']].filter(([n]) => (n as number) > 0) as [number, string][];
+  if (hidden.length) {
+    const note = el('p', 'doc-note');
+    note.append(document.createTextNode(`Text only · ${hidden.map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(', ')} on the real page ${hidden.length === 1 && hidden[0][0] === 1 ? 'is' : 'are'} not shown · `));
+    const a = el('a', undefined, 'open the page'); a.href = `/wiki/pages/viewpage.action?pageId=${page.id}`; a.target = '_blank'; a.rel = 'noopener';
+    note.append(a);
+    doc.append(note);
+  }
   const byOld = new Map<string, { c: Change; i: number }>();
   const additions = new Map<string, { c: Change; i: number }[]>();
   changes.forEach((c, i) => { if (c.oldText) byOld.set(c.oldText, { c, i }); else { const k = c.after ?? ''; additions.set(k, [...(additions.get(k) ?? []), { c, i }]); } });
@@ -447,8 +476,8 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
     const wrap = el('div', `changed${c.oldText && !c.newText ? ' removed' : ''}`);
     wrap.id = `change-${i}`;
     if (ticks) { const t = el('input'); t.type = 'checkbox'; t.checked = ticks.has(i); t.className = 'tick'; t.addEventListener('change', () => { if (t.checked) ticks.add(i); else ticks.delete(i); }); wrap.append(t); }
-    wrap.append(node);
-    if (c.oldText && c.newText) wrap.append(el('p', 'was', `was: ${c.oldText}`));
+    if (c.oldText && c.newText) { const d = wordDiff(c.oldText, c.newText); node.replaceChildren(withMarks(c.newText, d.added, 'mark')); wrap.append(node); const was = el('p', 'was'); was.append(document.createTextNode('was: '), withMarks(c.oldText, d.removed, 's')); wrap.append(was); }
+    else wrap.append(node);
     if (!c.oldText) wrap.append(el('p', 'was', 'new sentence'));
     if (c.oldText && !c.newText) wrap.append(el('p', 'was', 'removed'));
     return wrap;
@@ -542,7 +571,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
   status.append(el('p', 'label', 'Status'), el('h2', 'rail-title', stateText), el('p', 'small', `${p.author} · ${when(p.createdAt)} · ${p.changes.length} change${p.changes.length === 1 ? '' : 's'} · revision ${p.revision}${p.reason ? ` · ${p.reason}` : ''}`));
   status.append(el('p', 'small', `Effective ${longDate(p.effectiveDate)}${p.merged ? '' : ` · version ${page.version} stays the policy until then`}`));
   const jump = el('p', 'small jumps');
-  p.changes.forEach((_, i) => { const a = el('a', undefined, `change ${i + 1}`); a.href = `#change-${i}`; a.addEventListener('click', (e) => { e.preventDefault(); document.getElementById(`change-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }); jump.append(a); });
+  p.changes.forEach((c, i) => { const under = page.blocks.find((b) => b.text === (c.oldText ?? c.after))?.heading; const a = el('a', undefined, `${under ? under + ' · ' : ''}${(c.newText || c.oldText || '').slice(0, 42)}${(c.newText || c.oldText || '').length > 42 ? '…' : ''}`); a.href = `#change-${i}`; a.addEventListener('click', (e) => { e.preventDefault(); document.getElementById(`change-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }); jump.append(a); });
   status.append(jump);
   out.push(status);
   const mine = p.reviewers.find((r) => r.accountId === me.accountId);

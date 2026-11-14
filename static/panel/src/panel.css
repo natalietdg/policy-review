@@ -291,6 +291,11 @@ body.demo .panel { padding: 12px 0 24px; }
 .changed .sentence:hover { background: transparent; }
 .changed.removed { border-left-color: var(--blocked); background: var(--blocked-bg); }
 .changed.removed .sentence { text-decoration: line-through; color: var(--blocked); }
+.doc-note { margin: -8px 0 16px; font: 13px/18px var(--ui); color: var(--muted); }
+.doc-note a { color: var(--brand); }
+.changed mark { background: #c6f0d8; color: inherit; border-radius: 2px; padding: 0 2px; }
+.was s { color: var(--blocked); }
+.jumps { display: grid; gap: 2px; }
 .was { margin: 6px 0 0; font: 13px/18px var(--ui); color: var(--muted); }
 .tick { position: absolute; left: -28px; top: 12px; }
 .rail { position: sticky; top: 12px; display: grid; gap: 12px; }
