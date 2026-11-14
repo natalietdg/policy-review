@@ -7,7 +7,8 @@ modules:
       viewportContainer: popup
       viewportSize: medium
       title: Proposals
-      tooltip: Where this page's proposals stand, and the board where they are reviewed in place.
+      tooltip: Where this page's proposals stand, and the board where they are
+        reviewed in place.
   confluence:globalPage:
     - key: policy-board
       resource: panel
@@ -107,6 +108,10 @@ app:
     name: nodejs22.x
 
 permissions:
+  external:
+    fetch:
+      backend:
+        - address: https://hooks.slack.com
   scopes:
     - read:confluence-user
     - read:content-details:confluence

@@ -31,6 +31,7 @@ let data: Data | null = null;
 let view: { kind: 'list' } | { kind: 'proposal'; id: string } | { kind: 'propose' } | { kind: 'blame' } = { kind: 'list' };
 // Surfaces: the byline popup (a summary that opens the board) and the board itself (a global page the app owns).
 let surface: 'popup' | 'board' | 'modal' = 'modal';
+let siteUrl = ''; // https://site.atlassian.net, for the links in Slack posts
 let appPath = ''; // /wiki/apps/{appId}/{envId}, parsed from the extension id, for the popup to open the board
 interface PageRow { pageId: string; title: string; open: number; total: number }
 let pagesList: PageRow[] = [];
@@ -103,7 +104,8 @@ async function load(): Promise<void> {
     if (v === 'popup') { surface = 'popup'; render(); return; }
     view = v === 'propose' ? { kind: 'propose' } : v === 'blame' ? { kind: 'blame' } : { kind: 'proposal', id: '1-3' }; render(); return;
   }
-  const context = (await getContext()) as { localId?: string; extension?: { content?: { id?: string }; space?: { id?: string } } };
+  const context = (await getContext()) as { localId?: string; siteUrl?: string; extension?: { content?: { id?: string }; space?: { id?: string } } };
+  siteUrl = context.siteUrl ?? '';
   const m = /extension\/([^/]+)\/([^/]+)\//.exec(context.localId ?? '');
   if (m) appPath = `/wiki/apps/${m[1]}/${m[2]}`;
   pageId = context.extension?.content?.id ?? '';
@@ -568,7 +570,7 @@ function boardView(): HTMLElement[] {
   } else if (boardMode.kind === 'propose') {
     rail.append(...proposeRail(ticks as Set<number>));
   } else {
-    rail.append(readReceipts(), audienceBlock(), reviewBlock(), exportBlock());
+    rail.append(readReceipts(), audienceBlock(), reviewBlock(), exportBlock(), slackBlock());
   }
   board.append(rail);
   return [board];
@@ -628,6 +630,23 @@ function exportBlock(): HTMLElement {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `${data!.page.title.replace(/[^\w]+/g, '-')}-audit-register.csv`; a.click();
   }, 'link'));
   block.append(el('p', 'small', 'Receipts also sit on the page as a content property, so they stay if the app goes.'));
+  return block;
+}
+// Slack: one incoming webhook for the site. Every proposal, approval, merge and scheduled publish posts one line there.
+function slackBlock(): HTMLElement {
+  const block = el('div', 'rail-block');
+  block.append(el('p', 'label', 'Slack updates'));
+  const status = el('p', 'small', demo() ? 'Posting to #policy-changes.' : 'Checking…');
+  const input = el('input'); input.type = 'url'; input.placeholder = 'https://hooks.slack.com/services/…';
+  const save = button('Save', async () => {
+    if (demo()) { status.textContent = input.value ? 'Posting to Slack.' : 'Not connected.'; return; }
+    const r = (await invoke('slackSet', { url: input.value, siteUrl })) as { set?: boolean; delivered?: boolean; error?: string };
+    status.textContent = r.error ?? (r.set ? (r.delivered ? 'Connected. A test line was posted.' : 'Saved, but the test post failed. Check the URL.') : 'Disconnected.');
+    if (r.set) input.value = '';
+  }, 'link');
+  const row = el('div', 'compose-actions'); row.append(input, save);
+  block.append(status, row, el('p', 'small', 'Paste a Slack incoming-webhook URL. Proposals, approvals, merges and scheduled publishes post one line each; clear the field to stop.'));
+  if (!demo()) void invoke('slackSettings').then((r) => { status.textContent = (r as { set: boolean }).set ? 'Connected. Posting one line per event.' : 'Not connected.'; });
   return block;
 }
 // The proposal's status, the reviewer's own action, sign-offs and the merge, as rail blocks.

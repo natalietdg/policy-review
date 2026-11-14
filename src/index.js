@@ -8,6 +8,7 @@ import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode } from './storage-text.js';
 import { approve, blame, isStale, newProposal, receiptsFor, reviewState, revise } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
+import { notifySlack, setSlack, slackLink, slackSettings } from './slack.js';
 
 const resolver = new Resolver();
 const proposalsKey = (pageId) => `proposals:${pageId}`;
@@ -19,6 +20,10 @@ const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for th
 const readList = async (key) => (await storage.get(key)) ?? [];
 // The calendar date where the approver is: their timezone offset is stored with the schedule, so "1 December" means
 // their 1 December, not UTC's. Offset is minutes behind UTC, as the browser reports it.
+// One line per event for the Slack channel: the page, the proposal, who, and a link back. Posted after the write, never before.
+const names = (people) => people.map((r) => `${r.role} (${r.name})`).join(', ');
+const slackPage = (p, title) => slackLink(`/wiki/pages/viewpage.action?pageId=${p.pageId}`, title);
+const number = (p) => p.id.split('-')[1];
 const today = (tzOffsetMinutes = 0) => new Date(Date.now() - tzOffsetMinutes * 60000).toISOString().slice(0, 10);
 
 async function readPage(pageId, client = api.asUser()) {
@@ -66,6 +71,9 @@ async function currentUser() {
   const me = await res.json();
   return { accountId: me.accountId, displayName: me.displayName };
 }
+
+resolver.define('slackSettings', async () => slackSettings());
+resolver.define('slackSet', async ({ payload }) => setSlack({ url: payload.url, siteUrl: payload.siteUrl, appName: 'Policy review' }));
 
 // The board's left column: every page with proposals, from storage keys, with its title and open count.
 resolver.define('pages', async () => {
@@ -124,6 +132,7 @@ resolver.define('propose', async ({ payload }) => {
     const mentions = reviewers.map((r) => mention(r.accountId)).join(' ');
     notified = await postComment(pageId, `<p>${encode(message.trim())}</p><p>Reviewers: ${mentions}</p><p>Proposal ${proposal.id.split('-')[1]}: ${encode(title)} · ${changes.length} change${changes.length === 1 ? '' : 's'} · open Proposals under the page title.</p>`);
   }
+  await notifySlack(`${await slackPage(proposal, page.title)} · proposal ${number(proposal)} “${title}” by ${me.displayName} · ${changes.length} change${changes.length === 1 ? '' : 's'} · waiting on ${names(reviewers)}${effectiveDate ? ` · effective ${effectiveDate}` : ''}`);
   return { proposal, notified };
 });
 
@@ -163,7 +172,9 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
   if (!reviewer) return { error: 'Only a named reviewer can approve this proposal.' };
   const next = approve(p, reviewer, new Date().toISOString());
   // The last approval is the moment the proposer waits for; say so on the page, once, mentioning them.
-  if (reviewState(next).ready && p.authorId && p.authorId !== 'rovo') await postComment(p.pageId, `<p>${mention(p.authorId)} every reviewer has approved “${encode(p.title)}”. It can be merged${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}.</p>`);
+  const state = reviewState(next);
+  if (state.ready && p.authorId && p.authorId !== 'rovo') await postComment(p.pageId, `<p>${mention(p.authorId)} every reviewer has approved “${encode(p.title)}”. It can be merged${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}.</p>`);
+  await notifySlack(`${await slackPage(p, (await readPage(p.pageId)).title)} · proposal ${number(p)} “${p.title}” approved by ${names([reviewer])} · ${state.ready ? `ready to merge${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}` : `still waiting on ${names(state.pending)}`}`);
   return { proposal: next };
 }));
 
@@ -184,6 +195,7 @@ async function writeMerge(p, page, by, client) {
   const receipts = [...(await readList(receiptsKey(p.pageId))), ...receiptsFor(p, merged)];
   await storage.set(receiptsKey(p.pageId), receipts);
   await writeReceiptsProperty(p.pageId, receipts, client);
+  await notifySlack(`${await slackPage(p, page.title)} is now version ${merged.version} · “${p.title}” · approved by ${names(reviewState(p).approved)} · effective ${p.effectiveDate ?? 'now'} · merged by ${by.displayName}`);
   return { proposal: { ...p, scheduled: null, merged } };
 }
 
@@ -196,6 +208,7 @@ resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.p
   if (p.effectiveDate && p.effectiveDate > today(tz)) {
     const queue = await readList(SCHEDULED);
     await storage.set(SCHEDULED, [...queue.filter((q) => q.proposalId !== p.id), { pageId: p.pageId, proposalId: p.id }]);
+    await notifySlack(`${await slackPage(p, page.title)} · proposal ${number(p)} “${p.title}” approved by everyone · publishes ${p.effectiveDate} · version ${page.version} stays until then`);
     return { proposal: { ...p, scheduled: { at: p.effectiveDate, by: me.displayName, byId: me.accountId, tzOffsetMinutes: tz } } };
   }
   return writeMerge(p, page, me, api.asUser());
@@ -224,7 +237,10 @@ export async function publishDue() {
     const result = page.version !== p.baseVersion
       ? { error: `The page moved to version ${page.version} before the effective date; rebase and approve again.` }
       : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
-    if (result.error) await postComment(p.pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp());
+    if (result.error) {
+      await postComment(p.pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp());
+      await notifySlack(`${await slackPage(p, page.title)} · the scheduled publish of “${p.title}” did not run: ${result.error}`);
+    }
     proposals[i] = result.error ? { ...p, scheduled: { ...p.scheduled, error: result.error } } : result.proposal;
     await storage.set(proposalsKey(entry.pageId), proposals);
   }
@@ -274,5 +290,6 @@ export async function draftProposal(payload) {
   const proposals = await readList(proposalsKey(pageId));
   const proposal = newProposal({ id: `${pageId}-${proposals.length + 1}`, pageId, baseVersion: page.version, title: reason ? reason.slice(0, 80) : 'Draft from Rovo', author: 'Rovo', authorId: 'rovo', changes: [{ oldText: oldText ?? null, newText }], reviewers: [], effectiveDate: null, reason, held: true, at: new Date().toISOString() });
   await storage.set(proposalsKey(pageId), [...proposals, proposal]);
+  await notifySlack(`${await slackPage(proposal, page.title)} · Rovo drafted proposal ${number(proposal)}${reason ? ` “${reason.slice(0, 80)}”` : ''} · held until a person edits it and names reviewers`);
   return { id: proposal.id, held: true, message: `Draft ${proposal.id} is held for human review on page ${page.title}.` };
 }
