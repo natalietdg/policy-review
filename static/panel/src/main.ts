@@ -20,7 +20,7 @@ interface Person { accountId: string; name: string }
 interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
 // The version in force and the sign-offs that put it there; null when the page has no merge on record.
 interface InForce { version: number; approvals: { name: string; role: string; at: string }[]; effectiveDate: string | null; title: string }
-interface Data { page: Page; proposals: Proposal[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null }
+interface Data { page: Page; proposals: Proposal[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string }
 // A page version written outside a proposal: no receipt, no sign-offs, so the board says so.
 interface Outside { version: number; by: string; at: string; message?: string }
 type Notify = { type: 'issue'; key: string } | { type: 'user'; accountId: string; name: string }
@@ -168,7 +168,8 @@ async function openBoard(): Promise<void> {
   if (demo()) { surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, total: 2 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return; }
   await invoke('openBoard', { pageId });
   const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge);
-  await b.router.open(appPath ? `${appPath}/board` : '/wiki/apps'); // a new tab: the page you were reading stays put
+  const board = data?.board ?? (appPath ? `${appPath}/board` : '/wiki/apps');
+  await b.router.open(board); // a new tab: the page you were reading stays put
 }
 
 async function reload(): Promise<void> {
@@ -573,7 +574,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
     });
     const confirm = el('div', 'compose-actions'); confirm.style.display = 'none';
     confirm.append(el('span', 'small', 'Withdraw it? Reviewers are told; the page stays as it is.'), button('Yes, withdraw', async () => {
-      const err = await act('withdraw', { proposalId: p.id }, () => { p.withdrawn = { at: new Date().toISOString(), by: me.displayName, byId: me.accountId }; const row = pagesList.find((r) => r.pageId === pageId); if (row && row.open > 0) row.open -= 1; });
+      const err = await act('withdraw', { proposalId: p.id }, () => { p.withdrawn = { at: new Date().toISOString(), by: me.displayName, byId: me.accountId }; const row = pagesList.find((r) => String(r.pageId) === String(pageId)); if (row && row.open > 0) row.open -= 1; });
       if (err) anote.textContent = err;
     }, 'link'), button('Keep it', () => { confirm.style.display = 'none'; }, 'link'));
     const actions = el('div', 'compose-actions');
@@ -584,9 +585,11 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const mine = p.reviewers.find((r) => r.accountId === me.accountId);
   const note = el('p', 'small');
   const myObjection = p.objections?.[me.accountId];
+  const myApproval = p.approvals[me.accountId];
+  const myStale = myApproval && myApproval.revision !== p.revision ? myApproval : null;   // approved an earlier revision
   if (mine && isOpen(p) && (myObjection || pending.some((r) => r.accountId === me.accountId))) {
     const box = el('div', 'rail-block review');
-    box.append(el('p', 'label', `Your sign-off · ${roleOf(mine)}`), el('p', undefined, myObjection ? `You objected: “${myObjection.reason}” · ${when(myObjection.at)}. The merge waits until ${p.author} rewords it or you withdraw.` : `${approved.map(roleOf).join(', ') || 'Nobody'} approved. ${pending.map(roleOf).join(' and ')} still pending.`));
+    box.append(el('p', 'label', `Your sign-off · ${roleOf(mine)}`), el('p', undefined, myObjection ? `You objected: “${myObjection.reason}” · ${when(myObjection.at)}. The merge waits until ${p.author} rewords it or you withdraw.` : myStale ? `You approved revision ${myStale.revision}; this is revision ${p.revision}. Read the change again to approve.` : `${approved.map(roleOf).join(', ') || 'Nobody'} approved. ${pending.map(roleOf).join(' and ')} still pending.`));
     const read = p.changes.filter((_, i) => seen.has(`${p.id}:${i}`)).length;
     const allRead = read >= p.changes.length;
     const left = p.changes.length - read;

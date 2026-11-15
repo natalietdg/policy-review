@@ -197,7 +197,7 @@ resolver.define('openBoard', async ({ payload }) => { const me = await currentUs
 resolver.define('page', async ({ payload }) => {
   const { pageId } = payload;
   const [page, proposals, receipts, me, acks, audience, review, decisions] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId)), readList(audienceKey(pageId)), storage.get(reviewKey(pageId)), readDecisions(pageId)]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals) };
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl() };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -373,9 +373,13 @@ async function tellAudience(p, page, merged, client) {
 // The editor's draft was written against the old wording; left behind, a later Publish would put it back.
 async function discardDraft(pageId, client) {
   try {
-    const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?draft=true`, { method: 'DELETE' });
-    return res.ok;
-  } catch { return false; }
+    const v2 = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?draft=true`, { method: 'DELETE' });
+    if (v2.ok) return true;
+    const v1 = await client.requestConfluence(route`/wiki/rest/api/content/${pageId}?status=draft`, { method: 'DELETE' });
+    if (v1.ok) return true;
+    console.warn(`discardDraft ${pageId}: v2 ${v2.status}, v1 ${v1.status}`);
+    return false;
+  } catch (e) { console.warn(`discardDraft ${pageId}: ${e.message}`); return false; }
 }
 async function writeMerge(p, page, by, client) {
   const { storage: body, conflicts } = applyChanges(page.storage, p.changes);

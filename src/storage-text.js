@@ -4,14 +4,15 @@
 // inside the cell match, so it is never counted twice.
 const BLOCK = /<(td|th|p|h[1-6]|li)\b[^>]*>([\s\S]*?)<\/\1>/g;
 const TAG = /<[^>]+>/g;
-const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' };
+const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ', '&rsquo;': '\u2019', '&lsquo;': '\u2018', '&rdquo;': '\u201d', '&ldquo;': '\u201c', '&hellip;': '\u2026', '&ndash;': '\u2013', '&mdash;': '\u2014' };
+// numeric references (&#8217; or &#x2019;) decode to their character; named ones come from the table above
 
 // Editor-only placeholders and macro settings are not words on the page: a status macro's colour, a layout's options,
 // a "type / to add" hint. Only a macro's title parameter and its rich-text body are what a reader sees.
 const PLACEHOLDER = /<ac:placeholder\b[^>]*>[\s\S]*?<\/ac:placeholder>/g;
 const HIDDEN_PARAMETER = /<ac:parameter\b(?![^>]*ac:name="title")[^>]*>[\s\S]*?<\/ac:parameter>/g;
 // Tags become spaces, not nothing, so two cells or two inline nodes never glue into one word.
-export const decode = (html) => html.replace(PLACEHOLDER, '').replace(HIDDEN_PARAMETER, '').replace(TAG, ' ').replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => ENTITIES[m]).replace(/\s+/g, ' ').trim();
+export const decode = (html) => html.replace(PLACEHOLDER, '').replace(HIDDEN_PARAMETER, '').replace(TAG, ' ').replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&(amp|lt|gt|quot|nbsp|rsquo|lsquo|rdquo|ldquo|hellip|ndash|mdash);/g, (m) => ENTITIES[m]).replace(/\s+/g, ' ').trim();
 export const encode = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // Every paragraph, heading and list item of the page, with the heading it sits under, in page order.
