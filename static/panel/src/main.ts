@@ -486,6 +486,8 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
     note.append(a);
     doc.append(note);
   }
+  // The one affordance the page needs: every sentence answers "where did this come from" on a click.
+  if (boardMode.kind === 'read' && data?.receipts.length) doc.append(el('p', 'doc-note', 'Click any sentence for its receipt: who proposed it, who approved it, and from when.'));
   const byOld = new Map<string, { c: Change; i: number }>();
   const additions = new Map<string, { c: Change; i: number }[]>();
   changes.forEach((c, i) => { if (c.oldText) byOld.set(c.oldText, { c, i }); else { const k = c.after ?? ''; additions.set(k, [...(additions.get(k) ?? []), { c, i }]); } });
