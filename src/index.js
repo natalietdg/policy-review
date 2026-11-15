@@ -174,7 +174,7 @@ resolver.define('users', async ({ payload }) => {
   if (!res.ok) return { users: [], error: `Confluence ${res.status} searching for people` };
   const { results = [] } = await res.json();
   const seen = new Set();
-  return { users: results.map((r) => ({ accountId: r.user?.accountId, displayName: r.user?.displayName })).filter((u) => u.accountId && !seen.has(u.accountId) && seen.add(u.accountId)) };
+  return { users: results.map((r) => ({ accountId: r.user?.accountId, displayName: r.user?.displayName, type: r.user?.accountType })).filter((u) => u.accountId && u.type !== 'app' && !seen.has(u.accountId) && seen.add(u.accountId)).map(({ accountId, displayName }) => ({ accountId, displayName })) };
 });
 
 resolver.define('propose', async ({ payload }) => {
@@ -197,7 +197,10 @@ resolver.define('propose', async ({ payload }) => {
 
 // The audience: the people who must read this policy, picked by name. "Who has not read version N" is only
 // answerable against a list someone set; nothing is inferred from groups or views.
-resolver.define('audience', async ({ payload }) => { await storage.set(audienceKey(payload.pageId), payload.people ?? []); return { audience: payload.people ?? [] }; });
+// Pages with a Must read list, so the hourly job can remind whoever has not read by the due date.
+const AUDIENCE_PAGES = 'audiencePages';
+async function rememberAudiencePage(pageId) { const list = await readList(AUDIENCE_PAGES); if (!list.includes(pageId)) await storage.set(AUDIENCE_PAGES, [...list, pageId]); }
+resolver.define('audience', async ({ payload }) => { await storage.set(audienceKey(payload.pageId), payload.people ?? []); await rememberAudiencePage(payload.pageId); return { audience: payload.people ?? [] }; });
 // Review cycle: a due date the owner sets; the board shows it and says when it is overdue.
 resolver.define('reviewDue', async ({ payload }) => { const review = payload.dueDate ? { dueDate: payload.dueDate, by: (await currentUser()).displayName } : null; if (review) await storage.set(reviewKey(payload.pageId), review); else await storage.delete(reviewKey(payload.pageId)); return { review }; });
 
@@ -323,7 +326,32 @@ resolver.define('unschedule', async ({ payload }) => update(payload.pageId, payl
 
 // The hourly trigger: every scheduled merge whose effective date has arrived is written by the app, with the same
 // checks a person's merge gets. A page that moved in the meantime stops the publish and says so on the proposal.
+// Must read reminders: three days before the due date and on the day, one page comment mentioning whoever has not
+// read the version in force, plus one channel line. Once per page per due date per stage.
+const DAY = 24 * 60 * 60 * 1000;
+export async function remindAudiences() {
+  for (const pageId of await readList(AUDIENCE_PAGES)) {
+    try {
+      const [review, audience, acks] = await Promise.all([storage.get(reviewKey(pageId)), readList(audienceKey(pageId)), storage.get(acksKey(pageId))]);
+      if (!review?.dueDate || !audience.length) continue;
+      const daysLeft = Math.ceil((Date.parse(review.dueDate) - Date.now()) / DAY);
+      const stage = daysLeft <= 0 ? 'due' : daysLeft <= 3 ? 'soon' : null;
+      if (!stage) continue;
+      const stageKey = `reminded:${pageId}:${review.dueDate}:${stage}`;
+      if (await storage.get(stageKey)) continue;
+      const page = await readPage(pageId, api.asApp());
+      const unread = audience.filter((p) => acks?.[p.accountId]?.version !== page.version);
+      if (!unread.length) { await storage.set(stageKey, true); continue; }
+      const whenText = stage === 'due' ? 'is due today' : `is due ${review.dueDate}`;
+      await postComment(pageId, `<p>${unread.map((p) => mention(p.accountId)).join(' ')} reading version ${page.version} of “${encode(page.title)}” ${whenText}. Press “I've read version ${page.version}” in the byline popup or on the Policy review board.</p>`, api.asApp());
+      await notify(`${await siteLink(`/wiki/pages/viewpage.action?pageId=${pageId}`, page.title)} · must read ${whenText} · still to read: ${unread.map((p) => p.name).join(', ')}`);
+      await storage.set(stageKey, true);
+    } catch { /* one page's reminder failing must not stop the others */ }
+  }
+}
+
 export async function publishDue() {
+  await remindAudiences();
   const queue = await readList(SCHEDULED);
   const remaining = [];
   for (const entry of queue) {

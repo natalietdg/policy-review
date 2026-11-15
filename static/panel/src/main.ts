@@ -37,7 +37,8 @@ let appPath = ''; // /wiki/apps/{appId}/{envId}, parsed from the extension id, f
 interface PageRow { pageId: string; title: string; open: number; total: number }
 let pagesList: PageRow[] = [];
 let boardMode: { kind: 'read' } | { kind: 'proposal'; id: string } | { kind: 'propose' } = { kind: 'read' };
-let picked: Block | null = null; // the sentence clicked on the board, for its receipt
+let picked: Block | null = null;
+let searchSeq = 0; // the newest people search wins; older responses are dropped // the sentence clicked on the board, for its receipt
 const seen = new Set<string>(); // `${proposalId}:${changeIndex}` once the change has been on screen
 let watcher: IntersectionObserver | null = null;
 
@@ -389,9 +390,11 @@ function proposeView(): HTMLElement[] {
     const q = search.value.trim();
     results.replaceChildren();
     if (q.length < 2) return;
+    const seq = ++searchSeq;
     const found = demo()
       ? REVIEWERS.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name }))
       : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[]; error?: string }).users;
+    if (seq !== searchSeq) return; results.replaceChildren();
     if (!found.length) { results.append(el('span', 'small', 'Nobody found by that name')); return; }
     for (const u of found) results.append(button(u.displayName, () => {
       if (!reviewers.some((r) => r.accountId === u.accountId)) reviewers.push({ name: u.displayName, accountId: u.accountId, role: '' });
@@ -469,6 +472,15 @@ function wordDiff(oldText: string, newText: string): { added: Set<number>; remov
   }
   return { added, removed };
 }
+// A word diff that flips between kept and changed more than a few times reads as garbage ("aepghties"); then the
+// honest rendering is the whole new sentence marked and the whole old one struck.
+function readableDiff(oldText: string, newText: string): { added: Set<number>; removed: Set<number> } {
+  const d = wordDiff(oldText, newText);
+  const runs = (marked: Set<number>, n: number): number => { let r = 0, inRun = false; for (let k = 0; k < n; k++) { const m = marked.has(k); if (m && !inRun) r++; inRun = m; } return r; };
+  const nb = newText.split(/(\s+)/).length, na = oldText.split(/(\s+)/).length;
+  if (runs(d.added, nb) > 3 || runs(d.removed, na) > 3) return { added: new Set(Array.from({ length: nb }, (_, k) => k)), removed: new Set(Array.from({ length: na }, (_, k) => k)) };
+  return d;
+}
 function withMarks(text: string, marked: Set<number>, tag: 'mark' | 's'): HTMLElement {
   const span = el('span');
   text.split(/(\s+)/).forEach((tok, k) => { if (marked.has(k) && tok.trim()) span.append(el(tag, undefined, tok)); else span.append(document.createTextNode(tok)); });
@@ -503,7 +515,7 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
     const wrap = el('div', `changed${c.oldText && !c.newText ? ' removed' : ''}`);
     wrap.id = `change-${i}`;
     if (ticks) { const t = el('input'); t.type = 'checkbox'; t.checked = ticks.has(i); t.className = 'tick'; t.addEventListener('change', () => { if (t.checked) ticks.add(i); else ticks.delete(i); }); wrap.append(t); }
-    if (c.oldText && c.newText) { const d = wordDiff(c.oldText, c.newText); node.replaceChildren(withMarks(c.newText, d.added, 'mark')); wrap.append(node); const was = el('p', 'was'); was.append(document.createTextNode('was: '), withMarks(c.oldText, d.removed, 's')); wrap.append(was); }
+    if (c.oldText && c.newText) { const d = readableDiff(c.oldText, c.newText); node.replaceChildren(withMarks(c.newText, d.added, 'mark')); wrap.append(node); const was = el('p', 'was'); was.append(document.createTextNode('was: '), withMarks(c.oldText, d.removed, 's')); wrap.append(was); }
     else wrap.append(node);
     if (!c.oldText) wrap.append(el('p', 'was', 'new sentence'));
     if (c.oldText && !c.newText) wrap.append(el('p', 'was', 'removed'));
@@ -564,10 +576,14 @@ function boardView(): HTMLElement[] {
   if (boardMode.kind === 'proposal') {
     const pid = boardMode.id;
     watcher?.disconnect();
+    // A change counts as read once it has sat in view for a moment; a fast scroll past it does not count.
+    const dwell = new Map<string, number>();
     watcher = new IntersectionObserver((entries) => {
-      let changed = false;
-      for (const e of entries) if (e.isIntersecting) { const key = `${pid}:${e.target.id.replace('change-', '')}`; if (!seen.has(key)) { seen.add(key); changed = true; } }
-      if (changed) render();
+      for (const e of entries) {
+        const key = `${pid}:${e.target.id.replace('change-', '')}`;
+        if (e.isIntersecting && !seen.has(key) && !dwell.has(key)) dwell.set(key, window.setTimeout(() => { dwell.delete(key); seen.add(key); render(); }, 800));
+        if (!e.isIntersecting && dwell.has(key)) { window.clearTimeout(dwell.get(key)); dwell.delete(key); }
+      }
     }, { threshold: 0.6 });
     setTimeout(() => wrap.querySelectorAll('.changed').forEach((n) => watcher?.observe(n)), 0);
   }
@@ -590,7 +606,7 @@ function boardView(): HTMLElement[] {
   } else if (boardMode.kind === 'propose') {
     rail.append(...proposeRail(ticks as Set<number>));
   } else {
-    rail.append(readReceipts(), decisionsBlock(), audienceBlock(), reviewBlock(), exportBlock(), channelsMine());
+    rail.append(readReceipts(), decisionsBlock(), audienceBlock(), exportBlock(), channelsMine());
   }
   board.append(rail);
   return [board];
@@ -618,7 +634,10 @@ function audienceBlock(): HTMLElement {
   const acks = data!.acks ?? {};
   const read = people.filter((p) => acks[p.accountId]?.version === v);
   const notRead = people.filter((p) => acks[p.accountId]?.version !== v);
-  block.append(el('p', 'label', `Must read · ${people.length}`));
+  const r = data!.review;
+  const today = new Date().toISOString().slice(0, 10);
+  block.append(el('p', 'label', `Must read · ${people.length}${r ? ` · by ${longDate(r.dueDate)}` : ''}`));
+  if (r && r.dueDate < today && notRead.length) block.append(el('p', 'error', `Overdue since ${longDate(r.dueDate)} · ${notRead.length} still to read`));
   if (people.length) {
     block.append(el('p', 'small ok', `${read.length} read version ${v}${read.length ? `: ${read.map((p) => p.name).join(', ')}` : ''}`));
     block.append(el('p', 'small', notRead.length ? `${notRead.length} have not: ${notRead.map((p) => `${p.name}${acks[p.accountId] ? ` (last read v${acks[p.accountId].version})` : ''}`).join(', ')}` : 'Everyone has read it.'));
@@ -628,12 +647,19 @@ function audienceBlock(): HTMLElement {
   const save = async (next: Person[]): Promise<void> => { if (demo()) { data!.audience = next; render(); return; } await invoke('audience', { pageId, people: next }); data!.audience = next; render(); };
   search.addEventListener('input', async () => {
     const q = search.value.trim(); results.replaceChildren(); if (q.length < 2) return;
+    const seq = ++searchSeq;
     const found = demo() ? REVIEWERS.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name })) : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[] }).users;
+    if (seq !== searchSeq) return; results.replaceChildren();
     for (const u of found) results.append(button(u.displayName, () => { if (!people.some((p) => p.accountId === u.accountId)) void save([...people, { accountId: u.accountId, name: u.displayName }]); }, 'link'));
     if (!found.length) results.append(el('span', 'small', 'Nobody found by that name'));
   });
   block.append(search, results);
   if (people.length) { const chips = el('div', 'reviewers'); for (const p of people) { const c = el('span', 'chip'); c.append(document.createTextNode(p.name + ' '), button('×', () => void save(people.filter((x) => x.accountId !== p.accountId)), 'link')); chips.append(c); } block.append(chips); }
+  // The date they must have read it by. Three days before, and on the day, the app reminds whoever has not.
+  const dueInput = el('input'); dueInput.type = 'date'; dueInput.value = r?.dueDate ?? '';
+  const dueSave = button(r ? 'Change date' : 'Set a date', async () => { if (demo()) { data!.review = dueInput.value ? { dueDate: dueInput.value, by: data!.me.displayName } : null; render(); return; } const res = (await invoke('reviewDue', { pageId, dueDate: dueInput.value || null })) as { review: Data['review'] }; data!.review = res.review; render(); }, 'link');
+  const dueRow = el('div', 'compose-actions'); dueRow.append(dueInput, dueSave);
+  block.append(dueRow);
   return block;
 }
 // Review cycle: a date the policy must be reviewed by, shown plainly, overdue when past.
@@ -834,7 +860,9 @@ function proposeRail(ticks: Set<number>): HTMLElement[] {
   const results = el('div', 'results');
   search.addEventListener('input', async () => {
     const q = search.value.trim(); results.replaceChildren(); if (q.length < 2) return;
+    const seq = ++searchSeq;
     const found = demo() ? REVIEWERS.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name })) : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[] }).users;
+    if (seq !== searchSeq) return; results.replaceChildren();
     const seen = new Set<string>();
     for (const u of found) { if (seen.has(u.accountId)) continue; seen.add(u.accountId); results.append(button(u.displayName, () => { if (!reviewers.some((r) => r.accountId === u.accountId)) reviewers.push({ name: u.displayName, accountId: u.accountId, role: '' }); drawChosen(); results.replaceChildren(); search.value = ''; }, 'link')); }
     if (!seen.size) results.append(el('span', 'small', 'Nobody found by that name'));
