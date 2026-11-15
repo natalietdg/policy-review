@@ -458,6 +458,7 @@ export async function remindAudiences() {
 export async function publishDue() {
   await remindAudiences();
   const queue = await readList(SCHEDULED);
+  console.log(`publishDue: ${queue.length} scheduled`);   // the hourly tick leaves a line in the logs, due or not
   const remaining = [];
   for (const entry of queue) {
     const proposals = await readList(proposalsKey(entry.pageId));
