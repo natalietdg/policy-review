@@ -1,12 +1,13 @@
 // The Forge side: reads the page, stores proposals and receipts, and writes the page once at merge.
 // The panel does the reading; this file only moves data and enforces the two rules that must hold server-side:
-// approvals bind to a revision, and a merge against a page that moved on is a conflict, not an overwrite.
+// approvals bind to a revision, and a merge against a page that moved on is carried over only while every sentence it
+// changes is still there, never an overwrite.
 import ResolverModule from '@forge/resolver';
 // The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { approve, object, withdrawObjection, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, reviewState, revise, withdraw } from './proposals.js';
+import { approve, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, queueFor, rebaseClean, receiptsFor, reviewState, revise, withClashes, withdraw } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -184,7 +185,7 @@ resolver.define('pages', async () => {
     const proposals = Array.isArray(value) ? value : [];
     let title = `Page ${pageId}`;
     try { title = (await readPage(pageId)).title; } catch { /* a page the user cannot read keeps its id */ }
-    return { pageId, title, open: proposals.filter((p) => isOpen(p) && !p.held).length, total: proposals.length };
+    return { pageId, title, open: proposals.filter((p) => isOpen(p) && !p.held).length, queued: proposals.filter(isQueued).length, total: proposals.length };
   }));
   const me = await currentUser();
   const last = await storage.get(`lastPage:${me.accountId}`);
@@ -197,7 +198,7 @@ resolver.define('openBoard', async ({ payload }) => { const me = await currentUs
 resolver.define('page', async ({ payload }) => {
   const { pageId } = payload;
   const [page, proposals, receipts, me, acks, audience, review, decisions] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId)), readList(audienceKey(pageId)), storage.get(reviewKey(pageId)), readDecisions(pageId)]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl() };
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl() };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -241,8 +242,11 @@ resolver.define('propose', async ({ payload }) => {
   const [page, me, proposals] = await Promise.all([readPage(pageId), currentUser(), readList(proposalsKey(pageId))]);
   // A proposer may review their own change only when nobody else is named: a one-person team, not a shortcut past others.
   if (reviewers.length > 1 && reviewers.some((r) => r.accountId === me.accountId)) return { error: 'You are a reviewer on your own proposal. Either review it alone, or name only other people.' };
-  const proposal = newProposal({ id: `${pageId}-${proposals.length + 1}`, pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, notify: notifyList, at: new Date().toISOString() });
-  await storage.set(proposalsKey(pageId), [...proposals, proposal]);
+  const created = newProposal({ id: `${pageId}-${proposals.length + 1}`, pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, notify: notifyList, at: new Date().toISOString() });
+  // A sentence another live proposal also changes is a clash, said now on both proposals rather than found at publish.
+  const list = withClashes([...proposals, created], created.id);
+  const proposal = list.find((p) => p.id === created.id);
+  await storage.set(proposalsKey(pageId), list);
   // Reviewers are told once, in the proposer's words, by a footer comment on the page that mentions each of them.
   let notified = false;
   if (message?.trim() && reviewers.length) {
@@ -283,26 +287,31 @@ async function update(pageId, proposalId, fn) {
   const proposals = await readList(proposalsKey(pageId));
   const i = proposals.findIndex((p) => p.id === proposalId);
   if (i < 0) return { error: 'That proposal no longer exists.' };
-  const result = await fn(proposals[i]);
+  const result = await fn(proposals[i], proposals);
   if (result.error) return result;
-  proposals[i] = result.proposal;
-  await storage.set(proposalsKey(pageId), proposals);
+  // A step that also rewrote other proposals on the page (clash lists) hands back the whole list, same order.
+  const list = result.proposals ?? proposals;
+  list[i] = result.proposal;
+  await storage.set(proposalsKey(pageId), list);
   return result;
 }
 
 // Reword: the proposer's current draft against the live page, diffed exactly as a new proposal is (or the changes the
 // caller sends). The revision bumps and every approval drops, so each reviewer is asked again on the page and in the channel.
-resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
+resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p, proposals) => {
   const me = await currentUser();
   if (p.authorId !== me.accountId) return { error: 'Only the proposer can reword this proposal.' };
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This proposal is already merged, scheduled or withdrawn.' };
   const { page, changes } = payload.changes ? { page: await readPage(p.pageId), changes: payload.changes } : await draftChanges(p.pageId);
   if (!changes.length) return { error: 'No unpublished changes to reword from.' };
-  const next = revise(p, changes, new Date().toISOString());
+  const reworded = revise(p, changes, new Date().toISOString());
+  // New sentences, new clashes: this proposal's list from scratch, and its entry on the others replaced.
+  const list = withClashes(proposals.map((x) => (x.id === p.id ? reworded : x)), p.id);
+  const next = list.find((x) => x.id === p.id);
   if (next.reviewers.length) await postComment(p.pageId, `<p>${next.reviewers.map((r) => mention(r.accountId)).join(' ')} “${encode(p.title)}” is reworded, now revision ${next.revision}: ${changes.length} change${changes.length === 1 ? '' : 's'}. Every approval is reset, so please review it again under Proposals, or on the Policy review board.</p>`);
   const line = `${await slackPage(p, page.title)} · proposal ${number(p)} “${p.title}” reworded, now revision ${next.revision} · everyone is asked again · waiting on ${names(next.reviewers)}`;
   await notify(line, { blocks: await approveBlocks(line, next) });
-  return { proposal: next };
+  return { proposal: next, proposals: list };
 }));
 
 // The proposer takes it back: out of the publish queue if it was there, closed in the list, said once on the page.
@@ -402,19 +411,24 @@ async function writeMerge(p, page, by, client) {
   return { proposal: { ...p, scheduled: null, merged }, draftDiscarded: merged.draftDiscarded };
 }
 
-resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
-  const { ready } = reviewState(p);
+// The page moved since the proposal was written; the same wording is carried onto the current version when every
+// changed sentence is still there. Only a sentence that is gone stops the merge.
+const movedError = (p, page, conflicts) => `The page moved to version ${page.version} since this proposal was written against version ${p.baseVersion}, and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} it changes ${conflicts.length === 1 ? 'is' : 'are'} no longer there. Reword it from your draft.`;
+resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.proposalId, async (stored) => {
+  const { ready } = reviewState(stored);
   if (!ready) return { error: 'Not every reviewer has approved this revision.' };
-  const [page, me] = await Promise.all([readPage(p.pageId), currentUser()]);
-  if (page.version !== p.baseVersion) return { error: `The page moved to version ${page.version} since this proposal was written against version ${p.baseVersion}. Rebase it first.` };
+  const [page, me] = await Promise.all([readPage(stored.pageId), currentUser()]);
+  const { proposal: p, conflicts } = rebaseClean(stored, page);
+  if (conflicts.length) return { error: movedError(stored, page, conflicts), conflicts };
   const tz = Number(payload.tzOffsetMinutes) || 0;
   if (p.effectiveDate && p.effectiveDate > today(tz)) {
+    const at = new Date().toISOString();
     const queue = await readList(SCHEDULED);
     await storage.set(SCHEDULED, [...queue.filter((q) => q.proposalId !== p.id), { pageId: p.pageId, proposalId: p.id }]);
     // Jira hears now, not on the date: the version it will become is the next one, unless the page moves first.
-    await tellJira(p, page, { state: 'scheduled', version: page.version + 1, at: new Date().toISOString(), by: me.displayName }, api.asUser());
+    await tellJira(p, page, { state: 'scheduled', version: page.version + 1, at, by: me.displayName }, api.asUser());
     await notify(`${await slackPage(p, page.title)} · proposal ${number(p)} “${p.title}” approved by everyone · publishes ${p.effectiveDate} · version ${page.version} stays until then`);
-    return { proposal: { ...p, scheduled: { at: p.effectiveDate, by: me.displayName, byId: me.accountId, tzOffsetMinutes: tz } } };
+    return { proposal: { ...p, scheduled: { at: p.effectiveDate, since: at, by: me.displayName, byId: me.accountId, tzOffsetMinutes: tz } } };
   }
   return writeMerge(p, page, me, api.asUser());
 }));
@@ -460,32 +474,39 @@ export async function publishDue() {
   const queue = await readList(SCHEDULED);
   console.log(`publishDue: ${queue.length} scheduled`);   // the hourly tick leaves a line in the logs, due or not
   const remaining = [];
-  for (const entry of queue) {
-    const proposals = await readList(proposalsKey(entry.pageId));
-    const i = proposals.findIndex((p) => p.id === entry.proposalId);
-    const p = proposals[i];
-    if (!p || p.merged || p.withdrawn || !p.scheduled) continue;
-    if (p.scheduled.at > today(p.scheduled.tzOffsetMinutes ?? 0)) { remaining.push(entry); continue; }
-    const page = await readPage(p.pageId, api.asApp());
-    const result = page.version !== p.baseVersion
-      ? { error: `The page moved to version ${page.version} before the effective date; rebase and approve again.` }
-      : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
-    if (result.error) {
-      await postComment(p.pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp());
-      await notify(`${await slackPage(p, page.title)} · the scheduled publish of “${p.title}” did not run: ${result.error}`);
+  // One page at a time, in queue order, with the page re-read before each write: the second due item on a page is
+  // carried onto the version the first one just wrote, not refused for it.
+  for (const pageId of new Set(queue.map((q) => q.pageId))) {
+    const listed = new Set(queue.filter((q) => q.pageId === pageId).map((q) => q.proposalId));
+    const proposals = await readList(proposalsKey(pageId));
+    for (const { proposalId } of queueFor(proposals)) {
+      if (!listed.has(proposalId)) continue;
+      const i = proposals.findIndex((p) => p.id === proposalId);
+      const stored = proposals[i];
+      if (stored.scheduled.at > today(stored.scheduled.tzOffsetMinutes ?? 0)) { remaining.push({ pageId, proposalId }); continue; }
+      const page = await readPage(pageId, api.asApp());
+      const { proposal: p, conflicts } = rebaseClean(stored, page);
+      const result = conflicts.length
+        ? { error: `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this proposal changes ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
+        : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
+      if (result.error) {
+        await postComment(pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp());
+        await notify(`${await slackPage(p, page.title)} · the scheduled publish of “${p.title}” did not run: ${result.error}`);
+      }
+      proposals[i] = result.error ? { ...stored, scheduled: { ...stored.scheduled, error: result.error } } : result.proposal;
+      await storage.set(proposalsKey(pageId), proposals);
     }
-    proposals[i] = result.error ? { ...p, scheduled: { ...p.scheduled, error: result.error } } : result.proposal;
-    await storage.set(proposalsKey(entry.pageId), proposals);
   }
   await storage.set(SCHEDULED, remaining);
 }
 
-// Rebase: a stale proposal re-reads the page; sentences still present carry over, missing ones are reported.
+// Rebase: a stale proposal re-reads the page. Sentences still present carry over with the revision and every approval
+// intact; a missing one is reported, and the author rewords from the draft (which is the step that bumps the revision).
 resolver.define('rebase', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const page = await readPage(p.pageId);
-  const { conflicts } = applyChanges(page.storage, p.changes);
-  if (conflicts.length) return { error: `${conflicts.length} sentence(s) changed under this proposal; edit them, then rebase.`, conflicts };
-  return { proposal: revise({ ...p, baseVersion: page.version }, p.changes, new Date().toISOString()) };
+  const { proposal, conflicts } = rebaseClean(p, page);
+  if (conflicts.length) return { error: `${conflicts.length} sentence(s) changed under this proposal; edit them, then reword from your draft.`, conflicts };
+  return { proposal };
 }));
 
 // One click from the panel: a sample page in this space, so the demo starts on a real page.

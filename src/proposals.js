@@ -1,5 +1,7 @@
 // A proposal is a pull request for a page people are bound by: exact sentence changes, reviewers, approvals bound to a revision,
 // and one merge that writes the page, the receipt and the effective date. Pure functions; the Forge side only stores.
+import { applyChanges } from './storage-text.js';
+
 export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, changes, reviewers, effectiveDate, reason, notify = [], held = false, at }) => ({
   id, pageId, baseVersion, title, author, authorId, reason: reason ?? '',
   changes, // [{ oldText, newText, after? }]
@@ -11,7 +13,8 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
   objections: {}, // accountId -> { name, role, reason, at }: a reviewer's no, which holds the merge until withdrawn
   held, // true for AI drafts: never merges until a person edits or approves it
   createdAt: at,
-  scheduled: null, // { at: effective date, by, byId }: approved to merge, written on that date by the app
+  clashes: [], // [{ proposalId, title, sentence }]: other live proposals that change the same sentence
+  scheduled: null, // { at: effective date, since: when it was scheduled, by, byId }: approved to merge, written on that date by the app
   merged: null, // { version, at, by, byId }
   withdrawn: null, // { at, by, byId }: the proposer took it back; it stays in the list, closed
 });
@@ -83,6 +86,54 @@ export function blame(receipts, text) {
 
 // Which proposals are stale: based on a page version older than the one now in force.
 export const isStale = (proposal, currentVersion) => !proposal.merged && proposal.baseVersion < currentVersion;
+
+// Carry a proposal onto the page as it is now. Clean means every sentence it changes is still there, so the wording the
+// reviewers approved lands unchanged on the newer version: the base moves, the revision and the approvals stay.
+// A sentence that is gone is a conflict; the proposal comes back untouched and the caller stops.
+export function rebaseClean(proposal, page) {
+  const { conflicts } = applyChanges(page.storage, proposal.changes);
+  if (conflicts.length) return { proposal, conflicts };
+  return { proposal: { ...proposal, baseVersion: page.version }, conflicts: [] };
+}
+
+// Waiting for its date; a stopped publish (scheduled.error) is out of the queue until someone reschedules it.
+export const isQueued = (proposal) => Boolean(proposal.scheduled) && !proposal.scheduled.error && !proposal.merged && !proposal.withdrawn;
+
+// The publish queue for one page: by effective date, then by when it was scheduled. Position 1 publishes first and each
+// later one is written onto the version the one before it produced.
+export function queueFor(proposals) {
+  const key = (p) => `${p.scheduled.at}|${p.scheduled.since ?? ''}`;
+  return proposals
+    .filter(isQueued)
+    .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
+    .map((p, i) => ({ proposalId: p.id, title: p.title, effectiveDate: p.scheduled.at, position: i + 1 }));
+}
+
+// Two proposals clash when they change the same sentence: whichever publishes second finds it gone and stops.
+// Said at propose time, not discovered on the effective date.
+export function clashesFor(proposal, others) {
+  const mine = new Set(proposal.changes.map((c) => c.oldText).filter(Boolean));
+  const out = [];
+  for (const o of others) {
+    if (o.id === proposal.id || !isOpen(o)) continue;
+    for (const sentence of new Set(o.changes.map((c) => c.oldText).filter((t) => t && mine.has(t)))) out.push({ proposalId: o.id, title: o.title, sentence });
+  }
+  return out;
+}
+
+// After one proposal is created or reworded: its clash list from scratch, and its entry on every other proposal
+// replaced, so both sides of a clash say so.
+export function withClashes(proposals, id) {
+  const p = proposals.find((x) => x.id === id);
+  const clashes = clashesFor(p, proposals);
+  return proposals.map((o) => {
+    if (o.id === id) return { ...o, clashes };
+    const theirs = (o.clashes ?? []).filter((c) => c.proposalId !== id);
+    const mine = clashes.filter((c) => c.proposalId === o.id).map((c) => ({ proposalId: p.id, title: p.title, sentence: c.sentence }));
+    if (!theirs.length && !mine.length && !(o.clashes ?? []).length) return o;
+    return { ...o, clashes: [...theirs, ...mine] };
+  });
+}
 
 // The sign-offs behind the version in force: the last merged proposal, or null when the page has never merged one.
 export function inForce(proposals) {

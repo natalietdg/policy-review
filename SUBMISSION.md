@@ -1,79 +1,101 @@
-Pull requests for Confluence policy pages. Edit the draft, reviewers approve the exact wording, it publishes on the date, and every sentence keeps a receipt.
+# Policy review
 
-Policy review · a Forge app for Confluence · Codegeist 2026, Business Teams · bonus: Rovo agent, Rovo MCP · working draft
+Pull requests for the Confluence pages people are bound by.
 
-## The pain
+Codegeist 2026 · Business Teams track · bonus: Rovo agent, Rovo MCP · built on Forge.
 
-The same threads repeat on Reddit and Atlassian Community: "approved" is a label on a page, not on a version, nothing stops an edit after sign-off, and page history says "edited" with no what or why. The only way to propose a change is to change the live page, and Confluence's own suggested-edits request has sat unanswered for years.
+Sections follow the standard Devpost shape (Inspiration, What it does, How we built it, Challenges, Accomplishments, What we learned, What's next). The Codegeist 2026 rules page on Devpost returned 403 to a fetch on 2026-11-16, so check its required fields and word limits before pasting.
 
-## The hero moment
+## Summary
 
-A reviewer presses Approve on the Slack post. The button is bound to the revision it was posted for, so it approves that wording and nothing else. When every reviewer has approved and the page has not moved, the merge writes the page once, and the version message in Confluence history carries the title, the why, who approved it and from when it applies.
+Policy review turns a change to a Confluence page into a proposal. Edit the draft; the app diffs it against the live page into sentences, named reviewers read and approve that exact wording, and the page publishes itself on the effective date. Every sentence keeps a receipt: who proposed it, who approved it as what, version, effective date, reason.
 
-## What a judge can verify on screen
+## Inspiration
 
-All three are in Atlassian's own UI, not in a panel the app draws.
+Confluence page history says who edited and when. Not why, not who signed off, not from when the words apply.
 
-- **Page history.** The merged version has a message: title, why, approvers, effective date. The version next to it, edited by hand, says nothing.
-- **The refused press.** Reword the proposal, then press the old Slack button. It is refused, not applied. The channel says so.
-- **The Jira comment.** Every issue the page names through a Jira macro gets one comment at merge, quoting the change title, the new version, the effective date and who approved it, and asking the issue to confirm it still complies.
+A Community champion's advice in January 2024 was to "ask users to leave a comment like I approve this page, DATE, version 3" (Atlassian Community, Jan 2024). A Marketplace review of Comala Document Approval from 2020 says "any change will remove all the reviewers". On Hacker News in June 2024: "the only way to work on the next version is a separate working copy which pollutes the search".
 
-## How a change moves
+Software teams solved the same problem with pull requests. Nobody edits main. A reviewer reads the diff, approval is for that commit, and the merge carries the message. Policy review brings that shape to the pages people are bound by: policies, terms, SOPs, contracts, price lists. The word "policy" is only the app's name. It works on any page.
 
-Edit the page as usual and save a draft. The app reads the draft, shows the sentences that differ from the published page, and opens them as a proposal with named reviewers found by name. Reviewers are told once, by a page comment in your words. The published page stays the policy in force the whole time.
+## What it does
 
-Approvals bind to the exact wording. Editing the proposal drops every approval and asks everyone again. Merge happens once, only when every reviewer approved and the page has not moved; every old sentence is checked byte for byte before the write, and a conflict is shown, never overwritten.
+Edit the page's draft and close it without publishing. The app compares the draft with the live page and lists the differing sentences, each tickable. Pick the ones to propose, add a title, a reason, an effective date, reviewers with roles, and a "who else should hear" list. The live page does not move.
 
-A merge approved before its effective date is held and written on that date, in the approver's timezone, with the same checks. It can be cancelled until then.
+Reviewers scroll past each change before Approve unlocks. An objection blocks. An approval binds to that revision; a reword keeps it on record as "approved revision 1, not this one" and asks again. The author can reword or withdraw.
 
-Every merged sentence gets a receipt: who proposed it, who approved it with their role, when it merged, from when it applies. Pick any live sentence and read where it came from. Readers sign the version they read; owners see who last read an older one. Print for approvers outside Confluence.
+On the effective date the app writes the page itself, or at once when the date is today. Every sentence gets a receipt (proposed by, approved by with role, version, effective date, reason), also written as the Confluence version comment. The board flags versions published outside a proposal. Must-read readers get a due date and reminders.
 
-## Slack and Teams
+## How we built it
 
-Out: every proposal, approval, rewording, merge and scheduled publish posts one line to the Slack and Teams webhooks an admin pasted. The Slack post carries the changed sentences and an Approve button for that exact revision. Slack shows at most five changes; past that the post says how many are missing and sends the reviewer to the board instead of offering the button.
+Forge, on Confluence. A content byline item opens a Custom UI board. A resolver reads the page and its draft over Confluence REST v2 as the user, and writes the page once at merge, with a version message.
 
-In, Slack only: the Approve button. Slack signs the press. The presser must be a named reviewer who paired their own Slack identity, from a code Slack gave them or their member ID. Nothing is matched by name or email. Teams is outbound only.
+Proposals, receipts, read receipts and Slack pairings live in Forge storage. Receipts are also a page content property, so they survive uninstall. An hourly scheduled trigger publishes merges due that day.
 
-What leaves your site is one line per event to the channel you chose.
+Slack and Teams get one line per event through pasted webhooks. One Slack-signed web trigger takes the Approve button, bound to the revision and refused after a reword.
 
-## Rovo
+A Rovo agent drafts a held proposal and answers "where did this sentence come from", also over Rovo MCP.
 
-The agent "Policy review" drafts a proposal from an exact sentence. The draft is held until a person edits it; the agent never merges. "Where did this sentence come from" answers from the receipt and returns nothing when there is none. Rovo answers from records and never invents a state. Both actions are also tools over Rovo MCP.
+Jira issues named on the page, or listed by the proposer, get a comment and an issue property that Petal for Jira shows as a card with scheduled, published and cancelled states.
 
-## How it is built
+## Challenges
 
-Forge: a content byline item opening a Custom UI modal, a resolver over the Confluence REST v2 API as the user (page and draft reads, one page write at merge, a footer comment to reviewers), an hourly scheduled trigger for merges waiting on their date, Forge storage for proposals and receipts, Slack and Teams webhooks for the outbound line, and one Slack-signed web trigger for the Approve button. A sentence-level diff over storage format, with tests. A Rovo agent with two actions, also over Rovo MCP. Receipts are also written to the page as a content property, so they stay if the app goes.
+The diff. Confluence storage format is XHTML, and a sentence-level diff that reads naturally and survives a reword took the most rewrites. One bug is still open: overlapping words garble the word-level view.
 
-Version-bound approval already exists on the Marketplace. The parts that did not were the draft-to-diff proposal, the receipt per sentence, and the effective date separate from the approval.
+The read gate. A change counts as read only after it has sat in view. A fast scroll past it does not count.
 
-```mermaid
-flowchart LR
-  C[Confluence page: published + draft] -->|REST v2, as the user| R[Forge resolver]
-  R --> P[Byline modal: proposals, propose, blame]
-  R --> S[(Forge storage: proposals, receipts, read receipts, queue)]
-  R -->|one PUT at merge, version message| C
-  R -->|footer comment to reviewers| C
-  R -->|one line per event| W[Slack and Teams webhooks]
-  K[Slack Approve button] -->|signed web trigger| R
-  R -->|comment + issue property at merge| J[Jira issues the page names]
-  T[Hourly trigger: publish on the effective date] --> R
-  A[Rovo agent: draft, sentence receipt] --> R
-  M[Rovo MCP] --> A
-```
+Approval after a reword. The first version dropped every approval, which is the Comala complaint. The current version keeps each approval pinned to its revision and names the stale ones.
+
+The effective date apart from the approval. A merge approved in November and due December 1 must not touch the page until then, in the approver's timezone, and must re-check the live page before it writes. Every old sentence is compared before the write; a conflict is shown, never overwritten.
+
+## Accomplishments
+
+Three things a judge can verify in Atlassian's own UI, not in a panel the app draws. Page history: the merged version carries the title, reason, approvers and effective date, next to hand-edited versions that say nothing. The refused press: reword the proposal, press the old Slack button, and it is refused. The Jira comment: every issue the page names gets one, quoting the change and asking the issue to confirm it still complies.
+
+And the pieces we could not find elsewhere. Comala and AppFox bind approval to a page version. GitBook has change requests. Google Docs has Approvals. Confluence's own Approvals beta (July 2026) is page-level, with no diff and no effective date. None of them keep a receipt per sentence, gate Approve on having read each change, keep an approval on record marked stale after a reword, or tell Jira which sentence changed.
+
+## What we learned
+
+The pull request shape works for prose only when nothing is inferred. Reviewers are named by a person. Read is a dwell. Approval is a press on one revision. Publish is a date someone typed. Each time an early build guessed (which sentences mattered, whether a reword was small enough to keep approvals) a reviewer stopped trusting it.
+
+The second lesson came from the video. It re-enacts Unity's public 2023 Runtime Fee policy on a demo page; Unity is not a user. What hurt developers was not the fee. It was that nobody could prove which terms applied to them, because the record of each change was gone. A receipt per sentence answers that question.
+
+The third: Atlassian's mention-search request took twelve years and 993 votes (Atlassian issue tracker). "Who said what, where" stays open a long time. A receipt on the sentence is cheaper than a search.
 
 ## What's next
 
-Pages that link to the policy marked "needs review" after a merge, with their owners named. A word-level redline for boards.
+The first observed run of the hourly publish on the dev site. A tamper-evident hash chain over the audit register. Pages that link to a merged page marked "needs review", with their owners named. A word-level redline for boards, and the fix for the overlapping-word bug. Community posts 2 and 3: why approval binds to the revision, and the Jira side answering back.
 
-## And the Jira side answers back
+## What is real today
 
-A decision in Jira writes to the policy page; a policy change flags the Jira work. The glue job nobody owns, done two ways.
+Built and deployed to the dev site:
 
-Policy review is the first chapter. Petal for Jira, the sister entry in the Software track, is the second. When a policy merges, each Jira issue the page names gets the comment above and an issue property that Petal for Jira shows as "Policy changed". The other way, a decision pinned to this page from Jira shows on the board as "Decisions touching this page". One Slack app serves both.
+- Draft-to-diff proposals with tickable sentences, title, reason, effective date, reviewers with roles, "who else should hear".
+- The read gate before Approve, objections that block, approvals bound to the revision, reword that keeps approvals on record as stale, withdraw.
+- Merge that writes the page once with the version comment; the draft discarded after merge; the board flagging versions published outside a proposal.
+- A receipt per sentence, on the board, in the version comment and as a content property.
+- Must-read audience with due date and reminders.
+- Slack post with the revision-bound Approve button, refused after a reword; Teams outbound; Slack pairing by code or member ID.
+- Rovo agent: draft a held proposal, sentence receipt; both over Rovo MCP.
+- Jira comment and issue property at merge; the Petal for Jira card with scheduled, published and cancelled states.
+- A merge queue per page: approved proposals publish in effective-date order, each written onto the version the one before it produced; sign-offs stand across a clean re-base, and two proposals that touch the same sentence are told so when the second is opened.
+- 43 tests: the draft diff and storage text, proposals and receipts, the queue, channels and Slack signing.
+
+Planned:
+
+- The hourly publish job has been exercised against an in-memory site in tests; its first run on the dev site is still to be observed.
+- Hash chain over the audit register.
+- Linked pages marked "needs review" after a merge.
+- Word-level redline and the overlapping-word fix.
+
+## One family
+
+Petal for Jira, the sister entry in the Software Teams track, reads a Jira thread as Decided, Next and Waiting on. Both apps hold the same rule: a state is placed by a person, nothing is inferred, and every state carries a receipt. Policy review is the business-team expression of that idea. When a page merges, the Jira issues it names get a card; when a Jira decision touches a page, the board lists it. One Slack app serves both.
 
 ## Links
 
-- Install: <install link>
+- Video: <video URL>
 - Demo site, no Confluence needed: <demo site URL>
 - Atlassian Community thread: <Community thread URL>
-- Source: <GitHub URL>
+- Source: https://github.com/natalietdg/policy-review
+- Sister entry: https://github.com/natalietdg/petal-for-jira

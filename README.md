@@ -17,7 +17,7 @@ Policy review is a Forge app for Confluence, built for Codegeist 2026 (Business 
 ```
 nvm use 22
 npm install && npm --prefix static/panel install
-npm test                                   # 30 tests: the draft diff and storage text (12), proposals and receipts (9), channels and Slack signing (9)
+npm test                                   # 43 tests: the draft diff and storage text (12), proposals and receipts (15), the queue (7), channels and Slack signing (9)
 npm run build
 forge register "Policy review" --accept-terms
 forge lint && forge deploy && forge install      # Confluence, your dev site
@@ -84,6 +84,8 @@ One Slack app serves both apps:
 - The same signing secret is saved on both admin pages.
 
 ## Jira
+
+Several proposals on one page form a queue, in effective-date order. Each is written onto the version the one before it produced; sign-offs stand across that re-base, and only a sentence that is no longer on the page stops a publish. Two proposals that change the same sentence are told so when the second is opened.
 
 When a merge lands, every Jira issue the page names through a Jira macro gets one comment (the change title, the new version, the effective date, who approved it, "confirm this issue still complies") and an issue property that Petal for Jira shows as "Page changed". Telling Jira is best effort; the page is merged either way. The reverse direction, a Jira decision pinned to this page, shows on the board as "Decisions touching this page".
 

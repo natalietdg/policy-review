@@ -2,9 +2,11 @@
 // reviewed; approvals bind to the exact wording; the merge writes the page once, with a receipt and an effective date.
 // Rule for every screen: the context for the next action is already there on arrival.
 import './panel.css';
-import { blame as blameUntyped, reviewState as reviewStateUntyped } from '../../../src/proposals.js';
+import { blame as blameUntyped, queueFor as queueForUntyped, reviewState as reviewStateUntyped, withClashes as withClashesUntyped } from '../../../src/proposals.js';
 const reviewState = reviewStateUntyped as (p: Proposal) => { approved: Reviewer[]; pending: Reviewer[]; ready: boolean };
 const blame = blameUntyped as (receipts: Receipt[], text: string) => Receipt | null;
+const queueFor = queueForUntyped as (proposals: Proposal[]) => QueueItem[];
+const withClashes = withClashesUntyped as (proposals: Proposal[], id: string) => Proposal[];
 import { blocksOf as blocksOfUntyped, diffBlocks as diffBlocksUntyped } from '../../../src/storage-text.js';
 const blocksOf = blocksOfUntyped as (storage: string) => Block[];
 const diffBlocks = diffBlocksUntyped as (before: Block[], after: Block[]) => Change[];
@@ -12,7 +14,11 @@ const diffBlocks = diffBlocksUntyped as (before: Block[], after: Block[]) => Cha
 interface Block { tag: string; text: string; heading: string; index: number }
 interface Reviewer { name: string; accountId: string; role: string }
 interface Change { oldText: string | null; newText: string; after?: string }
-interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, { name: string; revision: number; at: string }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; held: boolean; createdAt: string; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; by: string; byId: string; error?: string } | null; stale?: boolean; withdrawn?: { at: string; by: string; byId: string } | null }
+// A clash: another live proposal changes the same sentence, so whichever publishes second will stop.
+interface Clash { proposalId: string; title: string; sentence: string }
+// The page's publish queue, in the order the app will write it.
+interface QueueItem { proposalId: string; title: string; effectiveDate: string; position: number }
+interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, { name: string; revision: number; at: string }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; held: boolean; createdAt: string; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; withdrawn?: { at: string; by: string; byId: string } | null }
 interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; approvedBy: { name: string; role: string; at: string }[]; mergedBy: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string }
 interface Page { id: string; title: string; version: number; storage: string; blocks: Block[] }
 interface Ack { name: string; version: number; at: string }
@@ -20,7 +26,7 @@ interface Person { accountId: string; name: string }
 interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
 // The version in force and the sign-offs that put it there; null when the page has no merge on record.
 interface InForce { version: number; approvals: { name: string; role: string; at: string }[]; effectiveDate: string | null; title: string }
-interface Data { page: Page; proposals: Proposal[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string }
+interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string }
 // A page version written outside a proposal: no receipt, no sign-offs, so the board says so.
 interface Outside { version: number; by: string; at: string; message?: string }
 type Notify = { type: 'issue'; key: string } | { type: 'user'; accountId: string; name: string }
@@ -44,7 +50,7 @@ let showHeld = false; // held Rovo drafts stay out of the modes until asked for
 let jumpAt = 0; // "Show me the change" walks the marked changes in order
 let siteUrl = ''; // https://site.atlassian.net, for the links in Slack posts
 let appPath = ''; // /wiki/apps/{appId}/{envId}, parsed from the extension id, for the popup to open the board
-interface PageRow { pageId: string; title: string; open: number; total: number }
+interface PageRow { pageId: string; title: string; open: number; queued?: number; total: number }
 let pagesList: PageRow[] = [];
 let boardMode: { kind: 'read' } | { kind: 'proposal'; id: string } | { kind: 'propose' } = { kind: 'read' };
 let picked: Block | null = null;
@@ -66,7 +72,8 @@ const initials = (name: string): string => name.split(/\s+/).map((w) => w[0] ?? 
 const avatar = (name: string): HTMLElement => el('span', 'avatar', initials(name));
 
 // Outside Confluence the panel shows the expense-policy demo page: one proposal under review at revision 2 (Legal approved
-// revision 1, the CFO revision 2), one held draft, and four receipts so any sentence answers where it came from.
+// revision 1, the CFO revision 2), one held draft, two approved proposals queued for January and February (the second
+// clashes with the held draft on one sentence), and four receipts so any sentence answers where it came from.
 const DEMO_STORAGE = '<p>This policy covers expenses claimed by staff while working away from their usual place of work.</p><h2>Meals</h2><p>Staff may claim meals while travelling for work.</p><p>The allowance is RM 40 per day.</p><h2>Receipts</h2><p>Claims are submitted in the expenses tool within 30 days.</p><p>A card statement line is accepted as proof of payment.</p><h2>Travel</h2><p>Economy class applies to flights under six hours.</p>';
 const demoBlocks = (): Block[] => { const out: Block[] = []; let heading = ''; for (const m of DEMO_STORAGE.matchAll(/<(p|h2)>([^<]*)<\/\1>/g)) { if (m[1] === 'h2') heading = m[2]; out.push({ tag: m[1], text: m[2], heading, index: m.index ?? 0 }); } return out; };
 const REVIEWERS: Reviewer[] = [{ name: 'Lim Wei', accountId: 'lim', role: 'Legal' }, { name: 'Dana Ong', accountId: 'dana', role: 'HR' }, { name: 'Mei Tan', accountId: 'mei', role: 'CFO' }];
@@ -82,7 +89,18 @@ const DEMO: Data = {
       // Legal approved revision 1; Priya reworded it; the CFO approved revision 2. Legal's sign-off is for the old wording.
       reviewers: REVIEWERS, approvals: { lim: { name: 'Lim Wei', revision: 1, at: '2026-11-11T10:00:00.000Z' }, mei: { name: 'Mei Tan', revision: 2, at: '2026-11-12T08:30:00.000Z' } } },
     { id: '1-4', pageId: '1', baseVersion: 7, title: 'Align travel class with the new budget', author: 'Rovo', authorId: 'rovo', reason: 'Drafted from the budget page', revision: 1, held: true, createdAt: '2026-11-11T12:00:00.000Z', merged: null, effectiveDate: null,
-      changes: [{ oldText: 'Economy class applies to flights under six hours.', newText: 'Economy class applies to flights under eight hours.' }], reviewers: [], approvals: {} },
+      changes: [{ oldText: 'Economy class applies to flights under six hours.', newText: 'Economy class applies to flights under eight hours.' }], reviewers: [], approvals: {},
+      clashes: [{ proposalId: '1-6', title: 'Travel class', sentence: 'Economy class applies to flights under six hours.' }] },
+    // Two approved proposals waiting for their dates. The first publishes as version 8; the second is carried onto 8 and publishes as 9.
+    { id: '1-5', pageId: '1', baseVersion: 7, title: 'Dispute window', author: 'Sam Lee', authorId: 'sam', reason: 'Finance asked for a deadline on disputed claims.', revision: 1, held: false, createdAt: '2026-11-08T09:00:00.000Z', merged: null, effectiveDate: '2027-01-01',
+      changes: [{ oldText: 'Claims are submitted in the expenses tool within 30 days.', newText: 'Claims are submitted in the expenses tool within 30 days; a disputed claim is answered within 10 working days.' }],
+      reviewers: REVIEWERS, approvals: { lim: { name: 'Lim Wei', revision: 1, at: '2026-11-09T10:00:00.000Z' }, dana: { name: 'Dana Ong', revision: 1, at: '2026-11-09T11:00:00.000Z' }, mei: { name: 'Mei Tan', revision: 1, at: '2026-11-09T14:00:00.000Z' } },
+      scheduled: { at: '2027-01-01', since: '2026-11-09T15:00:00.000Z', by: 'Sam Lee', byId: 'sam' } },
+    { id: '1-6', pageId: '1', baseVersion: 7, title: 'Travel class', author: 'Sam Lee', authorId: 'sam', reason: 'Eight-hour flights are the new budget line.', revision: 1, held: false, createdAt: '2026-11-12T09:00:00.000Z', merged: null, effectiveDate: '2027-02-01',
+      changes: [{ oldText: 'Economy class applies to flights under six hours.', newText: 'Economy class applies to flights under eight hours, and premium economy beyond that.' }],
+      reviewers: REVIEWERS, approvals: { lim: { name: 'Lim Wei', revision: 1, at: '2026-11-13T10:00:00.000Z' }, dana: { name: 'Dana Ong', revision: 1, at: '2026-11-13T11:00:00.000Z' }, mei: { name: 'Mei Tan', revision: 1, at: '2026-11-13T14:00:00.000Z' } },
+      scheduled: { at: '2027-02-01', since: '2026-11-13T15:00:00.000Z', by: 'Sam Lee', byId: 'sam' },
+      clashes: [{ proposalId: '1-4', title: 'Align travel class with the new budget', sentence: 'Economy class applies to flights under six hours.' }] },
   ],
   acks: { lim: { name: 'Lim Wei', version: 7, at: '2026-10-02T09:00:00.000Z' }, sam: { name: 'Sam Lee', version: 6, at: '2026-08-14T09:00:00.000Z' } },
   decisions: [{ issueKey: 'PAY-512', commentId: 'c4', text: 'Decided: retries use the payout budget; meal claims over RM 60 need a receipt', by: 'Arjun', at: '2026-11-04T10:12:00.000Z' }],
@@ -137,7 +155,7 @@ async function load(): Promise<void> {
     data = DEMO; pageId = '1';
     if (params.get('view') === 'popup') { surface = 'popup'; render(); return; }
     // Every other demo link lands on the board; the old modal views are gone.
-    surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, total: 2 }, { pageId: '2', title: 'Leave policy', open: 0, total: 3 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return;
+    surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, queued: 2, total: 4 }, { pageId: '2', title: 'Leave policy', open: 0, total: 3 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return;
   }
   const context = (await getContext()) as { localId?: string; siteUrl?: string; extension?: { type?: string; content?: { id?: string }; space?: { id?: string } } };
   siteUrl = context.siteUrl ?? '';
@@ -165,7 +183,7 @@ async function loadBoard(): Promise<void> {
   render();
 }
 async function openBoard(): Promise<void> {
-  if (demo()) { surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, total: 2 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return; }
+  if (demo()) { surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, queued: 2, total: 4 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return; }
   await invoke('openBoard', { pageId });
   const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge);
   const board = data?.board ?? (appPath ? `${appPath}/board` : '/wiki/apps');
@@ -328,7 +346,7 @@ function boardView(): HTMLElement[] {
   nav.append(el('p', 'label', 'Pages with proposals'));
   for (const row of pagesList) {
     const b = button(row.title, async () => { pageId = row.pageId; picked = null; if (!demo()) await reload(); const open = data?.proposals.find(isOpen); boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' }; render(); }, `nav-row${row.pageId === pageId ? ' on' : ''}`);
-    b.append(el('span', 'small', row.open ? `${row.open} open` : 'none open'));
+    b.append(el('span', 'small', `${row.open ? `${row.open} open` : 'none open'}${row.queued ? ` · ${row.queued} queued` : ''}`));
     nav.append(b);
   }
   if (!pagesList.length) nav.append(el('p', 'small muted', 'No page has a proposal yet. Open Proposals under a page title to start one.'));
@@ -372,6 +390,8 @@ function boardView(): HTMLElement[] {
   if (held.length) picker.append(button(showHeld ? 'Hide held drafts' : `Show held drafts (${held.length})`, () => { showHeld = !showHeld; render(); }, 'link'));
   if (boardMode.kind === 'proposal') picker.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
   rail.append(picker);
+  const queue = queueBlock();
+  if (queue) rail.append(queue);
   const receipt = receiptCard();
   if (receipt) rail.append(receipt);
   if (boardMode.kind === 'proposal') {
@@ -385,6 +405,18 @@ function boardView(): HTMLElement[] {
   }
   board.append(rail);
   return [board];
+}
+// The page's publish queue: approved proposals in the order the app will write them, each onto the version before it.
+// The demo computes it from its proposals so a local schedule shows up; Confluence sends it with the page.
+const queueOf = (): QueueItem[] => (demo() ? queueFor(data!.proposals) : data!.queue ?? []);
+function queueBlock(): HTMLElement | null {
+  const queue = queueOf();
+  if (!queue.length) return null;
+  const block = el('div', 'rail-block');
+  block.append(el('p', 'label', `Queue · ${queue.length}`));
+  block.append(el('p', undefined, `Next to publish: ${queue.map((q) => `${q.title} · ${longDate(q.effectiveDate)}`).join(', then ')}`));
+  block.append(el('p', 'small', 'Each one is written onto the version the one before it produced. Sign-offs stand; only a sentence that is no longer there stops a publish.'));
+  return block;
 }
 // Versions written past the proposals, newest first: the page changed with no sign-off and no receipt.
 function integrityBanner(): HTMLElement | null {
@@ -561,8 +593,22 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const jump = el('span', 'jumps');
   p.changes.forEach((c, i) => { const under = page.blocks.find((b) => b.text === (c.oldText ?? c.after))?.heading; const a = el('a', undefined, `${under ? under + ' · ' : ''}${(c.newText || c.oldText || '').slice(0, 42)}${(c.newText || c.oldText || '').length > 42 ? '…' : ''}`); a.href = `#change-${i}`; a.addEventListener('click', (e) => { e.preventDefault(); document.getElementById(`change-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }); jump.append(a); });
   row(`${p.changes.length} change${p.changes.length === 1 ? '' : 's'}`, jump);
+  // Where it stands in the page's publish queue: the ones ahead of it publish first, and it is carried onto their version.
+  const queue = queueOf();
+  const place = queue.find((q) => q.proposalId === p.id);
+  const ahead = place ? queue.filter((q) => q.position < place.position) : [];
+  if (ahead.length) row('Queue', `Queued behind ${ahead.map((q) => `${q.title} (${longDate(q.effectiveDate)})`).join(', ')}`);
   status.append(kv);
   out.push(status);
+  // A clash with a proposal that is still live: said here, before anyone waits for the date to find out.
+  const live = new Set(data!.proposals.filter((x) => !x.merged && !x.withdrawn).map((x) => x.id));
+  const clashes = (p.clashes ?? []).filter((c) => live.has(c.proposalId));
+  if (clashes.length && !p.merged && !p.withdrawn) {
+    const box = el('div', 'rail-block warn');
+    box.append(el('p', 'label', 'Clash'));
+    for (const c of clashes) box.append(el('p', undefined, `Clashes with ${c.title} on one sentence: “${c.sentence}”; whichever publishes second will stop.`));
+    out.push(box);
+  }
   // The author's two moves while the proposal is open: reword it from the draft, or take it back.
   if (p.authorId === me.accountId && isOpen(p) && !p.scheduled) {
     const box = el('div', 'rail-block');
@@ -621,15 +667,19 @@ function proposalRail(p: Proposal): HTMLElement[] {
     merge.append(el('p', undefined, `Version ${p.merged.version} · by ${p.merged.by}`));
     merge.append(oldDraftLine(p));
   } else if (p.scheduled) {
-    merge.append(el('p', 'small', p.scheduled.error ? `Scheduled publish stopped: ${p.scheduled.error}` : `Writes version ${p.baseVersion + 1} on ${longDate(p.scheduled.at)}.`));
+    // The version it writes counts the queue ahead of it: each earlier publish moves the page one version on.
+    merge.append(el('p', 'small', p.scheduled.error ? `Scheduled publish stopped: ${p.scheduled.error}` : `Writes version ${page.version + (place?.position ?? 1)} on ${longDate(p.scheduled.at)}.`));
     merge.append(button('Cancel the scheduled publish', async () => { const err = await act('unschedule', { proposalId: p.id }, () => { p.scheduled = null; }); if (err) mnote.textContent = err; }, 'link'));
-  } else if (p.stale) merge.append(button(`Rebase onto version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; p.revision += 1; p.approvals = {}; }); if (err) mnote.textContent = err; }));
+  } else if (p.stale) {
+    merge.append(el('p', 'small', 'The same wording is carried onto the current version; sign-offs stand. Only a sentence that is no longer there stops it.'));
+    merge.append(button(`Rebase onto version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; }); if (err) mnote.textContent = err; }));
+  }
   else {
     const future = isFuture(p.effectiveDate);
     merge.append(el('p', 'small', 'Anyone can do this once sign-offs are in; usually the proposer.'));
     const b = button(ready ? (future ? `Schedule the publish for ${longDate(p.effectiveDate)}` : `Publish as version ${p.baseVersion + 1}`) : `Awaiting ${pending.map(roleOf).join(' and ') || 'review'}`, async () => {
       const result = await actResult('merge', { proposalId: p.id, tzOffsetMinutes: new Date().getTimezoneOffset() }, () => {
-        if (future) p.scheduled = { at: p.effectiveDate as string, by: me.displayName, byId: me.accountId };
+        if (future) p.scheduled = { at: p.effectiveDate as string, since: new Date().toISOString(), by: me.displayName, byId: me.accountId };
         else { p.merged = { version: p.baseVersion + 1, at: new Date().toISOString(), by: me.displayName }; data!.page.version = p.baseVersion + 1; draftStatus = { stale: true, basedOnVersion: p.baseVersion }; }
       });
       if (result.error) mnote.textContent = result.error;
@@ -719,7 +769,7 @@ function proposeRail(ticks: Set<number>): HTMLElement[] {
     if (reviewers.length > 1 && reviewers.some((r) => r.accountId === data!.me.accountId)) { note.textContent = 'You are a reviewer on your own proposal. Review it alone, or name only other people.'; return; }
     const notify: Notify[] = [...pageIssues.map((key): Notify => ({ type: 'issue', key })), ...extra];
     const payload = { title: title.value.trim(), changes: list, reviewers: reviewers.map((r) => ({ ...r, role: r.role.trim() })), effectiveDate: effective.value || null, reason: why.value.trim(), message: message.value.trim(), notify };
-    if (demo()) { const id = `1-${data!.proposals.length + 3}`; data!.proposals.push({ id, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }); boardMode = { kind: 'proposal', id }; draft = null; render(); return; }
+    if (demo()) { const id = `1-${data!.proposals.length + 3}`; data!.proposals = withClashes([...data!.proposals, { id, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }], id); boardMode = { kind: 'proposal', id }; draft = null; render(); return; }
     const result = (await invoke('propose', { pageId, ...payload })) as { error?: string; notified?: boolean; proposal?: Proposal };
     if (result.error) { note.textContent = result.error; return; }
     draft = null; await reload();
