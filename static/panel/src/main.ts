@@ -611,7 +611,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
   }
   const signs = el('div', 'rail-block');
   signs.append(el('p', 'label', `Sign-offs · ${approved.length} of ${p.reviewers.length}`));
-  for (const r of p.reviewers) { const a = p.approvals[r.accountId]; const row = el('p', 'sign-row'); row.append(avatar(r.name), document.createTextNode(` ${r.name} · ${roleOf(r)} · `), el('span', a?.revision === p.revision ? 'ok' : 'small', a?.revision === p.revision ? `approved ${when(a.at)}` : a ? `approved revision ${a.revision}, not this one` : 'pending')); signs.append(row); }
+  for (const r of p.reviewers) { const a = p.approvals[r.accountId]; const row = el('p', 'sign-row'); row.append(avatar(r.name), el('span', 'who', `${r.name} · ${roleOf(r)} ·`), el('span', a?.revision === p.revision ? 'ok' : 'small', a?.revision === p.revision ? `approved ${when(a.at)}` : a ? `approved revision ${a.revision}, not this one` : 'pending')); signs.append(row); }
   out.push(signs);
   if (p.withdrawn) return out; // nothing to merge
   const merge = el('div', 'rail-block');

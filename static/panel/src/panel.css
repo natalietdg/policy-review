@@ -306,6 +306,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .modes { display: flex; flex-wrap: wrap; gap: 4px; }
 .modes .tab { padding: 4px 8px; font-size: 13px; }
 .sign-row { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.sign-row .who { white-space: nowrap; }   /* the name and role stay on one line; the state may wrap under them */
 .sign-row .avatar { width: 20px; height: 20px; font-size: 9px; }
 .jumps a { color: var(--brand); text-decoration: none; margin-right: 8px; }
 .picked-q { display: block; font-style: italic; margin: 0 0 8px; }
