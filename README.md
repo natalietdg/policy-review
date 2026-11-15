@@ -23,9 +23,8 @@ forge register "Policy review" --accept-terms
 forge lint && forge deploy && forge install      # Confluence, your dev site
 ```
 
-With no proposals on a page the app offers "Create a sample policy page in this space".
 
-Demo without Confluence: `cd static/panel && npx vite preview` then `/?demo`, `/?demo&view=propose`, `/?demo&view=blame`.
+Demo without Confluence: `cd static/panel && npx vite preview` then `/?demo` (the board) or `/?demo&view=popup` (the byline popup).
 
 ## Scopes
 

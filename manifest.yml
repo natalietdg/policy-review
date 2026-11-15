@@ -130,6 +130,7 @@ permissions:
     - read:content-details:confluence
     - read:page:confluence
     - write:page:confluence
+    - delete:page:confluence
     - write:comment:confluence
     - read:user:confluence
     - storage:app

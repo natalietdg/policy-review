@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { object, withdrawObjection, approve, blame, isStale, newProposal, receiptsFor, reviewState, revise } from '../src/proposals.js';
+import { object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, reviewState, revise, withdraw } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -47,12 +47,56 @@ describe('proposals', () => {
     const p = approve(approve(base(), reviewers[0], '2026-11-11T09:00:00.000Z'), reviewers[1], '2026-11-12T09:00:00.000Z');
     const receipts = receiptsFor(p, { version: 8, at: '2026-11-13T09:00:00.000Z', by: 'Priya', byId: 'priya' });
     expect(receipts[0]).toMatchObject({ version: 8, effectiveDate: '2026-12-01', proposedBy: 'Priya', approvedBy: [{ name: 'Lim Wei', role: 'Legal' }, { name: 'Dana Ong', role: 'HR' }] });
+    expect(receipts[0]).toMatchObject({ title: 'Raise the meal allowance', reason: '' });
+    expect(receiptsFor({ ...p, reason: 'Singapore costs more' }, { version: 8, at: 't', by: 'Priya', byId: 'priya' })[0].reason).toBe('Singapore costs more');
     expect(blame(receipts, 'The allowance is RM 60 per day, or RM 90 in Singapore.')?.version).toBe(8);
     expect(blame(receipts, 'The allowance is RM 40 per day.')).toBeNull();
   });
   it('is stale once the page moves past its base version', () => {
     expect(isStale(base(), 7)).toBe(false);
     expect(isStale(base(), 8)).toBe(true);
+  });
+  it('carries the notify list, empty by default', () => {
+    expect(base().notify).toEqual([]);
+    expect(newProposal({ id: 'p2', pageId: '1', baseVersion: 1, title: 't', author: 'a', authorId: 'a', changes: [], reviewers: [], notify: [{ type: 'issue', key: 'PAY-512' }], at: 'now' }).notify).toEqual([{ type: 'issue', key: 'PAY-512' }]);
+  });
+});
+
+describe('withdraw and reword', () => {
+  it('withdrawing closes the proposal, drops its schedule, and it is never ready again', () => {
+    let p = base();
+    for (const r of reviewers) p = approve(p, r, 't');
+    const scheduled = { ...p, scheduled: { at: '2026-12-01', by: 'Priya', byId: 'priya' } };
+    const w = withdraw(scheduled, { at: '2026-11-14T09:00:00.000Z', by: 'Priya', byId: 'priya' });
+    expect(w.withdrawn).toEqual({ at: '2026-11-14T09:00:00.000Z', by: 'Priya', byId: 'priya' });
+    expect(w.scheduled).toBeNull();
+    expect(w.approvals).toEqual(p.approvals);
+    expect(reviewState(w).ready).toBe(false);
+    expect(isOpen(base())).toBe(true);
+    expect(isOpen(w)).toBe(false);
+    expect(isOpen({ ...base(), merged: { version: 8 } })).toBe(false);
+  });
+  it('rewording bumps the revision, clears approvals and objections, and keeps the rest', () => {
+    let p = approve(object(base(), reviewers[1], 'too high', 't'), reviewers[0], 't');
+    p = revise(p, [{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 55 per day.' }], 'later');
+    expect(p).toMatchObject({ revision: 2, approvals: {}, objections: {}, title: 'Raise the meal allowance', effectiveDate: '2026-12-01', reviewers, revisedAt: 'later' });
+    expect(reviewState(p).pending).toHaveLength(2);
+  });
+});
+
+describe('in force and integrity', () => {
+  const merged = (id, version, at) => { let p = approve(approve({ ...base(), id }, reviewers[0], at), reviewers[1], at); return { ...p, merged: { version, at, by: 'Priya', byId: 'priya' } }; };
+  it('in force is the last merged proposal with its sign-offs, or null', () => {
+    expect(inForce([base()])).toBeNull();
+    const state = inForce([merged('p1', 8, 'a'), base(), merged('p2', 9, 'b')]);
+    expect(state).toMatchObject({ version: 9, title: 'Raise the meal allowance', effectiveDate: '2026-12-01' });
+    expect(state.approvals).toEqual([{ name: 'Lim Wei', role: 'Legal', at: 'b' }, { name: 'Dana Ong', role: 'HR', at: 'b' }]);
+  });
+  it('outside versions are the ones past the last receipt that no merge wrote; with no receipts, every version', () => {
+    const versions = [{ version: 10, by: 'x' }, { version: 7, by: 'x' }, { version: 8, by: 'x' }, { version: 9, by: 'x' }];
+    const receipts = receiptsFor(merged('p1', 8, 'a'), { version: 8, at: 'a', by: 'Priya', byId: 'priya' });
+    expect(outsideVersions(versions, receipts, [merged('p1', 8, 'a'), merged('p2', 10, 'b')]).map((v) => v.version)).toEqual([9]);
+    expect(outsideVersions(versions, [], []).map((v) => v.version)).toEqual([7, 8, 9, 10]);
   });
 });
 

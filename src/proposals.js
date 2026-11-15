@@ -1,9 +1,10 @@
 // A proposal is a pull request for a policy page: exact sentence changes, reviewers, approvals bound to a revision,
 // and one merge that writes the page, the receipt and the effective date. Pure functions; the Forge side only stores.
-export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, changes, reviewers, effectiveDate, reason, held = false, at }) => ({
+export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, changes, reviewers, effectiveDate, reason, notify = [], held = false, at }) => ({
   id, pageId, baseVersion, title, author, authorId, reason: reason ?? '',
   changes, // [{ oldText, newText, after? }]
   reviewers, // [{ name, accountId, role }]
+  notify, // [{ type: 'issue', key } | { type: 'user', accountId, name }]: told at each step, never asked to approve
   effectiveDate: effectiveDate ?? null,
   revision: 1,
   approvals: {}, // accountId -> { name, revision, at }
@@ -12,7 +13,12 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
   createdAt: at,
   scheduled: null, // { at: effective date, by, byId }: approved to merge, written on that date by the app
   merged: null, // { version, at, by, byId }
+  withdrawn: null, // { at, by, byId }: the proposer took it back; it stays in the list, closed
 });
+
+// The proposer takes it back. Nothing else changes, so the record shows what was asked and who dropped it.
+export const withdraw = (proposal, { at, by, byId }) => ({ ...proposal, scheduled: null, withdrawn: { at, by, byId } });
+export const isOpen = (proposal) => !proposal.merged && !proposal.withdrawn;
 
 // Editing the wording makes a new revision; every approval was for the old wording, so none carries over.
 export function revise(proposal, changes, at) {
@@ -43,7 +49,7 @@ export function reviewState(proposal) {
   const approved = proposal.reviewers.filter((r) => proposal.approvals[r.accountId]?.revision === proposal.revision);
   const pending = proposal.reviewers.filter((r) => proposal.approvals[r.accountId]?.revision !== proposal.revision);
   const objected = proposal.reviewers.filter((r) => proposal.objections?.[r.accountId]);
-  return { approved, pending, objected, ready: pending.length === 0 && objected.length === 0 && !proposal.held && !proposal.merged && !proposal.scheduled };
+  return { approved, pending, objected, ready: pending.length === 0 && objected.length === 0 && !proposal.held && !proposal.merged && !proposal.scheduled && !proposal.withdrawn };
 }
 
 // The receipt written at merge: one per change, so a sentence on the page can be traced to who proposed it,
@@ -55,6 +61,8 @@ export function receiptsFor(proposal, { version, at, by, byId }) {
     proposalId: proposal.id,
     pageId: proposal.pageId,
     version,
+    title: proposal.title,
+    reason: proposal.reason ?? '',
     oldText: change.oldText ?? null,
     newText: change.newText,
     proposedBy: proposal.author,
@@ -74,3 +82,19 @@ export function blame(receipts, text) {
 
 // Which proposals are stale: based on a page version older than the one now in force.
 export const isStale = (proposal, currentVersion) => !proposal.merged && proposal.baseVersion < currentVersion;
+
+// The sign-offs behind the version in force: the last merged proposal, or null when the page has never merged one.
+export function inForce(proposals) {
+  const last = proposals.filter((p) => p.merged).sort((a, b) => b.merged.version - a.merged.version)[0];
+  if (!last) return null;
+  const { approved } = reviewState(last);
+  return { version: last.merged.version, title: last.title, effectiveDate: last.effectiveDate, approvals: approved.map((r) => ({ name: r.name, role: r.role, at: last.approvals[r.accountId].at })) };
+}
+
+// Page versions written outside a proposal: newer than the last receipt and not the version any merge produced.
+// With no receipts every version is outside, including the first.
+export function outsideVersions(versions, receipts, proposals) {
+  const floor = Math.max(0, ...receipts.map((r) => r.version));
+  const merged = new Set([...receipts.map((r) => r.version), ...proposals.filter((p) => p.merged).map((p) => p.merged.version)]);
+  return versions.filter((v) => v.version > floor && !merged.has(v.version)).sort((a, b) => a.version - b.version);
+}
