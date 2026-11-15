@@ -20,9 +20,10 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
 export const withdraw = (proposal, { at, by, byId }) => ({ ...proposal, scheduled: null, withdrawn: { at, by, byId } });
 export const isOpen = (proposal) => !proposal.merged && !proposal.withdrawn;
 
-// Editing the wording makes a new revision; every approval was for the old wording, so none carries over.
+// Editing the wording makes a new revision. Approvals stay on the record, pinned to the revision they were given for,
+// so the rail can say "approved revision 1, not this one"; objections were about the old wording and are cleared.
 export function revise(proposal, changes, at) {
-  return { ...proposal, changes, revision: proposal.revision + 1, approvals: {}, objections: {}, held: false, revisedAt: at };
+  return { ...proposal, changes, revision: proposal.revision + 1, objections: {}, held: false, revisedAt: at };
 }
 
 // Approving withdraws your own objection: the two are answers to the same question about this wording.

@@ -76,10 +76,12 @@ describe('withdraw and reword', () => {
     expect(isOpen(w)).toBe(false);
     expect(isOpen({ ...base(), merged: { version: 8 } })).toBe(false);
   });
-  it('rewording bumps the revision, clears approvals and objections, and keeps the rest', () => {
+  it('rewording bumps the revision, keeps approvals pinned to the old revision, clears objections', () => {
     let p = approve(object(base(), reviewers[1], 'too high', 't'), reviewers[0], 't');
     p = revise(p, [{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 55 per day.' }], 'later');
-    expect(p).toMatchObject({ revision: 2, approvals: {}, objections: {}, title: 'Raise the meal allowance', effectiveDate: '2026-12-01', reviewers, revisedAt: 'later' });
+    expect(p).toMatchObject({ revision: 2, objections: {}, title: 'Raise the meal allowance', effectiveDate: '2026-12-01', reviewers, revisedAt: 'later' });
+    expect(p.approvals.lim.revision).toBe(1);   // kept, and no longer counts
+    expect(reviewState(p).ready).toBe(false);
     expect(reviewState(p).pending).toHaveLength(2);
   });
 });
