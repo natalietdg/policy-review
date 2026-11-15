@@ -25,10 +25,10 @@ modules:
   rovo:agent:
     - key: policy-review-agent
       name: Policy review
-      description: Drafts a proposal for an exact wording change on a policy page.
+      description: Drafts a proposal for an exact wording change on a page people are bound by, such as a policy, terms, an SOP or a contract.
         Drafts are held until a person reviews them; the agent never merges.
       prompt: |
-        You help people propose precise wording changes to a Confluence policy page using the draft-proposal action.
+        You help people propose precise wording changes to a Confluence page people are bound by (a policy, terms, an SOP, a contract) using the draft-proposal action.
         Always quote the exact current sentence you would replace and the exact new sentence. Never claim a change is approved or in force.
         A draft you create is held for human review; say so.
       conversationStarters:
@@ -38,7 +38,7 @@ modules:
         - draft-proposal
   action:
     - key: draft-proposal
-      name: Draft a held proposal for a policy page
+      name: Draft a held proposal for a page
       function: draftProposal
       actionVerb: CREATE
       description: Creates a proposal that replaces one exact sentence of a page with
@@ -70,7 +70,7 @@ modules:
       function: sentenceReceipt
       actionVerb: GET
       description: |
-        For an exact sentence on a policy page, returns the receipt that put it there: who proposed it, who approved
+        For an exact sentence on a page, returns the receipt that put it there: who proposed it, who approved
         that wording and when, the version it merged as, and the date it took effect. Returns nothing if there is no receipt.
       inputs:
         pageId:

@@ -1,4 +1,4 @@
-// A proposal is a pull request for a policy page: exact sentence changes, reviewers, approvals bound to a revision,
+// A proposal is a pull request for a page people are bound by: exact sentence changes, reviewers, approvals bound to a revision,
 // and one merge that writes the page, the receipt and the effective date. Pure functions; the Forge side only stores.
 export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, changes, reviewers, effectiveDate, reason, notify = [], held = false, at }) => ({
   id, pageId, baseVersion, title, author, authorId, reason: reason ?? '',

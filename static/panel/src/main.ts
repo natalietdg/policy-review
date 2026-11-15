@@ -65,7 +65,7 @@ const button = (text: string, onClick: () => void, className = 'button'): HTMLBu
 const initials = (name: string): string => name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase();
 const avatar = (name: string): HTMLElement => el('span', 'avatar', initials(name));
 
-// Outside Confluence the panel shows the expense policy demo: one proposal under review at revision 2 (Legal approved
+// Outside Confluence the panel shows the expense-policy demo page: one proposal under review at revision 2 (Legal approved
 // revision 1, the CFO revision 2), one held draft, and four receipts so any sentence answers where it came from.
 const DEMO_STORAGE = '<p>This policy covers expenses claimed by staff while working away from their usual place of work.</p><h2>Meals</h2><p>Staff may claim meals while travelling for work.</p><p>The allowance is RM 40 per day.</p><h2>Receipts</h2><p>Claims are submitted in the expenses tool within 30 days.</p><p>A card statement line is accepted as proof of payment.</p><h2>Travel</h2><p>Economy class applies to flights under six hours.</p>';
 const demoBlocks = (): Block[] => { const out: Block[] = []; let heading = ''; for (const m of DEMO_STORAGE.matchAll(/<(p|h2)>([^<]*)<\/\1>/g)) { if (m[1] === 'h2') heading = m[2]; out.push({ tag: m[1], text: m[2], heading, index: m.index ?? 0 }); } return out; };
@@ -204,7 +204,7 @@ function readReceipts(): HTMLElement {
   const older = Object.values(acks).filter((a) => a.version < v);
   const box = el('section', 'acks');
   const left = el('div');
-  left.append(el('p', 'label', `Version ${v} is the policy in force`));
+  left.append(el('p', 'label', `Version ${v} is in force`));
   left.append(el('p', 'small', `${current.length} ${current.length === 1 ? 'person has' : 'people have'} read it${older.length ? ` · last read an older version: ${older.map((a) => `${a.name} (v${a.version})`).join(', ')}` : ''}`));
   box.append(left);
   const note = el('p', 'small');
@@ -395,7 +395,7 @@ function integrityBanner(): HTMLElement | null {
   box.append(button('Audit register', downloadRegister, 'link'));
   return box;
 }
-// Must read: the owner names who has to read this policy; the block then says who has, and who has not.
+// Must read: the owner names who has to read this page; the block then says who has, and who has not.
 // Decisions made in Jira that someone picked as touching this page. Petal for Jira wrote them; nothing is inferred.
 function decisionsBlock(): HTMLElement {
   const block = el('div', 'rail-block');
@@ -425,7 +425,7 @@ function audienceBlock(): HTMLElement {
   if (people.length) {
     block.append(el('p', 'small ok', `${read.length} read version ${v}${read.length ? `: ${read.map((p) => p.name).join(', ')}` : ''}`));
     block.append(el('p', 'small', notRead.length ? `${notRead.length} have not: ${notRead.map((p) => `${p.name}${acks[p.accountId] ? ` (last read v${acks[p.accountId].version})` : ''}`).join(', ')}` : 'Everyone has read it.'));
-  } else block.append(el('p', 'small', 'Nobody named yet. Name who must read this policy, and the board lists who has not.'));
+  } else block.append(el('p', 'small', 'Nobody named yet. Name who must read this page, and the board lists who has not.'));
   const search = el('input'); search.placeholder = 'Add a person by name';
   const results = el('div', 'results');
   const save = async (next: Person[]): Promise<void> => { if (demo()) { data!.audience = next; render(); return; } await invoke('audience', { pageId, people: next }); data!.audience = next; render(); };
@@ -446,7 +446,7 @@ function audienceBlock(): HTMLElement {
   block.append(dueRow);
   return block;
 }
-// Review cycle: a date the policy must be reviewed by, shown plainly, overdue when past.
+// Review cycle: a date the page must be reviewed by, shown plainly, overdue when past.
 // The audit register: every receipt, every read, the audience and the review date, as a CSV the auditor keeps.
 function downloadRegister(): void {
   const q = (s: unknown): string => `"${String(s ?? '').replace(/"/g, '""')}"`;

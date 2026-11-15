@@ -1,6 +1,6 @@
-Pull requests for Confluence policy pages. Edit the draft, reviewers approve the exact wording, it publishes on the date, and every sentence keeps a receipt.
+Pull requests for the Confluence pages people are bound by: policies, terms, SOPs, contracts, price lists. Edit the draft, reviewers approve the exact wording, it publishes on the date, and every sentence keeps a receipt.
 
-Policy review is a Forge app for Confluence, built for Codegeist 2026 (Business Teams). Edit a policy page the way you always have and save it as a draft. The app shows the sentences that differ from the published page and opens them as a proposal with named reviewers. The published page stays the policy in force until every reviewer has approved that exact wording and the effective date arrives. Merge writes the page once, with a version message in Confluence history and a receipt per sentence.
+Policy review is a Forge app for Confluence, built for Codegeist 2026 (Business Teams). Edit any page the way you always have and save it as a draft. The app shows the sentences that differ from the published page and opens them as a proposal with named reviewers. The published page stays in force until every reviewer has approved that exact wording and the effective date arrives. Merge writes the page once, with a version message in Confluence history and a receipt per sentence.
 
 ## What is in the app
 
@@ -85,7 +85,7 @@ One Slack app serves both apps:
 
 ## Jira
 
-When a merge lands, every Jira issue the page names through a Jira macro gets one comment (the change title, the new version, the effective date, who approved it, "confirm this issue still complies") and an issue property that Petal for Jira shows as "Policy changed". Telling Jira is best effort; the page is merged either way. The reverse direction, a Jira decision pinned to this page, shows on the board as "Decisions touching this page".
+When a merge lands, every Jira issue the page names through a Jira macro gets one comment (the change title, the new version, the effective date, who approved it, "confirm this issue still complies") and an issue property that Petal for Jira shows as "Page changed". Telling Jira is best effort; the page is merged either way. The reverse direction, a Jira decision pinned to this page, shows on the board as "Decisions touching this page".
 
 ## Links
 

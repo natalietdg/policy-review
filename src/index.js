@@ -14,7 +14,7 @@ const resolver = new Resolver();
 const proposalsKey = (pageId) => `proposals:${pageId}`;
 const receiptsKey = (pageId) => `receipts:${pageId}`;
 const acksKey = (pageId) => `acks:${pageId}`;
-const audienceKey = (pageId) => `audience:${pageId}`; // who must read this policy: [{ accountId, name }]
+const audienceKey = (pageId) => `audience:${pageId}`; // who must read this page: [{ accountId, name }]
 const reviewKey = (pageId) => `review:${pageId}`; // { dueDate } the owner sets; ISO 27001 wants a review cycle, not a one-off approval
 const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for their effective date
 const readList = async (key) => (await storage.get(key)) ?? [];
@@ -135,9 +135,9 @@ async function tellJira(p, page, { state, version, at, by }, client) {
   const when = p.effectiveDate ? `, effective ${p.effectiveDate}` : '';
   const approved = names(reviewState(p).approved) || 'nobody';
   const text = {
-    scheduled: `Policy “${page.title}” will change to version ${version}${when}: “${p.title}”. Approved by ${approved}. Confirm this issue still complies by then, or say what changes.`,
-    published: `Policy “${page.title}” changed to version ${version}${when}: “${p.title}”. Approved by ${approved}. Confirm this issue still complies, or say what changes.`,
-    cancelled: `The scheduled change to policy “${page.title}” (“${p.title}”, version ${version}) was cancelled by ${by}. Version ${page.version} stays in force.`,
+    scheduled: `Page “${page.title}” will change to version ${version}${when}: “${p.title}”. Approved by ${approved}. Confirm this issue still complies by then, or say what changes.`,
+    published: `Page “${page.title}” changed to version ${version}${when}: “${p.title}”. Approved by ${approved}. Confirm this issue still complies, or say what changes.`,
+    cancelled: `The scheduled change to page “${page.title}” (“${p.title}”, version ${version}) was cancelled by ${by}. Version ${page.version} stays in force.`,
   }[state];
   for (const key of notifiedIssues(p, page)) {
     try {
@@ -256,7 +256,7 @@ resolver.define('propose', async ({ payload }) => {
   return { proposal, notified };
 });
 
-// The audience: the people who must read this policy, picked by name. "Who has not read version N" is only
+// The audience: the people who must read this page, picked by name. "Who has not read version N" is only
 // answerable against a list someone set; nothing is inferred from groups or views.
 // Pages with a Must read list, so the hourly job can remind whoever has not read by the due date.
 const AUDIENCE_PAGES = 'audiencePages';
@@ -488,7 +488,7 @@ resolver.define('rebase', async ({ payload }) => update(payload.pageId, payload.
   return { proposal: revise({ ...p, baseVersion: page.version }, p.changes, new Date().toISOString()) };
 }));
 
-// One click from the panel: a sample policy page in this space, so the demo starts on a real page.
+// One click from the panel: a sample page in this space, so the demo starts on a real page.
 resolver.define('seedSample', async ({ payload }) => {
   const { spaceId } = payload;
   const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
