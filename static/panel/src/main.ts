@@ -113,6 +113,7 @@ const DEMO: Data = {
     { id: '1-2:0', proposalId: '1-2', version: 7, oldText: 'Economy class applies to flights under four hours.', newText: 'Economy class applies to flights under six hours.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z' }], mergedBy: 'Sam Lee', mergedAt: '2026-09-30T09:00:00.000Z', effectiveDate: '2026-10-01', title: 'Six-hour flights in economy', reason: 'The four-hour rule put most regional flights in business class.' },
   ],
   inForce: { version: 7, approvals: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z' }], effectiveDate: '2026-10-01', title: 'Six-hour flights in economy' },
+  board: 'https://acme.atlassian.net/wiki/apps/policy-review/board', // the link the reviewers' comment carries
 };
 const DEMO_ISSUES = ['PAY-512']; // the key the pinned decision came from, so it shows as already covered
 const demo = (): boolean => data === DEMO;
@@ -155,7 +156,14 @@ async function load(): Promise<void> {
     data = DEMO; pageId = '1';
     if (params.get('view') === 'popup') { surface = 'popup'; render(); return; }
     // Every other demo link lands on the board; the old modal views are gone.
-    surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, queued: 2, total: 4 }, { pageId: '2', title: 'Leave policy', open: 0, total: 3 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return;
+    surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, queued: 2, total: 4 }, { pageId: '2', title: 'Leave policy', open: 0, total: 3 }]; boardMode = { kind: 'proposal', id: '1-3' };
+    // ?demo&propose=N opens the propose form on step N; from step 3 on, the earlier steps are filled so they fold.
+    const at = Number(params.get('propose'));
+    if (at >= 1 && at <= 4) {
+      boardMode = { kind: 'propose' }; draft = { changes: demoDraftChanges() }; pageIssues = DEMO_ISSUES;
+      compose = { ...composeState(), step: at, reached: at, ...(at >= 3 ? { title: 'Breakfast and the meal allowance', why: 'Meal prices rose; hotel breakfasts were double-claimed.', effective: '2026-12-01', reviewers: REVIEWERS.filter((r) => r.accountId !== DEMO.me.accountId).map((r) => ({ ...r })) } : {}) };
+    }
+    render(); return;
   }
   const context = (await getContext()) as { localId?: string; siteUrl?: string; extension?: { type?: string; content?: { id?: string }; space?: { id?: string } } };
   siteUrl = context.siteUrl ?? '';
@@ -297,7 +305,7 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
   const mark = (node: HTMLElement, c: Change, i: number): HTMLElement => {
     const wrap = el('div', `changed${c.oldText && !c.newText ? ' removed' : ''}`);
     wrap.id = `change-${i}`;
-    if (ticks) { const t = el('input'); t.type = 'checkbox'; t.checked = ticks.has(i); t.className = 'tick'; t.addEventListener('change', () => { if (t.checked) ticks.add(i); else ticks.delete(i); }); wrap.append(t); }
+    if (ticks) { const t = el('input'); t.type = 'checkbox'; t.checked = ticks.has(i); t.className = 'tick'; t.addEventListener('change', () => { if (t.checked) ticks.add(i); else ticks.delete(i); render(); }); wrap.append(t); }
     if (c.oldText && c.newText) { const d = readableDiff(c.oldText, c.newText); node.replaceChildren(withMarks(c.newText, d.added, 'mark')); wrap.append(node); const was = el('p', 'was'); was.append(document.createTextNode('was: '), withMarks(c.oldText, d.removed, 's')); wrap.append(was); }
     else wrap.append(node);
     if (!c.oldText) wrap.append(el('p', 'was', 'new sentence'));
@@ -354,7 +362,7 @@ function boardView(): HTMLElement[] {
   if (!data) { board.append(el('div', 'doc-wrap'), el('div', 'rail')); return [board]; }
   const page = data.page;
   const wrap = el('div', 'doc-wrap');
-  const ticks = boardMode.kind === 'propose' ? new Set<number>((draft?.changes ?? []).map((_, i) => i)) : undefined;
+  const ticks = boardMode.kind === 'propose' && draft ? composeState().ticks : undefined;
   const warning = integrityBanner();
   if (warning) wrap.append(warning);
   wrap.append(docView(page, changesFor(), ticks));
@@ -385,7 +393,7 @@ function boardView(): HTMLElement[] {
   const viewing = boardMode.kind === 'proposal' ? boardMode.id : '';
   const modeName = (p: Proposal): string => p.merged ? `${p.title} · published` : p.withdrawn ? `${p.title} · withdrawn` : p.held ? `${p.title} · held` : p.title;
   for (const p of data.proposals.filter((x) => !x.held || showHeld || x.id === viewing)) modes.append(button(modeName(p), () => { boardMode = { kind: 'proposal', id: p.id }; picked = null; render(); }, `tab${boardMode.kind === 'proposal' && boardMode.id === p.id ? ' on' : ''}`));
-  modes.append(button('Propose a change', () => { boardMode = { kind: 'propose' }; picked = null; draft = null; render(); }, `tab${boardMode.kind === 'propose' ? ' on' : ''}`));
+  modes.append(button('Propose a change', () => { boardMode = { kind: 'propose' }; picked = null; draft = null; compose = null; render(); }, `tab${boardMode.kind === 'propose' ? ' on' : ''}`));
   picker.append(modes);
   if (held.length) picker.append(button(showHeld ? 'Hide held drafts' : `Show held drafts (${held.length})`, () => { showHeld = !showHeld; render(); }, 'link'));
   if (boardMode.kind === 'proposal') picker.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
@@ -399,7 +407,7 @@ function boardView(): HTMLElement[] {
     const p = data.proposals.find((x) => x.id === id);
     if (p) rail.append(...proposalRail(p));
   } else if (boardMode.kind === 'propose') {
-    rail.append(...proposeRail(ticks as Set<number>));
+    rail.append(...proposeRail());
   } else {
     rail.append(readReceipts(), decisionsBlock(), audienceBlock(), exportBlock(), channelsMine());
   }
@@ -700,83 +708,183 @@ function oldDraftLine(p: Proposal): HTMLElement {
   line.append(a);
   return line;
 }
-// Propose from the draft: the page shows the draft's sentences in place with a tick each; the rail holds the rest.
-function proposeRail(ticks: Set<number>): HTMLElement[] {
+// Propose from the draft, in four steps: which sentences, why, when and who, then a read-back before it is sent.
+// Only the open step shows its fields; the others fold to one line each with what was entered. The page shows the
+// draft's sentences in place with a tick each throughout.
+interface Compose { step: number; reached: number; tried: Set<number>; ticks: Set<number>; title: string; why: string; effective: string; reviewers: Reviewer[]; extra: Notify[]; message: string; sendError: string }
+let compose: Compose | null = null; // the propose form across renders; null until the draft is read
+const STEPS = [
+  { tag: 'Changes', guide: 'Which sentences change?' },
+  { tag: 'Why', guide: 'What is this change, and why?' },
+  { tag: 'When and who', guide: 'From when, and who signs it off?' },
+  { tag: 'Review', guide: 'Does this read right?' },
+];
+function composeState(): Compose {
+  compose ??= { step: 1, reached: 1, tried: new Set(), ticks: new Set((draft?.changes ?? []).map((_, i) => i)), title: '', why: '', effective: '', reviewers: demo() ? REVIEWERS.map((r) => ({ ...r })) : [], extra: [], message: `A change to ${data!.page.title} needs your review.`, sendError: '' };
+  return compose;
+}
+const tickedChanges = (s: Compose): Change[] => (draft?.changes ?? []).filter((_, i) => s.ticks.has(i));
+const ownAndOthers = (s: Compose): boolean => s.reviewers.length > 1 && s.reviewers.some((r) => r.accountId === data!.me.accountId);
+// What a step still lacks, as the one line under Next; empty when the step is complete. The date is optional.
+function stepMissing(s: Compose, step: number): string {
+  if (step === 1) return s.ticks.size ? '' : 'Tick at least one change';
+  if (step === 2) return s.title.trim() ? '' : 'Give it a title';
+  if (step === 3) {
+    if (!s.reviewers.length) return 'Add at least one reviewer';
+    if (ownAndOthers(s)) return 'Reviewers: only you, or only other people';
+  }
+  return '';
+}
+const firstIncomplete = (s: Compose): number => [1, 2, 3].find((n) => stepMissing(s, n)) ?? 0;
+const reviewerLine = (r: Reviewer): string => (r.role.trim() ? `${r.role.trim()} (${r.name})` : r.name);
+const changeCount = (n: number): string => `${n} change${n === 1 ? '' : 's'}`;
+// The folded row's one line: what this step holds so far.
+function stepSummary(s: Compose, step: number): string {
+  const total = draft?.changes.length ?? 0;
+  if (step === 1) return !s.ticks.size ? 'No changes ticked' : s.ticks.size === total ? changeCount(total) : `${s.ticks.size} of ${total} changes`;
+  if (step === 2) return s.title.trim() || 'No title yet';
+  if (step === 3) {
+    const date = s.effective ? longDate(s.effective) : 'No date';
+    if (!s.reviewers.length) return `${date} · no reviewers yet`;
+    return `${date} · ${s.reviewers.length === 1 ? reviewerLine(s.reviewers[0]) : s.reviewers.map(roleOf).join(', ')}`;
+  }
+  return firstIncomplete(s) ? 'Not ready yet' : 'Ready to send';
+}
+function proposeRail(): HTMLElement[] {
   const page = data!.page;
   if (!draft) { setTimeout(() => void loadDraft(), 0); return [el('p', 'small', 'Reading your unpublished draft…')]; }
-  const out: HTMLElement[] = [];
-  const head = el('div', 'rail-block');
-  head.append(el('p', 'label', 'Propose'), el('p', undefined, draft.changes.length ? `${draft.changes.length} unpublished change${draft.changes.length === 1 ? '' : 's'} · marked on the page` : (draft.error ?? 'No unpublished edits yet · Edit the page, Close without publishing, come back')));
-  out.push(head);
-  const form = el('div', 'rail-block form');
-  const title = el('input'); title.placeholder = 'Title, one line';
-  const why = el('input'); why.placeholder = 'Why, one line';
-  const effective = el('input'); effective.type = 'date';
+  const s = composeState();
+  const box = el('div', 'rail-block steps');
+  const head = el('div', 'steps-head');
+  const bar = el('div', 'steps-bar'); const fill = el('div', 'steps-fill'); fill.style.width = `${(s.step / STEPS.length) * 100}%`; bar.append(fill);
+  head.append(bar, el('p', 'small', `Step ${s.step} of ${STEPS.length}`));
+  box.append(head);
+  const goTo = (n: number): void => { s.step = n; s.reached = Math.max(s.reached, n); s.sendError = ''; render(); };
+  const err = el('p', 'small error');
+  // After one blocked Next, the line follows the fields as they change.
+  const live = (): void => { if (s.tried.has(s.step)) err.textContent = stepMissing(s, s.step); };
   const wrap = (name: string, field: HTMLElement): HTMLLabelElement => { const l = el('label', undefined, name); l.append(field); return l; };
-  const reviewers: Reviewer[] = demo() ? REVIEWERS.map((r) => ({ ...r })) : [];
-  const chosen = el('div', 'reviewers');
-  const drawChosen = (): void => { chosen.replaceChildren(); for (const r of reviewers) { const chip = el('span', 'chip'); const role = el('input', 'role'); role.value = r.role; role.placeholder = 'Approves as (Legal, HR, CFO)'; role.addEventListener('input', () => { r.role = role.value; }); chip.append(document.createTextNode(`${r.name} · `), role, button('×', () => { reviewers.splice(reviewers.indexOf(r), 1); drawChosen(); }, 'link')); chosen.append(chip); } if (!reviewers.length) chosen.append(el('span', 'small', 'No reviewers yet')); };
-  drawChosen();
-  const search = el('input'); search.placeholder = 'Add a reviewer by name';
-  const results = el('div', 'results');
-  search.addEventListener('input', async () => {
-    const q = search.value.trim(); results.replaceChildren(); if (q.length < 2) return;
-    const seq = ++searchSeq;
-    const found = demo() ? REVIEWERS.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name })) : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[] }).users;
-    if (seq !== searchSeq) return; results.replaceChildren();
-    const seen = new Set<string>();
-    for (const u of found) { if (seen.has(u.accountId)) continue; seen.add(u.accountId); results.append(button(u.displayName, () => { if (!reviewers.some((r) => r.accountId === u.accountId)) reviewers.push({ name: u.displayName, accountId: u.accountId, role: '' }); drawChosen(); results.replaceChildren(); search.value = ''; }, 'link')); }
-    if (!seen.size) results.append(el('span', 'small', 'Nobody found by that name'));
-  });
-  const who = el('div', 'who-reviews'); who.append(chosen, search, results);
-  const message = el('textarea'); message.rows = 2; message.value = `A change to ${page.title} needs your review.`;
-  // Who else hears about the merge: Jira issues by key, people by name. Issues already on the page are covered and stay.
-  const extra: Notify[] = [];
-  const hearChips = el('div', 'reviewers');
-  const drawHear = (): void => {
-    hearChips.replaceChildren();
-    for (const key of pageIssues) { const c = el('span', 'chip covered', key); c.title = 'Already on the page; told when it publishes'; hearChips.append(c); }
-    for (const n of extra) { const c = el('span', 'chip'); c.append(document.createTextNode(`${n.type === 'issue' ? n.key : n.name} `), button('×', () => { extra.splice(extra.indexOf(n), 1); drawHear(); }, 'link')); hearChips.append(c); }
-    if (!pageIssues.length && !extra.length) hearChips.append(el('span', 'small', 'Nobody beyond the reviewers yet'));
+  const text = (value: string, placeholder: string, onInput: (v: string) => void): HTMLInputElement => { const i = el('input'); i.value = value; i.placeholder = placeholder; i.addEventListener('input', () => { onInput(i.value); live(); }); return i; };
+  const changesStep = (): HTMLElement[] => [el('p', undefined, draft!.changes.length ? `${draft!.changes.length} unpublished change${draft!.changes.length === 1 ? '' : 's'} · marked on the page` : (draft!.error ?? 'No unpublished edits yet · Edit the page, Close without publishing, come back'))];
+  const whyStep = (): HTMLElement[] => [wrap('Title', text(s.title, 'e.g. 22 September revision', (v) => { s.title = v; })), wrap('Why', text(s.why, 'e.g. backlash: fee capped, self-reported', (v) => { s.why = v; }))];
+  const whenWhoStep = (): HTMLElement[] => {
+    const effective = el('input'); effective.type = 'date'; effective.value = s.effective; effective.addEventListener('input', () => { s.effective = effective.value; });
+    const chosen = el('div', 'reviewers');
+    const drawChosen = (): void => { chosen.replaceChildren(); for (const r of s.reviewers) { const chip = el('span', 'chip'); const role = el('input', 'role'); role.value = r.role; role.placeholder = 'Approves as (Legal, HR, CFO)'; role.addEventListener('input', () => { r.role = role.value; }); chip.append(document.createTextNode(`${r.name} · `), role, button('×', () => { s.reviewers.splice(s.reviewers.indexOf(r), 1); drawChosen(); live(); }, 'link')); chosen.append(chip); } if (!s.reviewers.length) chosen.append(el('span', 'small', 'No reviewers yet')); };
+    drawChosen();
+    const search = el('input'); search.placeholder = 'Add a reviewer by name';
+    const results = el('div', 'results');
+    search.addEventListener('input', async () => {
+      const q = search.value.trim(); results.replaceChildren(); if (q.length < 2) return;
+      const seq = ++searchSeq;
+      const found = demo() ? REVIEWERS.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name })) : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[] }).users;
+      if (seq !== searchSeq) return; results.replaceChildren();
+      const seen = new Set<string>();
+      for (const u of found) { if (seen.has(u.accountId)) continue; seen.add(u.accountId); results.append(button(u.displayName, () => { if (!s.reviewers.some((r) => r.accountId === u.accountId)) s.reviewers.push({ name: u.displayName, accountId: u.accountId, role: '' }); drawChosen(); results.replaceChildren(); search.value = ''; live(); }, 'link')); }
+      if (!seen.size) results.append(el('span', 'small', 'Nobody found by that name'));
+    });
+    const who = el('div', 'who-reviews'); who.append(chosen, search, results);
+    const message = el('textarea'); message.rows = 2; message.value = s.message; message.addEventListener('input', () => { s.message = message.value; });
+    // Who else hears about the merge: Jira issues by key, people by name. Issues already on the page are covered and stay.
+    const hearChips = el('div', 'reviewers');
+    const drawHear = (): void => {
+      hearChips.replaceChildren();
+      for (const key of pageIssues) { const c = el('span', 'chip covered', key); c.title = 'Already on the page; told when it publishes'; hearChips.append(c); }
+      for (const n of s.extra) { const c = el('span', 'chip'); c.append(document.createTextNode(`${n.type === 'issue' ? n.key : n.name} `), button('×', () => { s.extra.splice(s.extra.indexOf(n), 1); drawHear(); }, 'link')); hearChips.append(c); }
+      if (!pageIssues.length && !s.extra.length) hearChips.append(el('span', 'small', 'Nobody beyond the reviewers yet'));
+    };
+    drawHear();
+    const hearInput = el('input'); hearInput.placeholder = 'An issue key like PAY-512, or a name';
+    const hearResults = el('div', 'results');
+    const hearNote = el('p', 'small');
+    const addIssue = (key: string): void => { if (!pageIssues.includes(key) && !s.extra.some((n) => n.type === 'issue' && n.key === key)) s.extra.push({ type: 'issue', key }); drawHear(); hearResults.replaceChildren(); hearInput.value = ''; hearNote.textContent = ''; };
+    hearInput.addEventListener('input', async () => {
+      const q = hearInput.value.trim(); hearResults.replaceChildren(); hearNote.textContent = ''; if (q.length < 2) return;
+      const key = q.toUpperCase();
+      if (ISSUE_KEY.test(key)) { hearResults.append(button(`Notify ${key}`, () => addIssue(key), 'link')); return; }
+      const seq = ++searchSeq;
+      const found = demo() ? REVIEWERS.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name })) : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[] }).users;
+      if (seq !== searchSeq) return; hearResults.replaceChildren();
+      const shown = new Set<string>();
+      for (const u of found) { if (shown.has(u.accountId)) continue; shown.add(u.accountId); hearResults.append(button(u.displayName, () => { if (!s.extra.some((n) => n.type === 'user' && n.accountId === u.accountId)) s.extra.push({ type: 'user', accountId: u.accountId, name: u.displayName }); drawHear(); hearResults.replaceChildren(); hearInput.value = ''; }, 'link')); }
+      if (!shown.size) hearResults.append(el('span', 'small', 'Nobody found by that name'));
+    });
+    hearInput.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const key = hearInput.value.trim().toUpperCase(); if (ISSUE_KEY.test(key)) addIssue(key); else hearNote.textContent = 'Not an issue key like PAY-512'; });
+    const hear = el('div', 'who-reviews'); hear.append(hearChips, hearInput, hearResults, hearNote);
+    return [wrap('Effective from', effective), wrap('Reviewers', who), wrap('Also notify', hear), wrap('Message to reviewers', message)];
   };
-  drawHear();
-  const hearInput = el('input'); hearInput.placeholder = 'An issue key like PAY-512, or a name';
-  const hearResults = el('div', 'results');
-  const hearNote = el('p', 'small');
-  const addIssue = (key: string): void => { if (!pageIssues.includes(key) && !extra.some((n) => n.type === 'issue' && n.key === key)) extra.push({ type: 'issue', key }); drawHear(); hearResults.replaceChildren(); hearInput.value = ''; hearNote.textContent = ''; };
-  hearInput.addEventListener('input', async () => {
-    const q = hearInput.value.trim(); hearResults.replaceChildren(); hearNote.textContent = ''; if (q.length < 2) return;
-    const key = q.toUpperCase();
-    if (ISSUE_KEY.test(key)) { hearResults.append(button(`Notify ${key}`, () => addIssue(key), 'link')); return; }
-    const seq = ++searchSeq;
-    const found = demo() ? REVIEWERS.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name })) : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[] }).users;
-    if (seq !== searchSeq) return; hearResults.replaceChildren();
-    const shown = new Set<string>();
-    for (const u of found) { if (shown.has(u.accountId)) continue; shown.add(u.accountId); hearResults.append(button(u.displayName, () => { if (!extra.some((n) => n.type === 'user' && n.accountId === u.accountId)) extra.push({ type: 'user', accountId: u.accountId, name: u.displayName }); drawHear(); hearResults.replaceChildren(); hearInput.value = ''; }, 'link')); }
-    if (!shown.size) hearResults.append(el('span', 'small', 'Nobody found by that name'));
+  // The read-back: what will be sent, the comment the reviewers get (the same lines the app posts on the page), and a
+  // checklist whose amber links go back to the step that still needs something.
+  const reviewStep = (): HTMLElement[] => {
+    const n = tickedChanges(s).length;
+    const title = s.title.trim();
+    const told = [...pageIssues, ...s.extra.map((x) => (x.type === 'issue' ? x.key : x.name))];
+    const out: HTMLElement[] = [];
+    out.push(el('p', 'readback-title', title || 'No title yet'));
+    out.push(el('p', undefined, `${changeCount(n)} · ${s.effective ? `effective ${longDate(s.effective)}` : 'publishes on approval'}`));
+    out.push(el('p', undefined, s.reviewers.length ? `Reviewers: ${s.reviewers.map(reviewerLine).join(', ')}` : 'No reviewers yet'));
+    out.push(el('p', 'small', told.length ? `Also told: ${told.join(', ')}` : 'Nobody else is told'));
+    const comment = el('blockquote', 'comment-preview');
+    if (s.message.trim() && s.reviewers.length) {
+      comment.append(el('p', undefined, s.message.trim()), el('p', undefined, `Reviewers: ${s.reviewers.map((r) => `@${r.name}`).join(' ')}`));
+      const users = s.extra.filter((x) => x.type === 'user');
+      if (users.length) comment.append(el('p', undefined, `Also told: ${users.map((u) => `@${u.name}`).join(' ')}`));
+      const last = el('p', undefined, `“${title}” · ${changeCount(n)}`);
+      if (data!.board) { const a = el('a', undefined, data!.board); a.href = data!.board; a.target = '_blank'; a.rel = 'noopener'; last.append(document.createTextNode(' · '), a); }
+      comment.append(last);
+    } else comment.append(el('p', 'small', 'No message · reviewers are not told'));
+    out.push(el('p', 'label', 'Comment to reviewers'), comment);
+    const list = el('ul', 'checklist');
+    const item = (ok: boolean, text: string, fix: string, step: number, optional = false): void => {
+      const li = el('li', ok ? 'ok' : optional ? 'opt' : 'amber');
+      li.append(el('span', 'mark', ok ? '✓' : optional ? '·' : '!'));
+      if (ok) li.append(document.createTextNode(text));
+      else { li.append(document.createTextNode(`${text} · `)); li.append(button(fix, () => goTo(step), 'link')); }
+      list.append(li);
+    };
+    item(n > 0, n > 0 ? changeCount(n) : 'No changes ticked', 'Tick a change', 1);
+    item(Boolean(title), title ? 'Title' : 'No title', 'Add a title', 2);
+    item(Boolean(s.effective), s.effective ? `Effective ${longDate(s.effective)}` : 'No date, optional', 'Set a date', 3, true);
+    const rule = ownAndOthers(s);
+    item(s.reviewers.length > 0 && !rule, `${s.reviewers.length} reviewer${s.reviewers.length === 1 ? '' : 's'}`, rule ? 'Reviewers: only you, or only other people' : 'Add a reviewer', 3);
+    out.push(list);
+    const needs = [[1, 'a change'], [2, 'a title'], [3, rule ? 'you or the others, not both' : 'a reviewer']].filter(([k]) => stepMissing(s, k as number)).map(([, w]) => w);
+    out.push(el('p', needs.length ? 'closing amber-text' : 'closing ok', needs.length ? `Still needs: ${needs.join(', ')}` : 'Ready to send'));
+    return out;
+  };
+  const content = [changesStep, whyStep, whenWhoStep, reviewStep];
+  STEPS.forEach((def, i) => {
+    const n = i + 1;
+    const finished = n !== s.step && n <= s.reached && n < STEPS.length && !stepMissing(s, n);
+    const tag = el('span', `step-tag${finished ? ' done' : ''}`, `${finished ? '✓ ' : ''}${def.tag}`);
+    if (n === s.step) { const card = el('div', 'step open'); card.append(tag, el('p', 'step-guide', def.guide), ...content[i]()); box.append(card); return; }
+    if (n <= s.reached) { const row = button('', () => goTo(n), 'step-row'); row.append(tag, el('span', 'step-sum', stepSummary(s, n)), el('span', 'step-edit', 'Edit')); box.append(row); return; }
+    const row = el('div', 'step-row faint'); row.append(tag, el('span', 'step-sum', def.guide)); box.append(row);
   });
-  hearInput.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const key = hearInput.value.trim().toUpperCase(); if (ISSUE_KEY.test(key)) addIssue(key); else hearNote.textContent = 'Not an issue key like PAY-512'; });
-  const hear = el('div', 'who-reviews'); hear.append(hearChips, hearInput, hearResults, hearNote);
-  const note = el('p', 'small');
-  form.append(wrap('Title', title), wrap('Why', why), wrap('Effective from', effective), wrap('Reviewers', who), wrap('Also notify', hear), wrap('Message to reviewers', message));
-  form.append(button('Send for review', async () => {
-    const list = (draft as { changes: Change[] }).changes.filter((_, i) => ticks.has(i));
-    if (!list.length) { note.textContent = 'Nothing ticked.'; return; }
-    if (!title.value.trim()) { note.textContent = 'Give it a title.'; return; }
-    if (!reviewers.length) { note.textContent = 'Add at least one reviewer.'; return; }
-    if (reviewers.length > 1 && reviewers.some((r) => r.accountId === data!.me.accountId)) { note.textContent = 'Reviewers: only you, or only other people'; return; }
-    const notify: Notify[] = [...pageIssues.map((key): Notify => ({ type: 'issue', key })), ...extra];
-    const payload = { title: title.value.trim(), changes: list, reviewers: reviewers.map((r) => ({ ...r, role: r.role.trim() })), effectiveDate: effective.value || null, reason: why.value.trim(), message: message.value.trim(), notify };
-    if (demo()) { const id = `1-${data!.proposals.length + 3}`; data!.proposals = withClashes([...data!.proposals, { id, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }], id); boardMode = { kind: 'proposal', id }; draft = null; render(); return; }
+  const send = async (): Promise<void> => {
+    const bad = firstIncomplete(s);
+    if (bad) { s.tried.add(bad); goTo(bad); return; }
+    const list = tickedChanges(s);
+    const notify: Notify[] = [...pageIssues.map((key): Notify => ({ type: 'issue', key })), ...s.extra];
+    const payload = { title: s.title.trim(), changes: list, reviewers: s.reviewers.map((r) => ({ ...r, role: r.role.trim() })), effectiveDate: s.effective || null, reason: s.why.trim(), message: s.message.trim(), notify };
+    if (demo()) { const id = `1-${data!.proposals.length + 3}`; data!.proposals = withClashes([...data!.proposals, { id, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }], id); boardMode = { kind: 'proposal', id }; draft = null; compose = null; render(); return; }
     const result = (await invoke('propose', { pageId, ...payload })) as { error?: string; notified?: boolean; proposal?: Proposal };
-    if (result.error) { note.textContent = result.error; return; }
-    draft = null; await reload();
+    if (result.error) { s.sendError = result.error; err.textContent = result.error; return; }
+    draft = null; compose = null; await reload();
     boardMode = result.proposal ? { kind: 'proposal', id: result.proposal.id } : { kind: 'read' };
     render();
     if (!result.notified && payload.message) panel.prepend(el('p', 'error', 'Sent · reviewers not notified · tell them yourself'));
-  }, 'button primary'), note);
-  out.push(form);
-  return out;
+  };
+  const actions = el('div', 'steps-actions');
+  actions.append(button('Cancel', () => { boardMode = { kind: 'read' }; draft = null; compose = null; render(); }, 'link'));
+  const nav = el('div', 'steps-nav');
+  if (s.step > 1) nav.append(button('Back', () => goTo(s.step - 1), 'button'));
+  if (s.step < STEPS.length) nav.append(button('Next', () => { const m = stepMissing(s, s.step); if (m) { s.tried.add(s.step); err.textContent = m; return; } goTo(s.step + 1); }, 'button'));
+  else nav.append(button('Send for review', () => void send(), 'button primary'));
+  actions.append(nav);
+  err.textContent = s.sendError || (s.tried.has(s.step) ? stepMissing(s, s.step) : '');
+  box.append(actions, err);
+  return [box];
 }
 // The byline popup: where this page's proposals stand, and the way to the board.
 function popupView(): HTMLElement[] {

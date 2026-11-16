@@ -340,3 +340,41 @@ details.rail-block summary::after { content: " ▸"; }
 details.rail-block[open] summary::after { content: " ▾"; }
 .receipt-title { margin: 0; font-weight: 600; }
 .in-force { margin: 0; font-size: 13px; line-height: 18px; }
+
+/* Propose, as steps: one open card, the others folded to a dashed row each; a thin bar and the count on top. */
+.steps { gap: 8px; }
+.steps-head { display: grid; gap: 6px; margin-bottom: 4px; }
+.steps-bar { height: 3px; border-radius: 2px; background: var(--todo-bg); overflow: hidden; }
+.steps-fill { height: 100%; background: var(--brand); border-radius: 2px; }
+.step-tag { display: inline-block; align-self: start; padding: 2px 6px; border-radius: 3px; font: 700 10px/14px var(--ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--todo-bg); white-space: nowrap; }
+.step-tag.done { color: #fff; background: var(--brand); }
+.step.open { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--inset); }
+.step.open .step-tag { color: var(--brand); background: var(--brand-bg); }
+.step.open p { margin: 0; }
+.step-guide { margin: -4px 0 0; font: 500 14px/20px var(--ui); color: var(--fg); }
+.step.open label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
+.step.open textarea { font: 13px/18px var(--ui); color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px; min-height: 48px; resize: vertical; }
+.step-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 6px; background: none; color: var(--fg); font: 13px/18px var(--ui); text-align: left; cursor: pointer; }
+.step-row:hover, .step-row:focus-visible { border-color: var(--brand); border-style: solid; }
+.step-sum { overflow-wrap: anywhere; }
+.step-edit { font: 500 12px/16px var(--ui); color: var(--brand); opacity: 0; }
+.step-row:hover .step-edit, .step-row:focus-visible .step-edit { opacity: 1; }
+.step-row.faint { opacity: 0.45; cursor: default; }
+.step-row.faint .step-sum { color: var(--muted); }
+.steps-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px; }
+.steps-nav { display: flex; gap: 8px; }
+.steps .error:empty { display: none; }
+/* The read-back and its checklist: amber marks a step that still needs something, with the way back beside it. */
+.readback-title { margin: 0; font: 600 15px/22px var(--ui); }
+.comment-preview { margin: 0; padding: 8px 10px; border-left: 3px solid var(--line); background: var(--card); font-size: 13px; line-height: 18px; display: grid; gap: 4px; }
+.comment-preview p { margin: 0; overflow-wrap: anywhere; }
+.comment-preview a { color: var(--brand); }
+.checklist { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; line-height: 18px; }
+.checklist li { display: flex; gap: 8px; align-items: baseline; }
+.checklist .mark { width: 14px; text-align: center; font-weight: 700; flex: none; }
+.checklist .ok .mark { color: var(--tick); }
+.checklist .opt { color: var(--muted); }
+.checklist .amber, .checklist .amber .link, .amber-text { color: var(--warn); }
+.checklist .amber .link { text-decoration: underline; }
+.closing { margin: 4px 0 0; font-weight: 600; }
+.closing.ok { color: var(--decide); }
