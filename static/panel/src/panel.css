@@ -397,3 +397,8 @@ table.report th { text-align: left; font: 600 11px/16px var(--ui); letter-spacin
 table.report td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.report td a { color: var(--brand); text-decoration: none; }
 table.report tr.late-row td:last-child { color: #ae2a19; font-weight: 600; }
+ul.people, ul.plain { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+ul.people li { display: flex; gap: 6px; align-items: baseline; }
+ul.people .mark { width: 14px; text-align: center; }
+ul.people li.ok { color: var(--ok, #216e4e); }
+ul.people li.error { color: #ae2a19; }

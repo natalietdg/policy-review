@@ -670,7 +670,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
     const show = el('a', undefined, `Show ${changeCount(p.changes.length)}`); show.href = '#change-0';
     show.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('change-0')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
     row('On the page', show);
-    if (ahead.length) row('After', ahead.map((q) => `“${q.title}” · ${longDate(q.effectiveDate)}`).join(', '));
+    if (ahead.length) { const ul = el('ul', 'plain'); for (const q of ahead) ul.append(el('li', undefined, `“${q.title}” · ${longDate(q.effectiveDate)}`)); row('After', ul); }
     const behind = p.stale && isOpen(p) && !p.scheduled;
     if (behind) row('Page', `now version ${page.version}`);
     box.append(kv);
@@ -726,11 +726,14 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const approvalsBlock = (): HTMLElement => {
     const box = el('div', 'rail-block');
     box.append(el('p', 'label', `Approvals · ${approved.length} of ${p.reviewers.length}`));
-    const name = (r: Reviewer): string => `${r.name} (${roleOf(r)})`;
-    if (approved.length) box.append(el('p', 'small ok', `Approved · ${approved.map((r) => `${name(r)} ${when(p.approvals[r.accountId].at)}`).join(', ')}`));
-    const waiting = pending.filter((r) => !p.objections?.[r.accountId]);
-    if (waiting.length) box.append(el('p', 'small', `Waiting · ${waiting.map((r) => `${r.name} (${roleOf(r)}${p.approvals[r.accountId] ? ' · earlier wording' : ''})`).join(', ')}`));
-    if (objected.length) box.append(el('p', 'small error', `Objected · ${objected.map((r) => `${name(r)}: “${p.objections![r.accountId].reason}”`).join(', ')}`));
+    const list = el('ul', 'people');
+    for (const r of p.reviewers) {
+      const a = p.approvals[r.accountId]; const o = p.objections?.[r.accountId];
+      const li = el('li', o ? 'error' : a?.revision === p.revision ? 'ok' : undefined);
+      li.append(el('span', 'mark', o ? '✗' : a?.revision === p.revision ? '✓' : '○'), el('span', undefined, `${r.name} · ${roleOf(r)} · ${o ? `objected: “${o.reason}”` : a?.revision === p.revision ? `approved ${when(a.at)}` : a ? 'approved earlier wording' : 'waiting'}`));
+      list.append(li);
+    }
+    box.append(list);
     box.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
     return box;
   };
@@ -994,7 +997,7 @@ function popupView(): HTMLElement[] {
   const row = el('div', 'popup-row');
   row.append(button(open.length ? `Open the board · ${open.length} open` : 'Open the board', () => void openBoard(), 'button primary'));
   const status = el('p', 'small', open.length
-    ? open.map((p) => `“${p.title}” · ${p.author} · ${p.scheduled ? `effective ${longDate(p.scheduled.at)}` : reviewState(p).ready ? 'ready to publish' : `waiting on ${reviewState(p).pending.map(roleOf).join(' and ')}`}`).join(' · ')
+    ? open.map((p) => `“${p.title}” · ${p.author} · ${p.scheduled ? `effective ${longDate(p.scheduled.at)}` : reviewState(p).ready ? 'ready to publish' : `waiting on ${reviewState(p).pending.map(roleOf).join(' and ')}`}`).join('\n')
     : 'No open changes');
   // One line for the read receipt: the popup has a fixed height, so the full box lives on the board.
   const mine = (data!.acks ?? {})[data!.me.accountId];
