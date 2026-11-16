@@ -2,11 +2,14 @@
 // reviewed; approvals bind to the exact wording; the merge writes the page once, with a receipt and an effective date.
 // Rule for every screen: the context for the next action is already there on arrival.
 import './panel.css';
-import { blame as blameUntyped, queueFor as queueForUntyped, reviewState as reviewStateUntyped, withClashes as withClashesUntyped } from '../../../src/proposals.js';
+import { blame as blameUntyped, queueFor as queueForUntyped, reviewState as reviewStateUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped } from '../../../src/proposals.js';
 const reviewState = reviewStateUntyped as (p: Proposal) => { approved: Reviewer[]; pending: Reviewer[]; ready: boolean };
 const blame = blameUntyped as (receipts: Receipt[], text: string) => Receipt | null;
 const queueFor = queueForUntyped as (proposals: Proposal[]) => QueueItem[];
 const withClashes = withClashesUntyped as (proposals: Proposal[], id: string) => Proposal[];
+const waitingReport = waitingReportUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[], now: string) => ReportRow[];
+// One open change still waiting on someone, from the pages resolver; late after seven days.
+interface ReportRow { pageId: string; pageTitle: string; proposalId: string; title: string; author: string; pending: { name: string; role: string }[]; since: string; days: number; late: boolean }
 import { blocksOf as blocksOfUntyped, diffBlocks as diffBlocksUntyped } from '../../../src/storage-text.js';
 const blocksOf = blocksOfUntyped as (storage: string) => Block[];
 const diffBlocks = diffBlocksUntyped as (before: Block[], after: Block[]) => Change[];
@@ -15,10 +18,10 @@ interface Block { tag: string; text: string; heading: string; index: number }
 interface Reviewer { name: string; accountId: string; role: string }
 interface Change { oldText: string | null; newText: string; after?: string }
 // A clash: another live proposal changes the same sentence, so whichever publishes second will stop.
-interface Clash { proposalId: string; title: string; sentence: string }
+interface Clash { proposalId: string; title: string; sentence: string; kept?: string }
 // The page's publish queue, in the order the app will write it.
 interface QueueItem { proposalId: string; title: string; effectiveDate: string; position: number }
-interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, { name: string; revision: number; at: string }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; held: boolean; createdAt: string; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; withdrawn?: { at: string; by: string; byId: string } | null }
+interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, { name: string; revision: number; at: string }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; held: boolean; createdAt: string; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; withdrawn?: { at: string; by: string; byId: string } | null }
 interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; approvedBy: { name: string; role: string; at: string }[]; mergedBy: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string }
 interface Page { id: string; title: string; version: number; storage: string; blocks: Block[] }
 interface Ack { name: string; version: number; at: string }
@@ -26,7 +29,7 @@ interface Person { accountId: string; name: string }
 interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
 // The version in force and the sign-offs that put it there; null when the page has no merge on record.
 interface InForce { version: number; approvals: { name: string; role: string; at: string }[]; effectiveDate: string | null; title: string }
-interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string }
+interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>> }
 // A page version written outside a proposal: no receipt, no sign-offs, so the board says so.
 interface Outside { version: number; by: string; at: string; message?: string }
 type Notify = { type: 'issue'; key: string } | { type: 'user'; accountId: string; name: string }
@@ -46,13 +49,13 @@ let integrity: Outside[] = []; // versions published outside a proposal, newest 
 let draftStatus: { stale: boolean; basedOnVersion: number } | null = null; // null: unknown, nothing shown
 let pageIssues: string[] = []; // Jira keys already on the page; the propose form shows them as covered
 const discarded = new Set<string>(); // proposal ids whose merge also discarded the old draft
-let showHeld = false; // held Rovo drafts stay out of the modes until asked for
 let jumpAt = 0; // "Show me the change" walks the marked changes in order
 let siteUrl = ''; // https://site.atlassian.net, for the links in Slack posts
 let appPath = ''; // /wiki/apps/{appId}/{envId}, parsed from the extension id, for the popup to open the board
-interface PageRow { pageId: string; title: string; open: number; queued?: number; total: number }
+interface PageRow { pageId: string; title: string; open: number; queued?: number; total: number; late?: number }
+let report: ReportRow[] = []; // every open change across pages still waiting on someone
 let pagesList: PageRow[] = [];
-let boardMode: { kind: 'read' } | { kind: 'proposal'; id: string } | { kind: 'propose' } = { kind: 'read' };
+let boardMode: { kind: 'read' } | { kind: 'proposal'; id: string } | { kind: 'propose' } | { kind: 'report' } = { kind: 'read' };
 let picked: Block | null = null;
 let searchSeq = 0; // the newest people search wins; older responses are dropped // the sentence clicked on the board, for its receipt
 const seen = new Set<string>(); // `${proposalId}:${changeIndex}` once the change has been on screen
@@ -77,6 +80,8 @@ const avatar = (name: string): HTMLElement => el('span', 'avatar', initials(name
 const DEMO_STORAGE = '<p>This policy covers expenses claimed by staff while working away from their usual place of work.</p><h2>Meals</h2><p>Staff may claim meals while travelling for work.</p><p>The allowance is RM 40 per day.</p><h2>Receipts</h2><p>Claims are submitted in the expenses tool within 30 days.</p><p>A card statement line is accepted as proof of payment.</p><h2>Travel</h2><p>Economy class applies to flights under six hours.</p>';
 const demoBlocks = (): Block[] => { const out: Block[] = []; let heading = ''; for (const m of DEMO_STORAGE.matchAll(/<(p|h2)>([^<]*)<\/\1>/g)) { if (m[1] === 'h2') heading = m[2]; out.push({ tag: m[1], text: m[2], heading, index: m.index ?? 0 }); } return out; };
 const REVIEWERS: Reviewer[] = [{ name: 'Lim Wei', accountId: 'lim', role: 'Legal' }, { name: 'Dana Ong', accountId: 'dana', role: 'HR' }, { name: 'Mei Tan', accountId: 'mei', role: 'CFO' }];
+// A second demo page with one change waiting three weeks, so the report has a late row from another page.
+const DEMO_LEAVE: Proposal[] = [{ id: '2-1', pageId: '2', baseVersion: 3, title: 'Count public holidays in leave', author: 'Priya', authorId: 'priya', reason: 'Payroll asked for one rule.', revision: 1, held: false, createdAt: '2026-10-24T09:00:00.000Z', merged: null, effectiveDate: '2027-01-01', changes: [{ oldText: 'Leave is counted in working days.', newText: 'Leave is counted in working days; public holidays inside a leave period are not deducted.' }], reviewers: REVIEWERS, approvals: { mei: { name: 'Mei Tan', revision: 1, at: '2026-10-25T09:00:00.000Z' } } }];
 const DEMO: Data = {
   me: { accountId: 'dana', displayName: 'Dana Ong' },
   page: { id: '1', title: 'Expense policy', version: 7, storage: DEMO_STORAGE, blocks: demoBlocks() },
@@ -114,6 +119,7 @@ const DEMO: Data = {
   ],
   inForce: { version: 7, approvals: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z' }], effectiveDate: '2026-10-01', title: 'Six-hour flights in economy' },
   board: 'https://acme.atlassian.net/wiki/apps/policy-review/board', // the link the reviewers' comment carries
+  sentenceAcks: { '1-2:0': { lim: { name: 'Lim Wei', at: '2026-10-02T09:00:00.000Z' }, sam: { name: 'Sam Lee', at: '2026-10-03T09:00:00.000Z' } } },
 };
 const DEMO_ISSUES = ['PAY-512']; // the key the pinned decision came from, so it shows as already covered
 const demo = (): boolean => data === DEMO;
@@ -164,7 +170,13 @@ async function load(): Promise<void> {
       compose = { ...composeState(), step: at, reached: at, ...(at >= 3 ? { title: 'Breakfast and the meal allowance', why: 'Meal prices rose; hotel breakfasts were double-claimed.', effective: '2026-12-01', reviewers: REVIEWERS.filter((r) => r.accountId !== DEMO.me.accountId).map((r) => ({ ...r })) } : {}) };
     }
     // ?demo&mine opens the open proposal as its author and HR reviewer on a page that moved on, with a clash: the busiest rail.
-    if (params.has('mine')) { const p = DEMO.proposals[0]; p.authorId = DEMO.me.accountId; p.author = DEMO.me.displayName; p.stale = true; p.baseVersion = 6; p.approvals.dana = { name: 'Dana Ong', revision: 1, at: '2026-11-11T11:00:00.000Z' }; p.clashes = [{ proposalId: '1-5', title: 'Answer disputed claims within 10 days', sentence: 'Claims are submitted in the expenses tool within 30 days.' }]; }
+    // ?demo&mine: the viewer proposed the open change (others decide), the page moved on, one conflict: the proposer's rail.
+    if (params.has('mine')) { const p = DEMO.proposals[0]; p.authorId = DEMO.me.accountId; p.author = DEMO.me.displayName; p.stale = true; p.baseVersion = 6; p.clashes = [{ proposalId: '1-5', title: 'Answer disputed claims within 10 days', sentence: 'Claims are submitted in the expenses tool within 30 days.' }]; }
+    report = waitingReport([{ pageId: '1', title: 'Expense policy', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], new Date().toISOString());
+    pagesList = pagesList.map((r) => ({ ...r, late: report.filter((x) => x.pageId === r.pageId && x.late).length }));
+    if (params.has('report')) boardMode = { kind: 'report' };
+    // ?demo&sentence: a published sentence picked, so its record and its readers show.
+    if (params.has('sentence')) { boardMode = { kind: 'read' }; const b = DEMO.page.blocks.find((x) => x.text.startsWith('Economy class')); if (b) picked = { ...b }; }
     render(); return;
   }
   const context = (await getContext()) as { localId?: string; siteUrl?: string; extension?: { type?: string; content?: { id?: string }; space?: { id?: string } } };
@@ -179,8 +191,8 @@ async function load(): Promise<void> {
 }
 // The board: every page with proposals on the left, the chosen page in the middle, its rail on the right.
 async function loadBoard(): Promise<void> {
-  const result = (await invoke('pages')) as { pages: PageRow[]; last: string | null };
-  pagesList = result.pages;
+  const result = (await invoke('pages')) as { pages: PageRow[]; report?: ReportRow[]; last: string | null };
+  pagesList = result.pages; report = result.report ?? [];
   // The page the person came from opens even with no proposal yet: decisions pinned from Jira live there too.
   if (result.last && !pagesList.some((p) => p.pageId === result.last)) pagesList = [{ pageId: result.last, title: 'This page', open: 0, total: 0 }, ...pagesList];
   pageId = result.last ?? (pagesList[0]?.pageId ?? '');
@@ -346,6 +358,15 @@ function receiptCard(): HTMLElement | null {
     if (r.reason) card.append(el('p', 'small', `Why: ${r.reason}`));
     card.append(el('p', 'small', `Proposed by ${r.proposedBy}. Approved by ${r.approvedBy.map((a) => `${a.name} (${a.role}, ${when(a.at)})`).join(', ') || 'nobody on record'}.`));
     if (r.oldText) card.append(el('p', 'small', `Replaced: “${r.oldText}”`));
+    // Readers of this wording, not of the page: a new sentence starts with nobody.
+    const readers = data.sentenceAcks?.[r.id] ?? {};
+    const who = Object.values(readers);
+    const audience = data.audience?.length ?? 0;
+    card.append(el('p', 'small ok', `Read by ${who.length}${audience ? ` of ${audience}` : ''}${who.length ? `: ${who.map((a) => a.name).join(', ')}` : ''}`));
+    const mineRead = readers[data.me.accountId];
+    const rnote = el('p', 'small');
+    if (mineRead) card.append(el('p', 'small ok', `✓ You read it ${when(mineRead.at)}`));
+    else card.append(button('I’ve read this sentence', async () => { const err = await act('ackSentence', { receiptId: r.id }, () => { data!.sentenceAcks = { ...(data!.sentenceAcks ?? {}), [r.id]: { ...readers, [data!.me.accountId]: { name: data!.me.displayName, at: new Date().toISOString() } } }; }); if (err) rnote.textContent = err; }), rnote);
   }
   card.append(button('Close', () => { picked = null; render(); }, 'link'));
   return card;
@@ -357,10 +378,13 @@ function boardView(): HTMLElement[] {
   for (const row of pagesList) {
     const b = button(row.title, async () => { pageId = row.pageId; picked = null; if (!demo()) await reload(); const open = data?.proposals.find(isOpen); boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' }; render(); }, `nav-row${row.pageId === pageId ? ' on' : ''}`);
     b.append(el('span', 'small', `${row.open ? `${row.open} open` : 'none open'}${row.queued ? ` · ${row.queued} queued` : ''}`));
+    if (row.late) b.append(el('span', 'late', `${row.late} late`));
     nav.append(b);
   }
+  if (report.length) nav.append(button(`Waiting on someone · ${report.length}`, () => { boardMode = { kind: 'report' }; picked = null; render(); }, `nav-row report-row${boardMode.kind === 'report' ? ' on' : ''}`));
   if (!pagesList.length) nav.append(el('p', 'small muted', 'No changes yet'));
   board.append(nav);
+  if (boardMode.kind === 'report') { board.append(reportView()); return [board]; }
   if (!data) { board.append(el('div', 'doc-wrap'), el('div', 'rail')); return [board]; }
   const page = data.page;
   const wrap = el('div', 'doc-wrap');
@@ -393,13 +417,16 @@ function boardView(): HTMLElement[] {
   // Published and withdrawn proposals fold under Past so their titles do not read as features.
   const modes = el('div', 'modes');
   modes.append(button('Current', () => { boardMode = { kind: 'read' }; render(); }, `tab${boardMode.kind === 'read' ? ' on' : ''}`));
-  const held = data.proposals.filter((x) => x.held && !x.merged);
   const viewing = boardMode.kind === 'proposal' ? boardMode.id : '';
   const tabFor = (p: Proposal, suffix: string): HTMLButtonElement => button(`“${p.title}” · ${p.author}${suffix ? ` · ${suffix}` : ''}`, () => { boardMode = { kind: 'proposal', id: p.id }; picked = null; render(); }, `tab${boardMode.kind === 'proposal' && boardMode.id === p.id ? ' on' : ''}`);
   const stateWord = (p: Proposal): string => p.scheduled ? `effective ${longDate(p.scheduled.at)}` : p.held ? 'AI draft' : reviewState(p).ready ? 'ready to publish' : `waiting on ${reviewState(p).pending.map(roleOf).join(', ')}`;
-  const live = data.proposals.filter((x) => isOpen(x) && (!x.held || showHeld || x.id === viewing));
+  const live = data.proposals.filter((x) => isOpen(x));
+  const drafts = data.proposals.filter((x) => x.held && !x.merged && !x.withdrawn);
   const past = data.proposals.filter((x) => !isOpen(x));
-  if (live.length) { modes.append(el('p', 'modes-label', 'Under review')); for (const p of live) modes.append(tabFor(p, stateWord(p))); }
+  if (live.length || drafts.length) modes.append(el('p', 'modes-label', 'Under review'));
+  for (const p of live) modes.append(tabFor(p, stateWord(p)));
+  // A Rovo draft sits in the same list; opening it is picking its approvers.
+  for (const p of drafts) modes.append(button(`“${p.title}” · ${p.author} · AI draft · pick approvers`, () => adoptDraft(p), 'tab draft'));
   if (past.length) {
     const fold = el('details', 'past'); if (past.some((p) => p.id === viewing)) fold.open = true;
     fold.append(el('summary', undefined, `Past · ${past.length}`));
@@ -408,8 +435,6 @@ function boardView(): HTMLElement[] {
   }
   modes.append(button('Propose a change', () => { boardMode = { kind: 'propose' }; picked = null; draft = null; compose = null; render(); }, `tab propose${boardMode.kind === 'propose' ? ' on' : ''}`));
   picker.append(modes);
-  if (held.length) picker.append(button(showHeld ? 'Hide AI drafts' : `Show AI drafts (${held.length})`, () => { showHeld = !showHeld; render(); }, 'link'));
-  if (boardMode.kind === 'proposal') picker.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
   rail.append(picker);
   const receipt = receiptCard();
   if (receipt) rail.append(receipt);
@@ -576,91 +601,50 @@ function channelsMine(): HTMLElement {
   return block;
 }
 
-// The proposal's status, the reviewer's own action, sign-offs and the merge, as rail blocks.
+// The rail for one change, in the order its reader asks: an approver meets their own approval first, the proposer the
+// state and their moves, anyone else the facts. Then conflicts, every approval, and the publish.
 function proposalRail(p: Proposal): HTMLElement[] {
   const page = data!.page;
   const me = data!.me;
   const { approved, pending, ready, objected } = reviewState(p) as { approved: Reviewer[]; pending: Reviewer[]; ready: boolean; objected: Reviewer[] };
-  const out: HTMLElement[] = [];
+  const isAuthor = p.authorId === me.accountId;
+  const mine = p.reviewers.find((r) => r.accountId === me.accountId);
+  const selfBlocked = isAuthor && p.reviewers.length > 1;   // the proposer approves alone or not at all
   const stateText = p.merged ? `Published as version ${p.merged.version}`
     : p.withdrawn ? `Withdrawn by ${p.withdrawn.by} · ${when(p.withdrawn.at)}`
     : p.scheduled ? (p.scheduled.error ? 'Publish stopped' : `Approved · publishes ${longDate(p.scheduled.at)}`)
     : p.held ? 'AI draft · no approvers yet'
-    : p.stale ? `Page is now version ${page.version}`
     : objected.length ? `Objection from ${objected.map(roleOf).join(' and ')}`
     : ready ? `Ready to publish · effective ${longDate(p.effectiveDate)}`
     : `Waiting on ${pending.map(roleOf).join(' and ')}`;
-  // Status holds the state and its one action; the facts about the change sit in their own block under it.
-  const status = el('div', 'rail-block status');
-  status.append(el('p', 'label', 'Status'), el('h2', 'rail-title', stateText));
-  const mnote = el('p', 'small');
-  if (p.stale && isOpen(p) && !p.scheduled) status.append(button(`Catch up to version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; }); if (err) mnote.textContent = err; }), mnote);
-  out.push(status);
-  const about = el('div', 'rail-block');
-  about.append(el('p', 'label', 'Change'));
-  const kv = el('dl', 'kv');
-  const row = (k: string, v: string | HTMLElement): void => { kv.append(el('dt', undefined, k)); const dd = el('dd'); if (typeof v === 'string') dd.textContent = v; else dd.append(v); kv.append(dd); };
-  row('By', `${p.author} · ${when(p.createdAt)}`);
-  if (p.reason) row('Why', p.reason);
-  row('Effective', longDate(p.effectiveDate));
-  const show = el('a', undefined, `Show ${changeCount(p.changes.length)}`); show.href = '#change-0';
-  show.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('change-0')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
-  row('On the page', show);
-  // Where it stands in the page's publish order: the ones ahead of it publish first, and it is carried onto their version.
   const queue = queueOf();
   const place = queue.find((q) => q.proposalId === p.id);
   const ahead = place ? queue.filter((q) => q.position < place.position) : [];
-  if (ahead.length) row('After', ahead.map((q) => `“${q.title}” · ${longDate(q.effectiveDate)}`).join(', '));
-  about.append(kv);
-  out.push(about);
-  // A clash with a proposal that is still live: said here, before anyone waits for the date to find out.
-  const live = new Set(data!.proposals.filter((x) => !x.merged && !x.withdrawn).map((x) => x.id));
-  const clashes = (p.clashes ?? []).filter((c) => live.has(c.proposalId));
-  if (clashes.length && !p.merged && !p.withdrawn) {
-    const box = el('div', 'rail-block warn');
-    box.append(el('p', 'label', 'Conflict'));
-    for (const c of clashes) { const line = el('p'); const open = el('a', 'clash-title', `“${c.title}”`); open.href = '#'; open.addEventListener('click', (e) => { e.preventDefault(); boardMode = { kind: 'proposal', id: c.proposalId }; render(); }); line.append(open, document.createTextNode(' also changes this sentence')); box.append(line, el('q', 'picked-q', c.sentence)); }
-    out.push(box);
-  }
-  // The author's two moves while the proposal is open: reword it from the draft, or take it back.
-  const authorBlock = (): void => {
-    if (!(p.authorId === me.accountId && isOpen(p) && !p.scheduled)) return;
-    const box = el('div', 'rail-block');
-    const anote = el('p', 'small');
-    box.append(el('p', 'label', 'Your change'));
-    const reword = button('Reword from your edits', async () => {
-      const err = await act('revise', { proposalId: p.id }, () => { p.changes = demoDraftChanges(); p.revision += 1; p.approvals = {}; p.objections = {}; });
-      if (err) anote.textContent = err;
-    });
-    reword.title = 'Clears every approval';
-    const confirm = el('div', 'compose-actions'); confirm.style.display = 'none';
-    confirm.append(el('span', 'small', 'Withdraw it?'), button('Yes, withdraw', async () => {
-      const err = await act('withdraw', { proposalId: p.id }, () => { p.withdrawn = { at: new Date().toISOString(), by: me.displayName, byId: me.accountId }; const row = pagesList.find((r) => String(r.pageId) === String(pageId)); if (row && row.open > 0) row.open -= 1; });
-      if (err) anote.textContent = err;
-    }, 'link'), button('Keep it', () => { confirm.style.display = 'none'; }, 'link'));
-    const actions = el('div', 'compose-actions');
-    actions.append(reword, button('Withdraw', () => { confirm.style.display = ''; }, 'link'));
-    box.append(actions, confirm, anote);
-    out.push(box);
-  };
-  const mine = p.reviewers.find((r) => r.accountId === me.accountId);
-  const note = el('p', 'small');
-  const myObjection = p.objections?.[me.accountId];
-  const myApproval = p.approvals[me.accountId];
-  const myStale = myApproval && myApproval.revision !== p.revision ? myApproval : null;   // approved an earlier revision
-  if (mine && isOpen(p) && (myObjection || pending.some((r) => r.accountId === me.accountId))) {
+  const mnote = el('p', 'small');
+  const out: HTMLElement[] = [];
+
+  // Your approval: the one decision, with the read gate and the no. Hidden once this wording is approved.
+  const approvalBlock = (): HTMLElement | null => {
+    if (!mine || !isOpen(p) || p.held) return null;
     const box = el('div', 'rail-block review');
+    if (selfBlocked) {
+      box.append(el('p', 'label', 'Your approval'), el('p', undefined, `You proposed this · ${p.reviewers.filter((r) => r.accountId !== me.accountId).map(roleOf).join(' and ')} decide`));
+      return box;
+    }
+    const myObjection = p.objections?.[me.accountId];
+    const myApproval = p.approvals[me.accountId];
+    if (!myObjection && !pending.some((r) => r.accountId === me.accountId)) return null;
+    const note = el('p', 'small');
     box.append(el('p', 'label', `Your approval · ${roleOf(mine)}`));
     if (myObjection) box.append(el('p', undefined, `You objected · ${when(myObjection.at)} · “${myObjection.reason}”`));
-    else if (myStale) box.append(el('p', undefined, 'You approved the earlier wording'));
+    else if (myApproval && myApproval.revision !== p.revision) box.append(el('p', undefined, 'You approved the earlier wording'));
     const read = p.changes.filter((_, i) => seen.has(`${p.id}:${i}`)).length;
     const allRead = read >= p.changes.length;
     const left = p.changes.length - read;
     const approveButton = button(allRead ? 'Approve this wording' : `Approve · ${left} sentence${left === 1 ? '' : 's'} to read first`, async () => { const err = await act('approve', { proposalId: p.id }, () => { if (p.objections) delete p.objections[me.accountId]; p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, myObjection ? 'button' : 'button primary');
     approveButton.disabled = !allRead;
-    // Each press scrolls to the next marked change, wrapping; the dwell on each one is what unlocks Approve.
+    // Each press scrolls to the next marked sentence, wrapping; the dwell on each one is what unlocks Approve.
     if (!allRead) box.append(button('Show next sentence', () => { const i = jumpAt % p.changes.length; jumpAt += 1; document.getElementById(`change-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 'link'));
-    // The no: one line of reason. It drops your approval, holds the merge and tells the proposer on the page.
     const objectForm = el('div', 'compose form'); objectForm.style.display = 'none';
     const reason = el('textarea'); reason.rows = 2; reason.placeholder = 'Why not, in one line';
     const send = button('Object', async () => { const err = await act('object', { proposalId: p.id, reason: reason.value.trim() }, () => { p.objections = { ...(p.objections ?? {}), [me.accountId]: { name: me.displayName, role: mine.role, reason: reason.value.trim(), at: new Date().toISOString() } }; delete p.approvals[me.accountId]; }); if (err) note.textContent = err; }, 'button');
@@ -670,13 +654,94 @@ function proposalRail(p: Proposal): HTMLElement[] {
     if (myObjection) actions.append(button('Withdraw my objection', async () => { const err = await act('withdrawObjection', { proposalId: p.id }, () => { if (p.objections) delete p.objections[me.accountId]; }); if (err) note.textContent = err; }, 'button primary'), approveButton);
     else actions.append(approveButton, button('Object', () => { objectForm.style.display = ''; reason.focus(); }, 'link'));
     box.append(actions, objectForm, note);
-    out.push(box);
-  }
-  const signs = el('div', 'rail-block');
-  signs.append(el('p', 'label', `Approvals · ${approved.length} of ${p.reviewers.length}`));
-  for (const r of p.reviewers) { const a = p.approvals[r.accountId]; const row = el('p', 'sign-row'); row.append(avatar(r.name), el('span', 'who', `${r.name} · ${roleOf(r)} ·`), el('span', a?.revision === p.revision ? 'ok' : 'small', a?.revision === p.revision ? `approved ${when(a.at)}` : a ? 'approved earlier wording' : 'pending')); signs.append(row); }
-  out.push(signs);
-  authorBlock();
+    return box;
+  };
+
+  // Change: the state, the facts, and for the proposer the catch-up and their two moves.
+  const changeBlock = (lead: boolean): HTMLElement => {
+    const box = el('div', lead ? 'rail-block status' : 'rail-block');
+    box.append(el('p', 'label', 'Change'), el('h2', 'rail-title', stateText));
+    const kv = el('dl', 'kv');
+    const row = (k: string, v: string | HTMLElement): void => { kv.append(el('dt', undefined, k)); const dd = el('dd'); if (typeof v === 'string') dd.textContent = v; else dd.append(v); kv.append(dd); };
+    row('By', `${p.author} · ${when(p.createdAt)}`);
+    if (p.draftedBy) row('Drafted by', p.draftedBy);
+    if (p.reason) row('Why', p.reason);
+    row('Effective', longDate(p.effectiveDate));
+    const show = el('a', undefined, `Show ${changeCount(p.changes.length)}`); show.href = '#change-0';
+    show.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('change-0')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+    row('On the page', show);
+    if (ahead.length) row('After', ahead.map((q) => `“${q.title}” · ${longDate(q.effectiveDate)}`).join(', '));
+    const behind = p.stale && isOpen(p) && !p.scheduled;
+    if (behind) row('Page', `now version ${page.version}`);
+    box.append(kv);
+    if (behind && isAuthor) box.append(button(`Catch up to version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; }); if (err) mnote.textContent = err; }));
+    // The proposer's two moves while it is open: reword it from the page draft, or take it back.
+    if (isAuthor && isOpen(p) && !p.scheduled) {
+      const anote = el('p', 'small');
+      const cleared = Object.keys(p.approvals).length;
+      const reword = button(cleared ? `Reword · clears ${cleared} approval${cleared === 1 ? '' : 's'}` : 'Reword from your edits', async () => {
+        const err = await act('revise', { proposalId: p.id }, () => { p.changes = demoDraftChanges(); p.revision += 1; p.approvals = {}; p.objections = {}; });
+        if (err) anote.textContent = err;
+      });
+      const confirm = el('div', 'compose-actions'); confirm.style.display = 'none';
+      confirm.append(el('span', 'small', 'Withdraw it?'), button('Yes, withdraw', async () => {
+        const err = await act('withdraw', { proposalId: p.id }, () => { p.withdrawn = { at: new Date().toISOString(), by: me.displayName, byId: me.accountId }; const row = pagesList.find((r) => String(r.pageId) === String(pageId)); if (row && row.open > 0) row.open -= 1; });
+        if (err) anote.textContent = err;
+      }, 'link'), button('Keep it', () => { confirm.style.display = 'none'; }, 'link'));
+      const actions = el('div', 'compose-actions');
+      actions.append(reword, button('Withdraw', () => { confirm.style.display = ''; }, 'link'));
+      box.append(actions, confirm, anote);
+    }
+    box.append(mnote);
+    return box;
+  };
+
+  // Conflict: another live change edits the same sentence. The proposer answers it; anyone else sees who will.
+  const conflictBlock = (): HTMLElement | null => {
+    const live = new Set(data!.proposals.filter((x) => !x.merged && !x.withdrawn).map((x) => x.id));
+    const clashes = (p.clashes ?? []).filter((c) => live.has(c.proposalId));
+    if (!clashes.length || p.merged || p.withdrawn) return null;
+    const box = el('div', 'rail-block warn');
+    box.append(el('p', 'label', 'Conflict'));
+    const cnote = el('p', 'small');
+    for (const c of clashes) {
+      const line = el('p'); const open = el('a', 'clash-title', `“${c.title}”`); open.href = '#';
+      open.addEventListener('click', (e) => { e.preventDefault(); boardMode = { kind: 'proposal', id: c.proposalId }; render(); });
+      line.append(open, document.createTextNode(' also changes this sentence'));
+      box.append(line, el('q', 'picked-q', c.sentence));
+      if (c.kept) box.append(el('p', 'small', `Kept · ${when(c.kept)}`));
+      else if (isAuthor && isOpen(p) && !p.scheduled) {
+        const actions = el('div', 'compose-actions');
+        actions.append(
+          button('Drop my sentence', async () => { const err = await act('resolveClash', { proposalId: p.id, otherId: c.proposalId, action: 'drop' }, () => { p.changes = p.changes.filter((x) => x.oldText !== c.sentence); p.revision += 1; p.approvals = {}; p.clashes = (p.clashes ?? []).filter((x) => x.proposalId !== c.proposalId); }); if (err) cnote.textContent = err; }),
+          button('Keep mine', async () => { const err = await act('resolveClash', { proposalId: p.id, otherId: c.proposalId, action: 'keep' }, () => { c.kept = new Date().toISOString(); }); if (err) cnote.textContent = err; }, 'link'));
+        box.append(actions);
+      } else box.append(el('p', 'small', `${p.author} decides`));
+    }
+    box.append(cnote);
+    return box;
+  };
+
+  // Approvals: who has, who has not, in two lines; the print link lives here, with the people it is for.
+  const approvalsBlock = (): HTMLElement => {
+    const box = el('div', 'rail-block');
+    box.append(el('p', 'label', `Approvals · ${approved.length} of ${p.reviewers.length}`));
+    const name = (r: Reviewer): string => `${r.name} (${roleOf(r)})`;
+    if (approved.length) box.append(el('p', 'small ok', `Approved · ${approved.map((r) => `${name(r)} ${when(p.approvals[r.accountId].at)}`).join(', ')}`));
+    const waiting = pending.filter((r) => !p.objections?.[r.accountId]);
+    if (waiting.length) box.append(el('p', 'small', `Waiting · ${waiting.map((r) => `${r.name} (${roleOf(r)}${p.approvals[r.accountId] ? ' · earlier wording' : ''})`).join(', ')}`));
+    if (objected.length) box.append(el('p', 'small error', `Objected · ${objected.map((r) => `${name(r)}: “${p.objections![r.accountId].reason}”`).join(', ')}`));
+    box.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
+    return box;
+  };
+
+  const approval = approvalBlock();
+  if (approval && !isAuthor) out.push(approval);
+  out.push(changeBlock(!approval || isAuthor));
+  if (approval && isAuthor) out.push(approval);
+  const conflict = conflictBlock();
+  if (conflict) out.push(conflict);
+  out.push(approvalsBlock());
   if (p.withdrawn || (p.stale && !p.merged && !p.scheduled)) return out; // nothing to publish yet
   const merge = el('div', 'rail-block');
   merge.append(el('p', 'label', p.merged ? 'Published' : 'Publish'));
@@ -717,7 +782,7 @@ function oldDraftLine(p: Proposal): HTMLElement {
 // Propose from the draft, in four steps: which sentences, why, when and who, then a read-back before it is sent.
 // Only the open step shows its fields; the others fold to one line each with what was entered. The page shows the
 // draft's sentences in place with a tick each throughout.
-interface Compose { step: number; reached: number; tried: Set<number>; ticks: Set<number>; title: string; why: string; effective: string; reviewers: Reviewer[]; extra: Notify[]; message: string; sendError: string }
+interface Compose { step: number; reached: number; tried: Set<number>; ticks: Set<number>; title: string; why: string; effective: string; reviewers: Reviewer[]; extra: Notify[]; message: string; sendError: string; adoptId?: string }
 let compose: Compose | null = null; // the propose form across renders; null until the draft is read
 const STEPS = [
   { tag: 'Changes', guide: 'Which sentences change?' },
@@ -755,6 +820,13 @@ function stepSummary(s: Compose, step: number): string {
     return `${date} · ${s.reviewers.length === 1 ? reviewerLine(s.reviewers[0]) : s.reviewers.map(roleOf).join(', ')}`;
   }
   return firstIncomplete(s) ? 'Not ready yet' : 'Ready to send';
+}
+// A Rovo draft becomes a change the moment someone picks its approvers: the form opens on its sentences and title.
+function adoptDraft(p: Proposal): void {
+  boardMode = { kind: 'propose' }; picked = null;
+  draft = { changes: p.changes.map((c) => ({ ...c })) };
+  compose = null; const s = composeState(); s.title = p.title; s.why = p.reason; s.adoptId = p.id; s.step = 2; s.reached = 2;
+  render();
 }
 function proposeRail(): HTMLElement[] {
   const page = data!.page;
@@ -869,8 +941,8 @@ function proposeRail(): HTMLElement[] {
     if (bad) { s.tried.add(bad); goTo(bad); return; }
     const list = tickedChanges(s);
     const notify: Notify[] = [...pageIssues.map((key): Notify => ({ type: 'issue', key })), ...s.extra];
-    const payload = { title: s.title.trim(), changes: list, reviewers: s.reviewers.map((r) => ({ ...r, role: r.role.trim() })), effectiveDate: s.effective || null, reason: s.why.trim(), message: s.message.trim(), notify };
-    if (demo()) { const id = `1-${data!.proposals.length + 3}`; data!.proposals = withClashes([...data!.proposals, { id, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }], id); boardMode = { kind: 'proposal', id }; draft = null; compose = null; render(); return; }
+    const payload = { title: s.title.trim(), changes: list, reviewers: s.reviewers.map((r) => ({ ...r, role: r.role.trim() })), effectiveDate: s.effective || null, reason: s.why.trim(), message: s.message.trim(), notify, ...(s.adoptId ? { adoptId: s.adoptId } : {}) };
+    if (demo()) { const id = s.adoptId ?? `1-${data!.proposals.length + 3}`; const fresh = { id, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }; data!.proposals = withClashes(s.adoptId ? data!.proposals.map((x) => (x.id === id ? fresh : x)) : [...data!.proposals, fresh], id); boardMode = { kind: 'proposal', id }; draft = null; compose = null; render(); return; }
     const result = (await invoke('propose', { pageId, ...payload })) as { error?: string; notified?: boolean; proposal?: Proposal };
     if (result.error) { s.sendError = result.error; err.textContent = result.error; return; }
     draft = null; compose = null; await reload();
@@ -888,6 +960,26 @@ function proposeRail(): HTMLElement[] {
   err.textContent = s.sendError || (s.tried.has(s.step) ? stepMissing(s, s.step) : '');
   box.append(actions, err);
   return [box];
+}
+// Every open change across pages still waiting on someone, longest wait first; a row opens the change.
+function reportView(): HTMLElement {
+  const wrap = el('div', 'doc-wrap');
+  wrap.append(el('h1', 'title', 'Waiting on someone'));
+  if (!report.length) { wrap.append(el('p', 'small', 'Nothing is waiting.')); return wrap; }
+  const table = el('table', 'report');
+  const head = el('tr'); for (const h of ['Page', 'Change', 'Waiting on', 'Days']) head.append(el('th', undefined, h)); table.append(head);
+  for (const r of report) {
+    const tr = el('tr', r.late ? 'late-row' : undefined);
+    tr.append(el('td', undefined, r.pageTitle));
+    const td = el('td'); const open = el('a', undefined, `“${r.title}” · ${r.author}`); open.href = '#';
+    open.addEventListener('click', async (e) => { e.preventDefault(); pageId = r.pageId; picked = null; if (!demo()) await reload(); boardMode = { kind: 'proposal', id: r.proposalId }; render(); });
+    td.append(open); tr.append(td);
+    tr.append(el('td', undefined, r.pending.map((x) => x.role ? `${x.role} (${x.name})` : x.name).join(', ')));
+    const days = el('td', undefined, String(r.days)); if (r.late) days.append(el('span', 'late', 'late')); tr.append(days);
+    table.append(tr);
+  }
+  wrap.append(table, el('p', 'small', 'Late after seven days without an answer.'));
+  return wrap;
 }
 // The byline popup: where this page's proposals stand, and the way to the board.
 function popupView(): HTMLElement[] {

@@ -304,7 +304,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .rail-block.review { border-left: 3px solid var(--open); background: var(--open-bg); }
 .rail-title { margin: 0; font: 600 18px/26px var(--ui); }
 .modes { display: flex; flex-wrap: wrap; gap: 4px; }
-.modes .tab { padding: 4px 8px; font-size: 13px; }
+.modes .tab { padding: 4px 8px; font-size: 13px; text-align: left; flex: 1 1 100%; }   /* one row per change, read left to right */
 .sign-row { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .sign-row .who { white-space: nowrap; }   /* the name and role stay on one line; the state may wrap under them */
 .sign-row .avatar { width: 20px; height: 20px; font-size: 9px; }
@@ -388,3 +388,12 @@ details.rail-block[open] summary::after { content: " ▾"; }
 .tab.propose { border: 1px solid var(--brand); border-radius: 3px; padding: 4px 10px; margin-top: 8px; }
 .past { margin-top: 6px; flex: 1 1 100%; }   /* the fold takes its own row under the tabs */
 .past summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.modes-label { flex: 1 1 100%; }   /* a heading row, not a tab */
+.tab.draft { color: var(--muted); font-style: italic; }
+.late { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 10px; font: 600 11px/18px var(--ui); color: #ae2a19; background: #ffeceb; }
+.report-row { margin-top: 8px; }
+table.report { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px; }
+table.report th { text-align: left; font: 600 11px/16px var(--ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.report td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.report td a { color: var(--brand); text-decoration: none; }
+table.report tr.late-row td:last-child { color: #ae2a19; font-weight: 600; }

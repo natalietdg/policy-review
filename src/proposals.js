@@ -48,6 +48,33 @@ export function withdrawObjection(proposal, accountId) {
   return { ...proposal, objections };
 }
 
+// The proposer may approve their own change only when nobody else is named: a one-person team, not a shortcut past others.
+export const selfApprovalBlocked = (proposal, accountId) => proposal.authorId === accountId && proposal.reviewers.length > 1;
+
+// A clash resolved by the proposer: drop the sentence the other change also edits (a new revision), or keep it and say so.
+export function resolveClash(proposal, otherId, action, at) {
+  const clash = (proposal.clashes ?? []).find((c) => c.proposalId === otherId);
+  if (!clash) return proposal;
+  if (action === 'drop') return revise(proposal, proposal.changes.filter((c) => c.oldText !== clash.sentence), at);
+  return { ...proposal, clashes: proposal.clashes.map((c) => (c.proposalId === otherId ? { ...c, kept: at } : c)) };
+}
+
+// Open changes still waiting on someone, across pages, oldest wait first; late after `days` since sent or reworded.
+export function waitingReport(pages, now, days = 7) {
+  const rows = [];
+  for (const { pageId, title, proposals } of pages) {
+    for (const p of proposals) {
+      if (!isOpen(p) || p.held || p.scheduled) continue;
+      const { pending } = reviewState(p);
+      if (!pending.length) continue;
+      const since = p.revisedAt ?? p.createdAt;
+      const waitingDays = Math.floor((Date.parse(now) - Date.parse(since)) / 86400000);
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, pending: pending.map((r) => ({ name: r.name, role: r.role })), since, days: waitingDays, late: waitingDays >= days });
+    }
+  }
+  return rows.sort((a, b) => b.days - a.days);
+}
+
 // Who has approved this revision, who is still pending, and whether the proposal can merge.
 export function reviewState(proposal) {
   const approved = proposal.reviewers.filter((r) => proposal.approvals[r.accountId]?.revision === proposal.revision);

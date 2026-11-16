@@ -7,7 +7,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { approve, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, queueFor, rebaseClean, receiptsFor, reviewState, revise, withClashes, withdraw } from './proposals.js';
+import { approve, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, queueFor, rebaseClean, receiptsFor, resolveClash, reviewState, revise, selfApprovalBlocked, waitingReport, withClashes, withdraw } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -16,6 +16,7 @@ const proposalsKey = (pageId) => `proposals:${pageId}`;
 const receiptsKey = (pageId) => `receipts:${pageId}`;
 const acksKey = (pageId) => `acks:${pageId}`;
 const audienceKey = (pageId) => `audience:${pageId}`; // who must read this page: [{ accountId, name }]
+const sentenceAcksKey = (pageId) => `sentenceAcks:${pageId}`; // receiptId -> accountId -> { name, at }: who has read each changed sentence
 const reviewKey = (pageId) => `review:${pageId}`; // { dueDate } the owner sets; ISO 27001 wants a review cycle, not a one-off approval
 const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for their effective date
 const readList = async (key) => (await storage.get(key)) ?? [];
@@ -182,11 +183,13 @@ resolver.define('pages', async () => {
     const proposals = Array.isArray(value) ? value : [];
     let title = `Page ${pageId}`;
     try { title = (await readPage(pageId)).title; } catch { /* a page the user cannot read keeps its id */ }
-    return { pageId, title, open: proposals.filter((p) => isOpen(p) && !p.held).length, queued: proposals.filter(isQueued).length, total: proposals.length };
+    return { pageId, title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held).length, queued: proposals.filter(isQueued).length, total: proposals.length };
   }));
   const me = await currentUser();
   const last = await storage.get(`lastPage:${me.accountId}`);
-  return { pages, last: last ?? null };
+  // Every open change still waiting on someone, across pages, oldest wait first; the left list carries each page's late count.
+  const report = waitingReport(pages, new Date().toISOString());
+  return { pages: pages.map(({ proposals, ...row }) => ({ ...row, late: report.filter((r) => r.pageId === row.pageId && r.late).length })), report, last: last ?? null };
 });
 // The byline popup remembers which page to open the board on.
 resolver.define('openBoard', async ({ payload }) => { const me = await currentUser(); await storage.set(`lastPage:${me.accountId}`, payload.pageId); return { ok: true }; });
@@ -194,8 +197,8 @@ resolver.define('openBoard', async ({ payload }) => { const me = await currentUs
 // Everything the panel needs in one call.
 resolver.define('page', async ({ payload }) => {
   const { pageId } = payload;
-  const [page, proposals, receipts, me, acks, audience, review, decisions] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId)), readList(audienceKey(pageId)), storage.get(reviewKey(pageId)), readDecisions(pageId)]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl() };
+  const [page, proposals, receipts, me, acks, audience, review, decisions, sentenceAcks] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId)), readList(audienceKey(pageId)), storage.get(reviewKey(pageId)), readDecisions(pageId), storage.get(sentenceAcksKey(pageId))]);
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {} };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -239,9 +242,11 @@ resolver.define('propose', async ({ payload }) => {
   const [page, me, proposals] = await Promise.all([readPage(pageId), currentUser(), readList(proposalsKey(pageId))]);
   // A proposer may review their own change only when nobody else is named: a one-person team, not a shortcut past others.
   if (reviewers.length > 1 && reviewers.some((r) => r.accountId === me.accountId)) return { error: 'You are an approver on your own change. Either approve it alone, or name only other people.' };
-  const created = newProposal({ id: `${pageId}-${proposals.length + 1}`, pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, notify: notifyList, at: new Date().toISOString() });
+  // Picking approvers for a held AI draft keeps its slot: the id and the Rovo origin stay on the record.
+  const adopted = payload.adoptId ? proposals.find((p) => p.id === payload.adoptId && p.held && !p.merged) : null;
+  const created = { ...newProposal({ id: adopted ? adopted.id : `${pageId}-${proposals.length + 1}`, pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, notify: notifyList, at: new Date().toISOString() }), ...(adopted ? { draftedBy: adopted.author } : {}) };
   // A sentence another live proposal also changes is a clash, said now on both proposals rather than found at publish.
-  const list = withClashes([...proposals, created], created.id);
+  const list = withClashes(adopted ? proposals.map((p) => (p.id === adopted.id ? created : p)) : [...proposals, created], created.id);
   const proposal = list.find((p) => p.id === created.id);
   await storage.set(proposalsKey(pageId), list);
   // Reviewers are told once, in the proposer's words, by a footer comment on the page that mentions each of them.
@@ -357,6 +362,7 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
   const me = await currentUser();
   const reviewer = p.reviewers.find((r) => r.accountId === me.accountId);
   if (!reviewer) return { error: 'Only a named approver can approve this change.' };
+  if (selfApprovalBlocked(p, me.accountId)) return { error: 'You proposed this change; the other approvers decide.' };
   const next = approve(p, reviewer, new Date().toISOString());
   // The last approval is the moment the proposer waits for; say so on the page, once, mentioning them.
   const state = reviewState(next);
@@ -502,6 +508,27 @@ export async function publishDue() {
 
 // Rebase: a stale proposal re-reads the page. Sentences still present carry over with the revision and every approval
 // intact; a missing one is reported, and the author rewords from the draft (which is the step that bumps the revision).
+// The proposer answers a clash: drop the sentence (a new revision, approvals cleared by the reword) or keep it.
+resolver.define('resolveClash', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p, proposals) => {
+  const me = await currentUser();
+  if (p.authorId !== me.accountId) return { error: 'Only the proposer can answer a conflict on this change.' };
+  if (!['drop', 'keep'].includes(payload.action)) return { error: 'Unknown answer.' };
+  const next = resolveClash(p, payload.otherId, payload.action, new Date().toISOString());
+  if (payload.action === 'drop' && !next.changes.length) return { error: 'That is the only sentence in this change; withdraw it instead.' };
+  const list = payload.action === 'drop' ? withClashes(proposals.map((x) => (x.id === p.id ? next : x)), p.id) : null;
+  return { proposal: list ? list.find((x) => x.id === p.id) : next, ...(list ? { proposals: list } : {}) };
+}));
+
+// "I read this sentence": one tick per person per changed sentence, so a new wording has its own readers, not the page's.
+resolver.define('ackSentence', async ({ payload }) => {
+  const { pageId, receiptId } = payload;
+  const me = await currentUser();
+  const acks = (await storage.get(sentenceAcksKey(pageId))) ?? {};
+  acks[receiptId] = { ...(acks[receiptId] ?? {}), [me.accountId]: { name: me.displayName, at: new Date().toISOString() } };
+  await storage.set(sentenceAcksKey(pageId), acks);
+  return { sentenceAcks: acks };
+});
+
 resolver.define('rebase', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const page = await readPage(p.pageId);
   const { proposal, conflicts } = rebaseClean(p, page);
@@ -561,6 +588,7 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   if (!p) return { error: 'That change no longer exists.' };
   const reviewer = p.reviewers.find((r) => r.accountId === person.accountId);
   if (!reviewer) return { error: `Only a named approver can approve. Approvers: ${names(p.reviewers)}.` };
+  if (selfApprovalBlocked(p, person.accountId)) return { error: 'You proposed this change; the other approvers decide.' };
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   if (revision !== p.revision) {
     const board = await homeUrl();

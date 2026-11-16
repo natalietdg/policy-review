@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, reviewState, revise, withdraw } from '../src/proposals.js';
+import { object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, reviewState, revise, selfApprovalBlocked, waitingReport, withdraw } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -118,5 +118,47 @@ describe('scheduled merge', () => {
     expect(objected.approvals.n).toBeUndefined();
     expect(reviewState(withdrawObjection(objected, 'n')).objected).toEqual([]);
     expect(reviewState(approve(objected, p.reviewers[0], 'again')).ready).toBe(true);
+  });
+});
+
+const make = (id, oldText, newText) => newProposal({ id, pageId: '1', baseVersion: 1, title: `Change ${id}`, author: 'Sam', authorId: 'sam', changes: [{ oldText, newText }], reviewers, at: '2026-11-10T09:00:00.000Z' });
+const approved = (p) => reviewers.reduce((q, r) => approve(q, r, '2026-11-11T09:00:00.000Z'), p);
+
+describe('selfApprovalBlocked', () => {
+  it('lets a sole proposer-approver through and blocks the proposer when others are named', () => {
+    const solo = newProposal({ id: '1-9', pageId: '1', baseVersion: 1, title: 'Solo', author: 'Lim Wei', authorId: 'lim', changes: [], reviewers: [reviewers[0]], at: '2026-11-10T09:00:00.000Z' });
+    expect(selfApprovalBlocked(solo, 'lim')).toBe(false);
+    const withOthers = { ...solo, reviewers };
+    expect(selfApprovalBlocked(withOthers, 'lim')).toBe(true);
+    expect(selfApprovalBlocked(withOthers, 'dana')).toBe(false);
+  });
+});
+
+describe('resolveClash', () => {
+  const mine = { ...make('1-1', 'Beta two.', 'Beta changed.'), changes: [{ oldText: 'Beta two.', newText: 'Beta changed.' }, { oldText: 'Gamma three.', newText: 'Gamma changed.' }], clashes: [{ proposalId: '1-2', title: 'Theirs', sentence: 'Beta two.' }] };
+  it('drop removes the clashing sentence as a new revision', () => {
+    const next = resolveClash(approved(mine), '1-2', 'drop', '2026-11-12T09:00:00.000Z');
+    expect(next.changes).toEqual([{ oldText: 'Gamma three.', newText: 'Gamma changed.' }]);
+    expect(next.revision).toBe(2);
+  });
+  it('keep marks the clash and changes nothing else', () => {
+    const next = resolveClash(mine, '1-2', 'keep', '2026-11-12T09:00:00.000Z');
+    expect(next.changes).toHaveLength(2);
+    expect(next.clashes[0].kept).toBe('2026-11-12T09:00:00.000Z');
+  });
+  it('ignores an unknown clash', () => { expect(resolveClash(mine, 'nope', 'drop', 'x')).toBe(mine); });
+});
+
+describe('waitingReport', () => {
+  it('lists open changes with pending approvers, oldest first, and marks late after seven days', () => {
+    const fresh = make('1-1', 'Alpha one.', 'Alpha new.');
+    const old = { ...make('1-2', 'Beta two.', 'Beta new.'), createdAt: '2026-10-20T09:00:00.000Z' };
+    const half = { ...approve(make('1-3', 'Gamma three.', 'Gamma new.'), reviewers[0], '2026-11-10T10:00:00.000Z'), revisedAt: '2026-11-01T09:00:00.000Z' };
+    const done = approved(make('1-4', 'Alpha one.', 'Alpha done.'));
+    const rows = waitingReport([{ pageId: '1', title: 'Expense policy', proposals: [fresh, old, half, done] }], '2026-11-16T09:00:00.000Z');
+    expect(rows.map((r) => r.proposalId)).toEqual(['1-2', '1-3', '1-1']);
+    expect(rows[0]).toMatchObject({ pageTitle: 'Expense policy', days: 27, late: true, pending: [{ name: 'Lim Wei', role: 'Legal' }, { name: 'Dana Ong', role: 'HR' }] });
+    expect(rows[1]).toMatchObject({ days: 15, late: true, pending: [{ name: 'Dana Ong', role: 'HR' }] });
+    expect(rows[2]).toMatchObject({ days: 6, late: false });
   });
 });
