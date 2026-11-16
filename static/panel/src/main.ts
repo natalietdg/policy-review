@@ -308,8 +308,16 @@ function readableDiff(oldText: string, newText: string): { added: Set<number>; r
   return d;
 }
 function withMarks(text: string, marked: Set<number>, tag: 'mark' | 's'): HTMLElement {
+  // Changed words that sit next to each other share one mark, so a rewritten clause reads as one run, not a stutter.
   const span = el('span');
-  text.split(/(\s+)/).forEach((tok, k) => { if (marked.has(k) && tok.trim()) span.append(el(tag, undefined, tok)); else span.append(document.createTextNode(tok)); });
+  const toks = text.split(/(\s+)/);
+  let run: HTMLElement | null = null;
+  toks.forEach((tok, k) => {
+    const changed = marked.has(k) && tok.trim() !== '';
+    const bridge = !tok.trim() && run !== null && marked.has(k + 1) && (toks[k + 1] ?? '').trim() !== '';
+    if (changed || bridge) { if (!run) { run = el(tag); span.append(run); } run.append(document.createTextNode(tok)); }
+    else { run = null; span.append(document.createTextNode(tok)); }
+  });
   return span;
 }
 function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElement {
@@ -401,7 +409,7 @@ function sentenceReview(wrap: HTMLElement, p: Proposal, i: number): void {
     const v = p.verdicts?.[r.accountId];
     const mine = v && v.revision === p.revision ? v.sentences[String(i)] : undefined;
     if (!mine || r.accountId === me.accountId) continue;
-    const chip = el('span', 'verdict'); chip.append(lozenge(roleOf(r), mine.verdict === 'ok' ? 'decided' : mine.verdict === 'no' ? 'blocked' : mine.verdict === 'wording' ? 'open' : 'neutral'), document.createTextNode(` ${label(mine)}`)); chips.append(chip);
+    const chip = el('span', 'verdict'); chip.append(el('span', 'role-tag', roleOf(r)), document.createTextNode(` ${label(mine)}`)); chips.append(chip);
   }
   if (chips.childElementCount) wrap.append(chips);
   const isAuthor = p.authorId === me.accountId;
@@ -727,7 +735,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
   // Your approval: the one decision, with the read gate and the no. Hidden once this wording is approved.
   const approvalBlock = (): HTMLElement | null => {
     if (!mine || !isOpen(p) || p.held) return null;
-    const box = el('div', 'rail-block review');
+    const box = el('div', selfBlocked ? 'rail-block' : 'rail-block review');
     if (selfBlocked) {
       box.append(cardHead(lozenge('Your approval', 'neutral'), 'you proposed this'), el('p', 'small', `${p.reviewers.filter((r) => r.accountId !== me.accountId).map(roleOf).join(' and ')} decide`));
       return box;
@@ -736,7 +744,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
     const myApproval = p.approvals[me.accountId];
     if (!myObjection && !pending.some((r) => r.accountId === me.accountId)) return null;
     const note = el('p', 'small');
-    box.append(cardHead(lozenge('Your approval', 'open'), roleOf(mine)));
+    box.append(cardHead(lozenge('Your approval', 'next'), roleOf(mine)));
     if (myObjection) box.append(el('p', undefined, `You objected · ${when(myObjection.at)} · “${myObjection.reason}”`));
     else if (myApproval && myApproval.revision !== p.revision) box.append(el('p', undefined, 'You approved the earlier wording'));
     const prog = reviewProgress(p, me.accountId);
@@ -745,13 +753,12 @@ function proposalRail(p: Proposal): HTMLElement[] {
     const first = p.author.split(' ')[0];
     // The button is the counter: it fills as verdicts land, approves when every sentence is ticked, and turns into
     // "Send to <proposer>" when the verdicts hold a no or a suggested wording.
-    const approveButton = button(clean ? 'Approve this wording' : done ? `Send to ${first}` : `Approve this wording · ${prog.reviewed} of ${prog.total}`, async () => {
+    const approveButton = button(clean ? 'Approve this wording' : done ? `Send to ${first}` : `Approve · ${prog.reviewed} of ${prog.total}`, async () => {
       if (clean) { const err = await act('approve', { proposalId: p.id }, () => { if (p.objections) delete p.objections[me.accountId]; p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; return; }
       const err = await act('object', { proposalId: p.id, reason: '' }, () => { p.objections = { ...(p.objections ?? {}), [me.accountId]: { name: me.displayName, role: mine.role, reason: objectionText(p, me.accountId), at: new Date().toISOString() } }; delete p.approvals[me.accountId]; });
       if (err) note.textContent = err;
-    }, clean || done ? 'button primary fill' : 'button primary fill');
+    }, 'button primary');
     approveButton.disabled = !done;
-    approveButton.style.setProperty('--fill', `${prog.total ? Math.round((prog.reviewed / prog.total) * 100) : 0}%`);
     if (!done) { const togo = el('p', 'small', `${prog.unreviewed} sentence${prog.unreviewed === 1 ? '' : 's'} to go`); togo.title = 'Keys: j k next and previous · y looks right · n not this · s suggest wording'; box.append(togo); }
     const objectForm = el('div', 'compose form'); objectForm.style.display = 'none';
     const reason = el('textarea'); reason.rows = 2; reason.placeholder = 'Why not, in one line';
@@ -836,9 +843,10 @@ function proposalRail(p: Proposal): HTMLElement[] {
     for (const r of p.reviewers) {
       const a = p.approvals[r.accountId]; const o = p.objections?.[r.accountId];
       const pr = reviewProgress(p, r.accountId);
-      const state = o ? lozenge('Objected', 'blocked') : a?.revision === p.revision ? lozenge('Approved', 'decided') : a ? lozenge('Earlier wording', 'warn') : pr.reviewed ? lozenge(`${pr.reviewed} of ${pr.total}`, 'next') : lozenge('Waiting', 'open');
+      const state = o ? lozenge('Objected', 'blocked') : a?.revision === p.revision ? lozenge('Approved', 'decided') : a ? lozenge('Earlier wording', 'warn') : lozenge('Waiting', 'open');
+      const pill = !o && a?.revision !== p.revision && pr.reviewed ? el('span', 'count-pill', `${pr.reviewed} of ${pr.total}`) : null;
       const sub = o ? `“${o.reason}”` : a?.revision === p.revision ? `${when(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}` : [pr.wording ? `${pr.wording} suggestion${pr.wording === 1 ? '' : 's'}` : '', pr.no ? `${pr.no} not this` : '', pr.asked ? `${pr.asked} question${pr.asked === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
-      box.append(relatedRow([el('span', 'key', r.name), ' ', state], roleOf(r), sub || undefined));
+      box.append(relatedRow(pill ? [el('span', 'key', r.name), ' ', state, pill] : [el('span', 'key', r.name), ' ', state], roleOf(r), sub || undefined));
     }
     box.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
     return box;
