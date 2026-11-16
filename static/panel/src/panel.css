@@ -378,3 +378,6 @@ details.rail-block[open] summary::after { content: " ▾"; }
 .checklist .amber .link { text-decoration: underline; }
 .closing { margin: 4px 0 0; font-weight: 600; }
 .closing.ok { color: var(--decide); }
+
+.comment-details { margin: 6px 0 10px; }
+.comment-details summary { cursor: pointer; color: var(--muted); }

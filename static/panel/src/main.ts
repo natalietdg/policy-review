@@ -816,6 +816,7 @@ function proposeRail(): HTMLElement[] {
   // The read-back: what will be sent, the comment the reviewers get (the same lines the app posts on the page), and a
   // checklist whose amber links go back to the step that still needs something.
   const reviewStep = (): HTMLElement[] => {
+    // The read-back says it once: what, when, who. Only what is missing is listed; the comment sits behind a disclosure.
     const n = tickedChanges(s).length;
     const title = s.title.trim();
     const told = [...pageIssues, ...s.extra.map((x) => (x.type === 'issue' ? x.key : x.name))];
@@ -823,33 +824,29 @@ function proposeRail(): HTMLElement[] {
     out.push(el('p', 'readback-title', title || 'No title yet'));
     out.push(el('p', undefined, `${changeCount(n)} · ${s.effective ? `effective ${longDate(s.effective)}` : 'publishes on approval'}`));
     out.push(el('p', undefined, s.reviewers.length ? `Reviewers: ${s.reviewers.map(reviewerLine).join(', ')}` : 'No reviewers yet'));
-    out.push(el('p', 'small', told.length ? `Also told: ${told.join(', ')}` : 'Nobody else is told'));
+    if (told.length) out.push(el('p', 'small', `Also told: ${told.join(', ')}`));
     const comment = el('blockquote', 'comment-preview');
     if (s.message.trim() && s.reviewers.length) {
       comment.append(el('p', undefined, s.message.trim()), el('p', undefined, `Reviewers: ${s.reviewers.map((r) => `@${r.name}`).join(' ')}`));
       const users = s.extra.filter((x) => x.type === 'user');
       if (users.length) comment.append(el('p', undefined, `Also told: ${users.map((u) => `@${u.name}`).join(' ')}`));
       const last = el('p', undefined, `“${title}” · ${changeCount(n)}`);
-      if (data!.board) { const a = el('a', undefined, data!.board); a.href = data!.board; a.target = '_blank'; a.rel = 'noopener'; last.append(document.createTextNode(' · '), a); }
+      if (data!.board) { const a = el('a', undefined, 'board link'); a.href = data!.board; a.target = '_blank'; a.rel = 'noopener'; last.append(document.createTextNode(' · '), a); }
       comment.append(last);
     } else comment.append(el('p', 'small', 'No message · reviewers are not told'));
-    out.push(el('p', 'label', 'Comment to reviewers'), comment);
-    const list = el('ul', 'checklist');
-    const item = (ok: boolean, text: string, fix: string, step: number, optional = false): void => {
-      const li = el('li', ok ? 'ok' : optional ? 'opt' : 'amber');
-      li.append(el('span', 'mark', ok ? '✓' : optional ? '·' : '!'));
-      if (ok) li.append(document.createTextNode(text));
-      else { li.append(document.createTextNode(`${text} · `)); li.append(button(fix, () => goTo(step), 'link')); }
-      list.append(li);
-    };
-    item(n > 0, n > 0 ? changeCount(n) : 'No changes ticked', 'Tick a change', 1);
-    item(Boolean(title), title ? 'Title' : 'No title', 'Add a title', 2);
-    item(Boolean(s.effective), s.effective ? `Effective ${longDate(s.effective)}` : 'No date, optional', 'Set a date', 3, true);
+    const more = el('details', 'comment-details'); more.append(el('summary', 'small', 'Comment reviewers will get'), comment);
+    out.push(more);
     const rule = ownAndOthers(s);
-    item(s.reviewers.length > 0 && !rule, `${s.reviewers.length} reviewer${s.reviewers.length === 1 ? '' : 's'}`, rule ? 'Reviewers: only you, or only other people' : 'Add a reviewer', 3);
-    out.push(list);
-    const needs = [[1, 'a change'], [2, 'a title'], [3, rule ? 'you or the others, not both' : 'a reviewer']].filter(([k]) => stepMissing(s, k as number)).map(([, w]) => w);
-    out.push(el('p', needs.length ? 'closing amber-text' : 'closing ok', needs.length ? `Still needs: ${needs.join(', ')}` : 'Ready to send'));
+    const missing: [string, string, number][] = [];
+    if (!(n > 0)) missing.push(['a change', 'Tick a change', 1]);
+    if (!title) missing.push(['a title', 'Add a title', 2]);
+    if (!s.reviewers.length) missing.push(['a reviewer', 'Add a reviewer', 3]);
+    else if (rule) missing.push(['you or the others, not both', 'Fix the reviewers', 3]);
+    if (missing.length) {
+      const list = el('ul', 'checklist');
+      for (const [what, fix, step] of missing) { const li = el('li', 'amber'); li.append(el('span', 'mark', '!'), document.createTextNode(`${what} · `), button(fix, () => goTo(step), 'link')); list.append(li); }
+      out.push(list, el('p', 'closing amber-text', `Still needs: ${missing.map(([w]) => w).join(', ')}`));
+    } else out.push(el('p', 'closing ok', 'Ready to send'));
     return out;
   };
   const content = [changesStep, whyStep, whenWhoStep, reviewStep];
