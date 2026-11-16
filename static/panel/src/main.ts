@@ -793,7 +793,7 @@ function popupView(): HTMLElement[] {
   const row = el('div', 'popup-row');
   row.append(button(open.length ? `Open the board in a new tab · ${open.length} open` : 'Open the board in a new tab', () => void openBoard(), 'button primary'));
   const status = el('p', 'small', open.length
-    ? open.map((p) => `${p.title}: ${reviewState(p).ready ? 'ready to merge' : `waiting on ${reviewState(p).pending.map(roleOf).join(' and ')}`}`).join(' · ')
+    ? open.map((p) => `${p.title}: ${p.scheduled ? `publishes ${longDate(p.scheduled.at)}` : reviewState(p).ready ? 'ready to publish' : `waiting on ${reviewState(p).pending.map(roleOf).join(' and ')}`}`).join(' · ')
     : `No open proposals · version ${v} in force · to propose a change: Edit the page, make the change, press Close (not Publish), then open the board.`);
   // One line for the read receipt: the popup has a fixed height, so the full box lives on the board.
   const mine = (data!.acks ?? {})[data!.me.accountId];
