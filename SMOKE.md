@@ -16,4 +16,11 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 12. Click a published sentence in Current. The record shows "Read by N of M" and "I’ve read this sentence"; pressing it adds you and survives a reload.
 13. Left list: "Waiting on someone · N" opens the report; rows open the change on its page; a change older than seven days is marked late.
 14. On a change with a conflict, as its proposer: "Drop my sentence" removes that sentence (approvals cleared, revision up); "Keep mine" records "Kept · date".
-15. `forge logs`: no `error`, no `discardDraft` warning after a publish, and one `publishDue:` line per hour.
+15. As an approver, open a change: the board lands on the first unreviewed sentence; the strip reads "0 of N sentences"; the rail head is gone and the top bar shows the page, the chips and no propose control.
+16. Press "Looks right" on a sentence: it folds, the strip and the Approve button count up; reload: the tick is still there (storage, not memory).
+17. "Not this" with a reason and "Suggest wording": the page gets a footer comment mentioning the proposer; the card shows your verdict; the Approve button reads "Send to <proposer>" once every sentence has a verdict.
+18. Keys: j / k move the focus ring, y ticks, n and s open the forms, Esc closes.
+19. As the proposer, a suggested wording shows "Use <role>'s wording"; pressing it rewords the change and keeps the ticks on the other sentences.
+20. Current view with unpublished edits: the top bar shows "Propose your edits · N sentences"; with none, "Edit the page" opens the editor.
+21. Approve from Slack (one press): the Approvals list says "approved … from Slack".
+22. `forge logs`: no `error`, no `discardDraft` warning after a publish, and one `publishDue:` line per hour.

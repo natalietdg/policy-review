@@ -7,7 +7,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { approve, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, queueFor, rebaseClean, receiptsFor, resolveClash, reviewState, revise, selfApprovalBlocked, waitingReport, withClashes, withdraw } from './proposals.js';
+import { approve, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, queueFor, rebaseClean, receiptsFor, resolveClash, review, allOk, objectionText, reviewState, revise, selfApprovalBlocked, waitingReport, withClashes, withdraw } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -207,7 +207,7 @@ resolver.define('draft', async ({ payload }) => ({ changes: (await draftChanges(
 // A draft that survived a merge (older app versions, or a failed discard) would republish the old wording; the board warns.
 resolver.define('draftStatus', async ({ payload }) => {
   const { page, draft, changes } = await draftChanges(payload.pageId);
-  return { stale: changes.length > 0, basedOnVersion: draft?.version ?? null, version: page.version };
+  return { stale: changes.length > 0, changes: changes.length, basedOnVersion: draft?.version ?? null, version: page.version };
 });
 
 // Jira issues already named on the page, so the proposal form can show what is covered before adding more.
@@ -343,7 +343,8 @@ resolver.define('object', async ({ payload }) => update(payload.pageId, payload.
   const me = await currentUser();
   const reviewer = p.reviewers.find((r) => r.accountId === me.accountId);
   if (!reviewer) return { error: 'Only a named approver can object to this change.' };
-  const reason = (payload.reason ?? '').trim();
+  // No reason typed: the per-sentence reasons and suggested wordings are the objection.
+  const reason = (payload.reason ?? '').trim() || objectionText(p, me.accountId);
   if (!reason) return { error: 'Say why, in one line.' };
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   const next = object(p, reviewer, reason, new Date().toISOString());
@@ -363,6 +364,7 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
   const reviewer = p.reviewers.find((r) => r.accountId === me.accountId);
   if (!reviewer) return { error: 'Only a named approver can approve this change.' };
   if (selfApprovalBlocked(p, me.accountId)) return { error: 'You proposed this change; the other approvers decide.' };
+  if (!allOk(p, me.accountId)) return { error: 'Tick every sentence first.' };
   const next = approve(p, reviewer, new Date().toISOString());
   // The last approval is the moment the proposer waits for; say so on the page, once, mentioning them.
   const state = reviewState(next);
@@ -519,6 +521,24 @@ resolver.define('resolveClash', async ({ payload }) => update(payload.pageId, pa
   return { proposal: list ? list.find((x) => x.id === p.id) : next, ...(list ? { proposals: list } : {}) };
 }));
 
+// One verdict on one sentence: Looks right, Not this, Suggest wording, Ask. The no, the suggestion and the question are
+// mirrored as a page comment that mentions the proposer; a tick is silent.
+resolver.define('review', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
+  const me = await currentUser();
+  const reviewer = p.reviewers.find((r) => r.accountId === me.accountId);
+  if (!reviewer) return { error: 'Only a named approver can review this change.' };
+  if (!isOpen(p) || p.held) return { error: 'This change is not under review.' };
+  const index = Number(payload.index);
+  let next;
+  try { next = review(p, reviewer, index, { verdict: payload.verdict, reason: (payload.reason ?? '').trim(), wording: (payload.wording ?? '').trim() }, new Date().toISOString()); }
+  catch (e) { return { error: e.message }; }
+  if (payload.verdict !== 'ok' && p.authorId && p.authorId !== 'rovo') {
+    const said = payload.verdict === 'no' ? `not this${payload.reason ? `: ${encode(payload.reason)}` : ''}` : payload.verdict === 'wording' ? `suggests “${encode(payload.wording ?? '')}”` : `asks: ${encode(payload.reason ?? '')}`;
+    await postComment(p.pageId, `<p>${mention(p.authorId)} ${encode(reviewer.role || reviewer.name)} (${encode(reviewer.name)}) on sentence ${index + 1} of “${encode(p.title)}” · ${said}</p>`);
+  }
+  return { proposal: next };
+}));
+
 // "I read this sentence": one tick per person per changed sentence, so a new wording has its own readers, not the page's.
 resolver.define('ackSentence', async ({ payload }) => {
   const { pageId, receiptId } = payload;
@@ -590,11 +610,13 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   if (!reviewer) return { error: `Only a named approver can approve. Approvers: ${names(p.reviewers)}.` };
   if (selfApprovalBlocked(p, person.accountId)) return { error: 'You proposed this change; the other approvers decide.' };
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
+  // One press from Slack approves without per-sentence ticks; the approval says so, so the two standards stay visible.
   if (revision !== p.revision) {
     const board = await homeUrl();
     return { error: `The wording changed since this was posted. Read the current wording ${board ? `<${board}|on the board>` : 'on the board'} before approving.` };
   }
   const next = approve(p, reviewer, new Date().toISOString());
+  next.approvals[reviewer.accountId].via = 'slack';
   proposals[i] = next;
   await storage.set(proposalsKey(pageId), proposals);
   const state = reviewState(next);

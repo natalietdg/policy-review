@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, reviewState, revise, selfApprovalBlocked, waitingReport, withdraw } from '../src/proposals.js';
+import { object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionText, waitingReport, withdraw } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -160,5 +160,40 @@ describe('waitingReport', () => {
     expect(rows[0]).toMatchObject({ pageTitle: 'Expense policy', days: 27, late: true, pending: [{ name: 'Lim Wei', role: 'Legal' }, { name: 'Dana Ong', role: 'HR' }] });
     expect(rows[1]).toMatchObject({ days: 15, late: true, pending: [{ name: 'Dana Ong', role: 'HR' }] });
     expect(rows[2]).toMatchObject({ days: 6, late: false });
+  });
+});
+
+describe('per-sentence review', () => {
+  const two = { ...make('1-7', 'Alpha one.', 'Alpha new.'), changes: [{ oldText: 'Alpha one.', newText: 'Alpha new.' }, { oldText: 'Beta two.', newText: 'Beta new.' }] };
+  const lim = reviewers[0];
+  it('counts verdicts, not questions, and approves only when every sentence is ok', () => {
+    let p = review(two, lim, 0, { verdict: 'ok' }, 't1');
+    p = review(p, lim, 1, { verdict: 'ask', reason: 'claims in flight?' }, 't2');
+    expect(reviewProgress(p, 'lim')).toMatchObject({ total: 2, reviewed: 1, unreviewed: 1, ok: 1, asked: 1 });
+    expect(allOk(p, 'lim')).toBe(false);
+    p = review(p, lim, 1, { verdict: 'ok' }, 't3');
+    expect(allOk(p, 'lim')).toBe(true);
+    expect(reviewProgress(p, 'dana')).toMatchObject({ total: 2, reviewed: 0 });
+  });
+  it('collects the no reasons and suggested wordings as the objection text', () => {
+    let p = review(two, lim, 0, { verdict: 'no', reason: 'too absolute' }, 't1');
+    p = review(p, lim, 1, { verdict: 'wording', wording: 'Beta newer.' }, 't2');
+    expect(objectionText(p, 'lim')).toBe('sentence 1: too absolute; sentence 2: suggested “Beta newer.”');
+  });
+  it('carries a verdict across a reword only for the sentence that reads the same', () => {
+    let p = review(two, lim, 0, { verdict: 'ok' }, 't1');
+    p = review(p, lim, 1, { verdict: 'ok' }, 't2');
+    const next = revise(p, [{ oldText: 'Beta two.', newText: 'Beta new.' }, { oldText: 'Alpha one.', newText: 'Alpha newer.' }], 't3');
+    expect(next.revision).toBe(2);
+    expect(reviewProgress(next, 'lim')).toMatchObject({ total: 2, reviewed: 1, ok: 1 });
+    expect(next.verdicts.lim.sentences[0].verdict).toBe('ok');   // Beta moved to index 0 and kept its tick
+    expect(next.verdicts.lim.sentences[1]).toBeUndefined();
+  });
+  it('writes who ticked each sentence onto the receipt', () => {
+    let p = review(two, lim, 0, { verdict: 'ok' }, 't1');
+    p = approved(p);
+    const r = receiptsFor(p, { version: 2, at: 't9', by: 'Sam', byId: 'sam' });
+    expect(r[0].reviewedBy).toEqual([{ name: 'Lim Wei', role: 'Legal', at: 't1' }]);
+    expect(r[1].reviewedBy).toEqual([]);
   });
 });

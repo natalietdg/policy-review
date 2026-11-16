@@ -12,6 +12,7 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
   approvals: {}, // accountId -> { name, revision, at }
   objections: {}, // accountId -> { name, role, reason, at }: a reviewer's no, which holds the merge until withdrawn
   held, // true for AI drafts: never merges until a person edits or approves it
+  verdicts: {}, // accountId -> { revision, sentences: { [changeIndex]: { verdict: 'ok'|'no'|'wording'|'ask', reason?, wording?, at } } }
   createdAt: at,
   clashes: [], // [{ proposalId, title, sentence }]: other live proposals that change the same sentence
   scheduled: null, // { at: effective date, since: when it was scheduled, by, byId }: approved to merge, written on that date by the app
@@ -26,8 +27,58 @@ export const isOpen = (proposal) => !proposal.merged && !proposal.withdrawn;
 // Editing the wording makes a new revision. Approvals stay on the record, pinned to the revision they were given for,
 // so the rail can say "approved revision 1, not this one"; objections were about the old wording and are cleared.
 export function revise(proposal, changes, at) {
-  return { ...proposal, changes, revision: proposal.revision + 1, objections: {}, held: false, revisedAt: at };
+  const revision = proposal.revision + 1;
+  return { ...proposal, changes, revision, objections: {}, held: false, revisedAt: at, verdicts: carryVerdicts(proposal, changes, revision) };
 }
+
+// ---- Per-sentence review. One reviewable part is one entry in `changes`; a verdict is the record, never "seen".
+const sentenceKey = (c) => `${c.oldText ?? ''}\u0000${c.newText ?? ''}`;
+
+// On a reword, a verdict on a sentence that reads the same carries to its new index; changed sentences start over.
+export function carryVerdicts(proposal, changes, revision) {
+  const indexOf = new Map(changes.map((c, i) => [sentenceKey(c), i]));
+  const out = {};
+  for (const [accountId, v] of Object.entries(proposal.verdicts ?? {})) {
+    if (v.revision !== proposal.revision) continue;
+    const sentences = {};
+    for (const [i, verdict] of Object.entries(v.sentences)) { const j = indexOf.get(sentenceKey(proposal.changes[Number(i)] ?? {})); if (j !== undefined) sentences[j] = verdict; }
+    if (Object.keys(sentences).length) out[accountId] = { revision, sentences };
+  }
+  return out;
+}
+
+export function review(proposal, reviewer, index, { verdict, reason, wording }, at) {
+  if (!['ok', 'no', 'wording', 'ask'].includes(verdict)) throw new Error('unknown verdict');
+  if (index < 0 || index >= proposal.changes.length) throw new Error('no such sentence');
+  const mine = proposal.verdicts?.[reviewer.accountId];
+  const sentences = mine && mine.revision === proposal.revision ? { ...mine.sentences } : {};
+  sentences[index] = { verdict, ...(reason ? { reason } : {}), ...(wording ? { wording } : {}), at };
+  return { ...proposal, verdicts: { ...(proposal.verdicts ?? {}), [reviewer.accountId]: { revision: proposal.revision, sentences } } };
+}
+
+// Reviewed, unreviewed and total for one approver; a question is not a verdict, so it does not count.
+export function reviewProgress(proposal, accountId) {
+  const mine = proposal.verdicts?.[accountId];
+  const sentences = mine && mine.revision === proposal.revision ? mine.sentences : {};
+  const entries = Object.values(sentences);
+  const counted = entries.filter((v) => v.verdict !== 'ask');
+  return {
+    total: proposal.changes.length,
+    reviewed: counted.length,
+    unreviewed: proposal.changes.length - counted.length,
+    ok: counted.filter((v) => v.verdict === 'ok').length,
+    no: counted.filter((v) => v.verdict === 'no').length,
+    wording: counted.filter((v) => v.verdict === 'wording').length,
+    asked: entries.filter((v) => v.verdict === 'ask').length,
+    sentences,
+  };
+}
+// Every sentence ticked "Looks right" at this revision: the only state that approves.
+export const allOk = (proposal, accountId) => { const p = reviewProgress(proposal, accountId); return p.total > 0 && p.ok === p.total; };
+// The reasons and wordings an approver gave, joined for the objection the rail sends.
+export const objectionText = (proposal, accountId) => Object.entries(reviewProgress(proposal, accountId).sentences)
+  .filter(([, v]) => v.verdict === 'no' || v.verdict === 'wording')
+  .map(([i, v]) => `sentence ${Number(i) + 1}: ${v.verdict === 'no' ? v.reason ?? 'not this' : `suggested “${v.wording}”`}`).join('; ');
 
 // Approving withdraws your own objection: the two are answers to the same question about this wording.
 export function approve(proposal, reviewer, at) {
@@ -98,6 +149,7 @@ export function receiptsFor(proposal, { version, at, by, byId }) {
     newText: change.newText,
     proposedBy: proposal.author,
     approvedBy: approved.map((r) => ({ name: r.name, role: r.role, at: proposal.approvals[r.accountId].at })),
+    reviewedBy: proposal.reviewers.filter((r) => proposal.verdicts?.[r.accountId]?.revision === proposal.revision && proposal.verdicts[r.accountId].sentences[i]?.verdict === 'ok').map((r) => ({ name: r.name, role: r.role, at: proposal.verdicts[r.accountId].sentences[i].at })),
     mergedBy: by,
     mergedById: byId,
     mergedAt: at,

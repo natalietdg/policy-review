@@ -402,3 +402,37 @@ ul.people li { display: flex; gap: 6px; align-items: baseline; }
 ul.people .mark { width: 14px; text-align: center; }
 ul.people li.ok { color: var(--ok, #216e4e); }
 ul.people li.error { color: #ae2a19; }
+/* ---- Review on the sentence: the why, the verdicts, the moves; the strip; the top bar. */
+.topbar { display: grid; gap: 6px; margin: 0 0 14px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+.topbar .label { margin: 0; }
+.topbar .modes .tab { flex: 0 1 auto; text-align: left; }
+.topbar-right { display: flex; justify-content: flex-end; }
+.strip { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 8px 0; margin: 0 0 10px; background: var(--bg, #fff); border-bottom: 1px solid var(--line); font: 600 13px/18px var(--ui); }
+.strip .segments { display: flex; gap: 4px; flex: 1; }
+.strip .seg { height: 8px; flex: 1; border: 0; border-radius: 4px; background: var(--chip, #e4e6ea); cursor: pointer; padding: 0; transition: background 200ms, transform 150ms; }
+.strip .seg.at { transform: scaleY(1.5); }
+.strip .seg-ok { background: var(--decide); } .strip .seg-no { background: var(--blocked); } .strip .seg-wording { background: var(--brand); }
+.strip-nav .link { font-size: 16px; padding: 0 6px; }
+.changed { transition: padding 150ms, background 200ms; }
+.changed.focus { box-shadow: 0 0 0 2px var(--brand); }
+.changed.mine-ok { background: transparent; border-left-color: var(--decide); padding-top: 4px; padding-bottom: 4px; }
+.changed.mine-ok .was, .changed.mine-ok .why, .changed.mine-ok .verdicts { display: none; }
+.changed.mine-no { border-left-color: var(--blocked); }
+.changed.mine-wording { border-left-color: var(--brand); }
+.why { margin: 6px 0 0; font: 13px/18px var(--ui); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.verdicts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.verdicts .chip { font-size: 12px; padding: 1px 8px; }
+.verdicts .verdict-no { color: var(--blocked); background: var(--blocked-bg); }
+.verdicts .verdict-wording { color: var(--brand); background: var(--open-bg); }
+.verdicts .verdict-ask { color: var(--muted); }
+.verdict-actions { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin-top: 8px; }
+.verdict-actions .button { padding: 4px 10px; font-size: 13px; }
+.verdict-actions .link.on { font-weight: 600; }
+.my-verdict { margin: 6px 0 0; font: 600 13px/18px var(--ui); color: var(--decide); }
+.changed.mine-no .my-verdict { color: var(--blocked); } .changed.mine-wording .my-verdict, .changed.mine-ask .my-verdict { color: var(--brand); }
+.sentence-form { margin-top: 8px; }
+.sentence-form textarea { width: 100%; box-sizing: border-box; font: 14px/20px var(--ui); }
+.button.fill { position: relative; overflow: hidden; }
+.button.fill::before { content: ''; position: absolute; inset: 0; width: var(--fill, 0%); background: rgba(255,255,255,0.22); transition: width 300ms; }
+.button.fill:disabled { opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) { .strip .seg, .changed, .button.fill::before { transition: none; } }
