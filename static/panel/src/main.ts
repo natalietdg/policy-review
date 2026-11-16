@@ -590,26 +590,29 @@ function proposalRail(p: Proposal): HTMLElement[] {
     : objected.length ? `Objection from ${objected.map(roleOf).join(' and ')}`
     : ready ? `Ready to publish · effective ${longDate(p.effectiveDate)}`
     : `Waiting on ${pending.map(roleOf).join(' and ')}`;
+  // Status holds the state and its one action; the facts about the change sit in their own block under it.
   const status = el('div', 'rail-block status');
   status.append(el('p', 'label', 'Status'), el('h2', 'rail-title', stateText));
-  // One fact per row, labelled, so the block scans instead of reading as a sentence.
+  const mnote = el('p', 'small');
+  if (p.stale && isOpen(p) && !p.scheduled) status.append(button(`Catch up to version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; }); if (err) mnote.textContent = err; }), mnote);
+  out.push(status);
+  const about = el('div', 'rail-block');
+  about.append(el('p', 'label', 'Change'));
   const kv = el('dl', 'kv');
   const row = (k: string, v: string | HTMLElement): void => { kv.append(el('dt', undefined, k)); const dd = el('dd'); if (typeof v === 'string') dd.textContent = v; else dd.append(v); kv.append(dd); };
   row('By', `${p.author} · ${when(p.createdAt)}`);
   if (p.reason) row('Why', p.reason);
   row('Effective', longDate(p.effectiveDate));
-  const jump = el('span', 'jumps');
-  p.changes.forEach((c, i) => { const under = page.blocks.find((b) => b.text === (c.oldText ?? c.after))?.heading; const a = el('a', undefined, `${under ? under + ' · ' : ''}${(c.newText || c.oldText || '').slice(0, 42)}${(c.newText || c.oldText || '').length > 42 ? '…' : ''}`); a.href = `#change-${i}`; a.addEventListener('click', (e) => { e.preventDefault(); document.getElementById(`change-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }); jump.append(a); });
-  row(changeCount(p.changes.length), jump);
-  // Where it stands in the page's publish queue: the ones ahead of it publish first, and it is carried onto their version.
+  const show = el('a', undefined, `Show ${changeCount(p.changes.length)}`); show.href = '#change-0';
+  show.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('change-0')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+  row('On the page', show);
+  // Where it stands in the page's publish order: the ones ahead of it publish first, and it is carried onto their version.
   const queue = queueOf();
   const place = queue.find((q) => q.proposalId === p.id);
   const ahead = place ? queue.filter((q) => q.position < place.position) : [];
   if (ahead.length) row('After', ahead.map((q) => `“${q.title}” · ${longDate(q.effectiveDate)}`).join(', '));
-  status.append(kv);
-  const mnote = el('p', 'small');
-  if (p.stale && isOpen(p) && !p.scheduled) status.append(button(`Catch up to version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; }); if (err) mnote.textContent = err; }), mnote);
-  out.push(status);
+  about.append(kv);
+  out.push(about);
   // A clash with a proposal that is still live: said here, before anyone waits for the date to find out.
   const live = new Set(data!.proposals.filter((x) => !x.merged && !x.withdrawn).map((x) => x.id));
   const clashes = (p.clashes ?? []).filter((c) => live.has(c.proposalId));
