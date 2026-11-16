@@ -625,8 +625,8 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const clashes = (p.clashes ?? []).filter((c) => live.has(c.proposalId));
   if (clashes.length && !p.merged && !p.withdrawn) {
     const box = el('div', 'rail-block warn');
-    box.append(el('p', 'label', 'Same sentence · another proposal'));
-    for (const c of clashes) { const open = el('a', 'clash-title', c.title); open.href = '#'; open.addEventListener('click', (e) => { e.preventDefault(); boardMode = { kind: 'proposal', id: c.proposalId }; render(); }); box.append(open, el('q', 'picked-q', c.sentence)); }
+    box.append(el('p', 'label', 'Overlap'));
+    for (const c of clashes) { const line = el('p'); const open = el('a', 'clash-title', c.title); open.href = '#'; open.addEventListener('click', (e) => { e.preventDefault(); boardMode = { kind: 'proposal', id: c.proposalId }; render(); }); line.append(open, document.createTextNode(' also changes this sentence')); box.append(line, el('q', 'picked-q', c.sentence)); }
     out.push(box);
   }
   // The author's two moves while the proposal is open: reword it from the draft, or take it back.
