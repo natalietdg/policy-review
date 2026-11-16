@@ -66,7 +66,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 };
 const when = (iso: string | null): string => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
 const isFuture = (date: string | null): boolean => Boolean(date && date > new Date().toISOString().slice(0, 10));
-const longDate = (iso: string | null): string => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) : 'on merge');
+const longDate = (iso: string | null): string => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) : 'on publish');
 const button = (text: string, onClick: () => void, className = 'button'): HTMLButtonElement => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 const initials = (name: string): string => name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase();
 const avatar = (name: string): HTMLElement => el('span', 'avatar', initials(name));
@@ -223,7 +223,7 @@ function readReceipts(): HTMLElement {
   const box = el('section', 'acks');
   const left = el('div');
   left.append(el('p', 'label', `Version ${v} is in force`));
-  left.append(el('p', 'small', `${current.length} ${current.length === 1 ? 'person has' : 'people have'} read it${older.length ? ` · last read an older version: ${older.map((a) => `${a.name} (v${a.version})`).join(', ')}` : ''}`));
+  left.append(el('p', 'small', `Read by ${current.length}${older.length ? ` · older version: ${older.map((a) => `${a.name} (v${a.version})`).join(', ')}` : ''}`));
   box.append(left);
   const note = el('p', 'small');
   if (mine?.version === v) box.append(el('span', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`));
@@ -276,13 +276,13 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
   const hidden = [[count(/<table\b/g), 'table'], [count(/<ac:image\b/g), 'image'], [count(/<ac:structured-macro\b/g), 'macro']].filter(([n]) => (n as number) > 0) as [number, string][];
   if (hidden.length) {
     const note = el('p', 'doc-note');
-    note.append(document.createTextNode(`Text only · ${hidden.map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(', ')} on the real page ${hidden.length === 1 && hidden[0][0] === 1 ? 'is' : 'are'} not shown · `));
+    note.append(document.createTextNode(`Text only · ${hidden.map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(', ')} not shown · `));
     const a = el('a', undefined, 'open the page'); a.href = `/wiki/pages/viewpage.action?pageId=${page.id}`; a.target = '_blank'; a.rel = 'noopener';
     note.append(a);
     doc.append(note);
   }
   // The one affordance the page needs: every sentence answers "where did this come from" on a click.
-  if (boardMode.kind === 'read' && data?.receipts.length) doc.append(el('p', 'doc-note', 'Click any sentence for its receipt: who proposed it, who approved it, and from when.'));
+  if (boardMode.kind === 'read' && data?.receipts.length) doc.append(el('p', 'doc-note', 'Click a sentence for its receipt'));
   const byOld = new Map<string, { c: Change; i: number }>();
   const additions = new Map<string, { c: Change; i: number }[]>();
   changes.forEach((c, i) => { if (c.oldText) byOld.set(c.oldText, { c, i }); else { const k = c.after ?? ''; additions.set(k, [...(additions.get(k) ?? []), { c, i }]); } });
@@ -320,7 +320,7 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
   const gone = changes.map((c, i) => ({ c, i })).filter(({ i }) => !shown.has(i));
   if (gone.length) {
     doc.append(el('h2', undefined, 'No longer on this page'));
-    for (const { c, i } of gone) { const w = el('div', 'changed removed'); w.id = `change-${i}`; w.append(el('p', 'sentence', c.oldText ?? c.newText), el('p', 'was', 'the page moved on since this was proposed; rebase it to see it in place')); doc.append(w); }
+    for (const { c, i } of gone) { const w = el('div', 'changed removed'); w.id = `change-${i}`; w.append(el('p', 'sentence', c.oldText ?? c.newText), el('p', 'was', `Not on version ${page.version}`)); doc.append(w); }
   }
   return doc;
 }
@@ -329,10 +329,10 @@ function receiptCard(): HTMLElement | null {
   const card = el('div', 'rail-block');
   card.append(el('p', 'label', 'This sentence'), el('q', 'picked-q', picked.text));
   const r = blame(data.receipts, picked.text);
-  if (!r) card.append(el('p', 'small', 'No receipt: it predates the app or was edited outside a proposal.'));
+  if (!r) card.append(el('p', 'small', 'No receipt on record'));
   else {
     if (r.title) card.append(el('p', 'receipt-title', r.title));
-    card.append(el('p', undefined, `Version ${r.version}, merged ${when(r.mergedAt)} by ${r.mergedBy}, effective ${longDate(r.effectiveDate)}.`));
+    card.append(el('p', undefined, `Version ${r.version}, published ${when(r.mergedAt)} by ${r.mergedBy}, effective ${longDate(r.effectiveDate)}.`));
     if (r.reason) card.append(el('p', 'small', `Why: ${r.reason}`));
     card.append(el('p', 'small', `Proposed by ${r.proposedBy}. Approved by ${r.approvedBy.map((a) => `${a.name} (${a.role}, ${when(a.at)})`).join(', ') || 'nobody on record'}.`));
     if (r.oldText) card.append(el('p', 'small', `Replaced: “${r.oldText}”`));
@@ -349,7 +349,7 @@ function boardView(): HTMLElement[] {
     b.append(el('span', 'small', `${row.open ? `${row.open} open` : 'none open'}${row.queued ? ` · ${row.queued} queued` : ''}`));
     nav.append(b);
   }
-  if (!pagesList.length) nav.append(el('p', 'small muted', 'No page has a proposal yet. Open Proposals under a page title to start one.'));
+  if (!pagesList.length) nav.append(el('p', 'small muted', 'No proposals yet'));
   board.append(nav);
   if (!data) { board.append(el('div', 'doc-wrap'), el('div', 'rail')); return [board]; }
   const page = data.page;
@@ -383,9 +383,9 @@ function boardView(): HTMLElement[] {
   modes.append(button('Read', () => { boardMode = { kind: 'read' }; render(); }, `tab${boardMode.kind === 'read' ? ' on' : ''}`));
   const held = data.proposals.filter((x) => x.held && !x.merged);
   const viewing = boardMode.kind === 'proposal' ? boardMode.id : '';
-  const modeName = (p: Proposal): string => p.merged ? `${p.title} · merged` : p.withdrawn ? `${p.title} · withdrawn` : p.held ? `${p.title} · held` : p.title;
+  const modeName = (p: Proposal): string => p.merged ? `${p.title} · published` : p.withdrawn ? `${p.title} · withdrawn` : p.held ? `${p.title} · held` : p.title;
   for (const p of data.proposals.filter((x) => !x.held || showHeld || x.id === viewing)) modes.append(button(modeName(p), () => { boardMode = { kind: 'proposal', id: p.id }; picked = null; render(); }, `tab${boardMode.kind === 'proposal' && boardMode.id === p.id ? ' on' : ''}`));
-  modes.append(button('Propose from the unpublished changes', () => { boardMode = { kind: 'propose' }; picked = null; draft = null; render(); }, `tab${boardMode.kind === 'propose' ? ' on' : ''}`));
+  modes.append(button('Propose a change', () => { boardMode = { kind: 'propose' }; picked = null; draft = null; render(); }, `tab${boardMode.kind === 'propose' ? ' on' : ''}`));
   picker.append(modes);
   if (held.length) picker.append(button(showHeld ? 'Hide held drafts' : `Show held drafts (${held.length})`, () => { showHeld = !showHeld; render(); }, 'link'));
   if (boardMode.kind === 'proposal') picker.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
@@ -414,8 +414,7 @@ function queueBlock(): HTMLElement | null {
   if (!queue.length) return null;
   const block = el('div', 'rail-block');
   block.append(el('p', 'label', `Queue · ${queue.length}`));
-  block.append(el('p', undefined, `Next to publish: ${queue.map((q) => `${q.title} · ${longDate(q.effectiveDate)}`).join(', then ')}`));
-  block.append(el('p', 'small', 'Each one is written onto the version the one before it produced. Sign-offs stand; only a sentence that is no longer there stops a publish.'));
+  block.append(el('p', undefined, queue.map((q) => `${q.title} · ${longDate(q.effectiveDate)}`).join(', then ')));
   return block;
 }
 // Versions written past the proposals, newest first: the page changed with no sign-off and no receipt.
@@ -423,7 +422,7 @@ function integrityBanner(): HTMLElement | null {
   if (!integrity.length) return null;
   const box = el('div', 'rail-block warn');
   box.append(el('p', 'label', 'Published outside a proposal'));
-  for (const o of integrity) box.append(el('p', undefined, `Version ${o.version} was published outside a proposal on ${when(o.at)} by ${o.by}`));
+  for (const o of integrity) box.append(el('p', undefined, `Version ${o.version} · ${when(o.at)} · ${o.by}`));
   box.append(button('Audit register', downloadRegister, 'link'));
   return box;
 }
@@ -433,14 +432,13 @@ function decisionsBlock(): HTMLElement {
   const block = el('div', 'rail-block');
   const list = data!.decisions ?? [];
   block.append(el('p', 'label', `Decisions touching this page · ${list.length}`));
-  if (!list.length) block.append(el('p', 'small', 'None picked. In Jira, a decision’s Touches can name this page.'));
+  if (!list.length) block.append(el('p', 'small', 'None yet'));
   for (const d of list.slice(-5).reverse()) {
     const p = el('p', 'small');
     const a = el('a', undefined, d.issueKey); a.href = `${siteUrl}/browse/${d.issueKey}`; a.target = '_blank'; a.rel = 'noopener';
-    p.append(a, document.createTextNode(` · ${d.text} · picked by ${d.by} · ${longDate(d.at.slice(0, 10))}`));
+    p.append(a, document.createTextNode(` · ${d.text} · ${d.by} · ${longDate(d.at.slice(0, 10))}`));
     block.append(p);
   }
-  if (list.length) block.append(el('p', 'small', 'Propose from the unpublished changes if the page has to change; otherwise the owner says it is unaffected on the issue.'));
   return block;
 }
 function audienceBlock(): HTMLElement {
@@ -457,7 +455,7 @@ function audienceBlock(): HTMLElement {
   if (people.length) {
     block.append(el('p', 'small ok', `${read.length} read version ${v}${read.length ? `: ${read.map((p) => p.name).join(', ')}` : ''}`));
     block.append(el('p', 'small', notRead.length ? `${notRead.length} have not: ${notRead.map((p) => `${p.name}${acks[p.accountId] ? ` (last read v${acks[p.accountId].version})` : ''}`).join(', ')}` : 'Everyone has read it.'));
-  } else block.append(el('p', 'small', 'Nobody named yet. Name who must read this page, and the board lists who has not.'));
+  } else block.append(el('p', 'small', 'Nobody named yet'));
   const search = el('input'); search.placeholder = 'Add a person by name';
   const results = el('div', 'results');
   const save = async (next: Person[]): Promise<void> => { if (demo()) { data!.audience = next; render(); return; } await invoke('audience', { pageId, people: next }); data!.audience = next; render(); };
@@ -482,7 +480,7 @@ function audienceBlock(): HTMLElement {
 // The audit register: every receipt, every read, the audience and the review date, as a CSV the auditor keeps.
 function downloadRegister(): void {
   const q = (s: unknown): string => `"${String(s ?? '').replace(/"/g, '""')}"`;
-  const rows: string[][] = [['type', 'page', 'version', 'title', 'why', 'sentence', 'replaced', 'proposed by', 'approved by', 'merged by', 'merged at', 'effective', 'person', 'read version', 'read at']];
+  const rows: string[][] = [['type', 'page', 'version', 'title', 'why', 'sentence', 'replaced', 'proposed by', 'approved by', 'published by', 'published at', 'effective', 'person', 'read version', 'read at']];
   for (const r of data!.receipts) rows.push(['receipt', data!.page.title, String(r.version), r.title ?? '', r.reason ?? '', r.newText, r.oldText ?? '', r.proposedBy, r.approvedBy.map((a) => `${a.name} (${a.role}, ${a.at})`).join('; '), r.mergedBy, r.mergedAt, r.effectiveDate ?? 'on merge', '', '', '']);
   for (const [id, a] of Object.entries(data!.acks ?? {})) rows.push(['read', data!.page.title, String(data!.page.version), '', '', '', '', '', '', '', '', '', `${a.name} (${id})`, String(a.version), a.at]);
   for (const p of data!.audience ?? []) rows.push(['must read', data!.page.title, String(data!.page.version), '', '', '', '', '', '', '', '', '', p.name, (data!.acks ?? {})[p.accountId] ? String((data!.acks ?? {})[p.accountId].version) : 'never', '']);
@@ -494,7 +492,6 @@ function exportBlock(): HTMLElement {
   const block = el('div', 'rail-block');
   block.append(el('p', 'label', 'Audit register'));
   block.append(button('Download CSV', downloadRegister, 'link'));
-  block.append(el('p', 'small', 'Receipts also sit on the page as a content property, so they stay if the app goes.'));
   return block;
 }
 // Channels, two halves. Site half (admin page only): the Slack and Teams webhooks and the Slack signing secret.
@@ -508,11 +505,11 @@ function channelsAdmin(): HTMLElement {
   const status = el('p', 'small', demo() ? 'Slack connected · Teams connected.' : 'Checking…');
   const slack = field('Slack incoming webhook · https://hooks.slack.com/services/…');
   const teams = field('Teams workflow webhook · https://….webhook.office.com/…');
-  const signing = field('Slack signing secret, for the way back in', 'password');
+  const signing = field('Slack signing secret', 'password');
   const inbound = el('p', 'small muted', '');
   const show = (s: ChannelSettings): void => {
-    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.signing ? 'signing secret set' : 'no signing secret, so nothing comes back in'}.`;
-    inbound.textContent = s.inbound ? `One Slack app serves both apps. Paste this URL as the Slack app’s Interactivity request URL: ${s.inbound} · Petal for Jira's URL goes under Slash Commands, and the same signing secret is saved on both admin pages.` : '';
+    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.signing ? 'signing secret set' : 'no signing secret'}.`;
+    inbound.textContent = s.inbound ? `Interactivity request URL: ${s.inbound}` : '';
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const save = linkButton('Save', async () => {
@@ -525,13 +522,13 @@ function channelsAdmin(): HTMLElement {
     const r = (await invoke('channelSet', payload)) as { error?: string; delivered?: { slack?: boolean; teams?: boolean } };
     if (r.error) { status.textContent = r.error; return; }
     const failed = Object.entries(r.delivered ?? {}).filter(([, ok]) => !ok).map(([k]) => k);
-    if (failed.length) { status.textContent = `Saved, but the test post to ${failed.join(' and ')} failed. Check the URL.`; return; }
+    if (failed.length) { status.textContent = `Test post to ${failed.join(' and ')} failed · check the URL`; return; }
     slack.value = teams.value = signing.value = '';
     await refresh();
   });
   const disconnect = linkButton('Disconnect all', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
   const row = el('div', 'compose-actions'); row.append(save, disconnect);
-  block.append(status, slack, teams, signing, row, inbound, el('p', 'small muted', 'Out: every proposal, approval, rewording, merge and scheduled publish posts one line to Slack and Teams. In: the Approve button on the Slack post approves as the paired reviewer.'), el('p', 'small muted', 'The signing secret is kept per Forge app, so it is pasted here and on Petal for Jira’s admin page. There is no shared store between two apps for a secret.'));
+  block.append(status, slack, teams, signing, row, inbound);
   void refresh();
   return block;
 }
@@ -539,11 +536,11 @@ function channelsAdmin(): HTMLElement {
 function channelsMine(): HTMLElement {
   const block = el('details', 'rail-block');
   block.append(el('summary', 'label', 'Slack pairing'));
-  const status = el('p', 'small', demo() ? 'Slack connected · Teams connected · you are linked as U02ABCDEF.' : 'Checking…');
+  const status = el('p', 'small', demo() ? 'Linked as U02ABCDEF' : 'Checking…');
   const code = field('Pairing code from Slack, or your member ID', 'text');
   const found = el('p', 'small'); found.hidden = true;
   const show = (s: ChannelSettings): void => {
-    status.textContent = `${s.slackUserId ? `You are linked as ${s.slackUserId}` : 'Your Slack is not linked'} · site webhooks: Slack ${s.slack ? 'set' : 'not set'}, Teams ${s.teams ? 'set' : 'not set'} (an admin's, under Settings → Policy review channels).`;
+    status.textContent = s.slackUserId ? `Linked as ${s.slackUserId}` : 'Your Slack is not linked';
     found.replaceChildren(); found.hidden = !s.suggested;
     if (s.suggested) {
       const id = s.suggested.slackUserId;
@@ -563,7 +560,7 @@ function channelsMine(): HTMLElement {
   });
   const unlink = linkButton('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
   const row = el('div', 'compose-actions'); row.append(link, unlink);
-  block.append(status, found, code, row, el('p', 'small muted', 'Press Approve in Slack once; it answers with a 6-character code. Type the code here and that approval is recorded. Already linked in Petal for Jira? Paste the same member ID. Nothing is matched by name or email.'));
+  block.append(status, found, code, row, el('p', 'small muted', 'Press Approve in Slack, then paste the code here.'));
   block.addEventListener('toggle', () => { if (block.open) void refresh(); }, { once: true });
   return block;
 }
@@ -574,20 +571,20 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const me = data!.me;
   const { approved, pending, ready, objected } = reviewState(p) as { approved: Reviewer[]; pending: Reviewer[]; ready: boolean; objected: Reviewer[] };
   const out: HTMLElement[] = [];
-  const stateText = p.merged ? `Merged as version ${p.merged.version}`
+  const stateText = p.merged ? `Published as version ${p.merged.version}`
     : p.withdrawn ? `Withdrawn by ${p.withdrawn.by} · ${when(p.withdrawn.at)}`
     : p.scheduled ? (p.scheduled.error ? 'Publish stopped' : `Approved · publishes ${longDate(p.scheduled.at)}`)
-    : p.held ? 'Held: an AI draft, waiting for a person'
-    : p.stale ? `Needs a rebase onto version ${page.version}`
+    : p.held ? 'AI draft · no reviewers yet'
+    : p.stale ? `Behind version ${page.version}`
     : objected.length ? `Objection from ${objected.map(roleOf).join(' and ')}`
-    : ready ? `Ready to merge · effective ${longDate(p.effectiveDate)}`
+    : ready ? `Ready to publish · effective ${longDate(p.effectiveDate)}`
     : `Waiting on ${pending.map(roleOf).join(' and ')}`;
   const status = el('div', 'rail-block status');
   status.append(el('p', 'label', 'Status'), el('h2', 'rail-title', stateText));
   // One fact per row, labelled, so the block scans instead of reading as a sentence.
   const kv = el('dl', 'kv');
   const row = (k: string, v: string | HTMLElement): void => { kv.append(el('dt', undefined, k)); const dd = el('dd'); if (typeof v === 'string') dd.textContent = v; else dd.append(v); kv.append(dd); };
-  row('By', `${p.author} · ${when(p.createdAt)} · revision ${p.revision}`);
+  row('By', `${p.author} · ${when(p.createdAt)}`);
   if (p.reason) row('Why', p.reason);
   row('Effective', longDate(p.effectiveDate));
   const jump = el('span', 'jumps');
@@ -597,7 +594,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const queue = queueOf();
   const place = queue.find((q) => q.proposalId === p.id);
   const ahead = place ? queue.filter((q) => q.position < place.position) : [];
-  if (ahead.length) row('Queue', `Queued behind ${ahead.map((q) => `${q.title} (${longDate(q.effectiveDate)})`).join(', ')}`);
+  if (ahead.length) row('Queue', `after ${ahead.map((q) => `${q.title} · ${longDate(q.effectiveDate)}`).join(', ')}`);
   status.append(kv);
   out.push(status);
   // A clash with a proposal that is still live: said here, before anyone waits for the date to find out.
@@ -606,7 +603,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
   if (clashes.length && !p.merged && !p.withdrawn) {
     const box = el('div', 'rail-block warn');
     box.append(el('p', 'label', 'Clash'));
-    for (const c of clashes) box.append(el('p', undefined, `Clashes with ${c.title} on one sentence: “${c.sentence}”; whichever publishes second will stop.`));
+    for (const c of clashes) box.append(el('p', undefined, `${c.title} changes the same sentence:`), el('q', 'picked-q', c.sentence));
     out.push(box);
   }
   // The author's two moves while the proposal is open: reword it from the draft, or take it back.
@@ -618,14 +615,15 @@ function proposalRail(p: Proposal): HTMLElement[] {
       const err = await act('revise', { proposalId: p.id }, () => { p.changes = demoDraftChanges(); p.revision += 1; p.approvals = {}; p.objections = {}; });
       if (err) anote.textContent = err;
     });
+    reword.title = 'Clears every sign-off';
     const confirm = el('div', 'compose-actions'); confirm.style.display = 'none';
-    confirm.append(el('span', 'small', 'Withdraw it? Reviewers are told; the page stays as it is.'), button('Yes, withdraw', async () => {
+    confirm.append(el('span', 'small', 'Withdraw it?'), button('Yes, withdraw', async () => {
       const err = await act('withdraw', { proposalId: p.id }, () => { p.withdrawn = { at: new Date().toISOString(), by: me.displayName, byId: me.accountId }; const row = pagesList.find((r) => String(r.pageId) === String(pageId)); if (row && row.open > 0) row.open -= 1; });
       if (err) anote.textContent = err;
     }, 'link'), button('Keep it', () => { confirm.style.display = 'none'; }, 'link'));
     const actions = el('div', 'compose-actions');
-    actions.append(reword, button('Withdraw this proposal', () => { confirm.style.display = ''; }, 'link'));
-    box.append(el('p', 'small', 'Rewording recomputes the changes from the current draft, starts a new revision and clears every sign-off.'), actions, confirm, anote);
+    actions.append(reword, button('Withdraw', () => { confirm.style.display = ''; }, 'link'));
+    box.append(actions, confirm, anote);
     out.push(box);
   }
   const mine = p.reviewers.find((r) => r.accountId === me.accountId);
@@ -635,14 +633,16 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const myStale = myApproval && myApproval.revision !== p.revision ? myApproval : null;   // approved an earlier revision
   if (mine && isOpen(p) && (myObjection || pending.some((r) => r.accountId === me.accountId))) {
     const box = el('div', 'rail-block review');
-    box.append(el('p', 'label', `Your sign-off · ${roleOf(mine)}`), el('p', undefined, myObjection ? `You objected: “${myObjection.reason}” · ${when(myObjection.at)}. The merge waits until ${p.author} rewords it or you withdraw.` : myStale ? `You approved revision ${myStale.revision}; this is revision ${p.revision}. Read the change again to approve.` : `${approved.map(roleOf).join(', ') || 'Nobody'} approved. ${pending.map(roleOf).join(' and ')} still pending.`));
+    box.append(el('p', 'label', `Your sign-off · ${roleOf(mine)}`));
+    if (myObjection) box.append(el('p', undefined, `You objected · ${when(myObjection.at)} · “${myObjection.reason}”`));
+    else if (myStale) box.append(el('p', undefined, 'Wording changed since you approved'));
     const read = p.changes.filter((_, i) => seen.has(`${p.id}:${i}`)).length;
     const allRead = read >= p.changes.length;
     const left = p.changes.length - read;
-    const approveButton = button(allRead ? `Approve revision ${p.revision} ✓` : `Approve · find the ${left} change${left === 1 ? '' : 's'} first`, async () => { const err = await act('approve', { proposalId: p.id }, () => { if (p.objections) delete p.objections[me.accountId]; p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, myObjection ? 'button' : 'button primary');
+    const approveButton = button(allRead ? 'Approve this wording' : `Approve · ${left} change${left === 1 ? '' : 's'} to read first`, async () => { const err = await act('approve', { proposalId: p.id }, () => { if (p.objections) delete p.objections[me.accountId]; p.approvals[me.accountId] = { name: me.displayName, revision: p.revision, at: new Date().toISOString() }; }); if (err) note.textContent = err; }, myObjection ? 'button' : 'button primary');
     approveButton.disabled = !allRead;
     // Each press scrolls to the next marked change, wrapping; the dwell on each one is what unlocks Approve.
-    if (!allRead) box.append(button('Show me the change', () => { const i = jumpAt % p.changes.length; jumpAt += 1; document.getElementById(`change-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 'link'));
+    if (!allRead) box.append(button('Show next change', () => { const i = jumpAt % p.changes.length; jumpAt += 1; document.getElementById(`change-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 'link'));
     // The no: one line of reason. It drops your approval, holds the merge and tells the proposer on the page.
     const objectForm = el('div', 'compose form'); objectForm.style.display = 'none';
     const reason = el('textarea'); reason.rows = 2; reason.placeholder = 'Why not, in one line';
@@ -657,11 +657,11 @@ function proposalRail(p: Proposal): HTMLElement[] {
   }
   const signs = el('div', 'rail-block');
   signs.append(el('p', 'label', `Sign-offs · ${approved.length} of ${p.reviewers.length}`));
-  for (const r of p.reviewers) { const a = p.approvals[r.accountId]; const row = el('p', 'sign-row'); row.append(avatar(r.name), el('span', 'who', `${r.name} · ${roleOf(r)} ·`), el('span', a?.revision === p.revision ? 'ok' : 'small', a?.revision === p.revision ? `approved ${when(a.at)}` : a ? `approved revision ${a.revision}, not this one` : 'pending')); signs.append(row); }
+  for (const r of p.reviewers) { const a = p.approvals[r.accountId]; const row = el('p', 'sign-row'); row.append(avatar(r.name), el('span', 'who', `${r.name} · ${roleOf(r)} ·`), el('span', a?.revision === p.revision ? 'ok' : 'small', a?.revision === p.revision ? `approved ${when(a.at)}` : a ? 'approved earlier wording' : 'pending')); signs.append(row); }
   out.push(signs);
   if (p.withdrawn) return out; // nothing to merge
   const merge = el('div', 'rail-block');
-  merge.append(el('p', 'label', p.merged ? 'Merged' : 'Merge'));
+  merge.append(el('p', 'label', p.merged ? 'Published' : 'Publish'));
   const mnote = el('p', 'small');
   if (p.merged) {
     merge.append(el('p', undefined, `Version ${p.merged.version} · by ${p.merged.by}`));
@@ -669,15 +669,13 @@ function proposalRail(p: Proposal): HTMLElement[] {
   } else if (p.scheduled) {
     // The version it writes counts the queue ahead of it: each earlier publish moves the page one version on.
     merge.append(el('p', 'small', p.scheduled.error ? `Scheduled publish stopped: ${p.scheduled.error}` : `Writes version ${page.version + (place?.position ?? 1)} on ${longDate(p.scheduled.at)}.`));
-    merge.append(button('Cancel the scheduled publish', async () => { const err = await act('unschedule', { proposalId: p.id }, () => { p.scheduled = null; }); if (err) mnote.textContent = err; }, 'link'));
+    merge.append(button(`Cancel the ${longDate(p.scheduled.at)} publish`, async () => { const err = await act('unschedule', { proposalId: p.id }, () => { p.scheduled = null; }); if (err) mnote.textContent = err; }, 'link'));
   } else if (p.stale) {
-    merge.append(el('p', 'small', 'The same wording is carried onto the current version; sign-offs stand. Only a sentence that is no longer there stops it.'));
-    merge.append(button(`Rebase onto version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; }); if (err) mnote.textContent = err; }));
+    merge.append(button(`Update to version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; }); if (err) mnote.textContent = err; }));
   }
   else {
     const future = isFuture(p.effectiveDate);
-    merge.append(el('p', 'small', 'Anyone can do this once sign-offs are in; usually the proposer.'));
-    const b = button(ready ? (future ? `Schedule the publish for ${longDate(p.effectiveDate)}` : `Publish as version ${p.baseVersion + 1}`) : `Awaiting ${pending.map(roleOf).join(' and ') || 'review'}`, async () => {
+    const b = button(ready ? (future ? `Publish on ${longDate(p.effectiveDate)}` : `Publish as version ${p.baseVersion + 1}`) : `Waiting on ${pending.map(roleOf).join(' and ') || 'review'}`, async () => {
       const result = await actResult('merge', { proposalId: p.id, tzOffsetMinutes: new Date().getTimezoneOffset() }, () => {
         if (future) p.scheduled = { at: p.effectiveDate as string, since: new Date().toISOString(), by: me.displayName, byId: me.accountId };
         else { p.merged = { version: p.baseVersion + 1, at: new Date().toISOString(), by: me.displayName }; data!.page.version = p.baseVersion + 1; draftStatus = { stale: true, basedOnVersion: p.baseVersion }; }
@@ -697,7 +695,7 @@ function oldDraftLine(p: Proposal): HTMLElement {
   if (discarded.has(p.id)) return el('p', 'small ok', 'The old draft was discarded.');
   const stale = draftStatus?.stale === true;
   const line = el('p', stale ? 'small warn-text' : 'small');
-  line.append(document.createTextNode(stale ? `A draft based on version ${draftStatus!.basedOnVersion} still exists; discard it or it can republish the old wording. ` : 'After the merge, discard the draft in Confluence so it cannot republish the old wording later. '));
+  line.append(document.createTextNode(stale ? 'Old draft still open · discard it · ' : 'Discard the old draft · '));
   const a = el('a', undefined, 'Open the editor'); a.href = `${siteUrl}/wiki/pages/resumedraft.action?draftId=${data!.page.id}`; a.target = '_blank'; a.rel = 'noopener';
   line.append(a);
   return line;
@@ -708,11 +706,11 @@ function proposeRail(ticks: Set<number>): HTMLElement[] {
   if (!draft) { setTimeout(() => void loadDraft(), 0); return [el('p', 'small', 'Reading your unpublished draft…')]; }
   const out: HTMLElement[] = [];
   const head = el('div', 'rail-block');
-  head.append(el('p', 'label', 'Propose'), el('p', undefined, draft.changes.length ? `${draft.changes.length} unpublished change${draft.changes.length === 1 ? '' : 's'} on this page (yours and anyone else’s), marked on the page` : (draft.error ?? 'No unpublished edits yet. Edit the page as usual, close without publishing, and come back.')));
+  head.append(el('p', 'label', 'Propose'), el('p', undefined, draft.changes.length ? `${draft.changes.length} unpublished change${draft.changes.length === 1 ? '' : 's'} · marked on the page` : (draft.error ?? 'No unpublished edits yet · Edit the page, Close without publishing, come back')));
   out.push(head);
   const form = el('div', 'rail-block form');
   const title = el('input'); title.placeholder = 'Title, one line';
-  const why = el('input'); why.placeholder = 'Why, one line; it goes into the page history';
+  const why = el('input'); why.placeholder = 'Why, one line';
   const effective = el('input'); effective.type = 'date';
   const wrap = (name: string, field: HTMLElement): HTMLLabelElement => { const l = el('label', undefined, name); l.append(field); return l; };
   const reviewers: Reviewer[] = demo() ? REVIEWERS.map((r) => ({ ...r })) : [];
@@ -737,7 +735,7 @@ function proposeRail(ticks: Set<number>): HTMLElement[] {
   const hearChips = el('div', 'reviewers');
   const drawHear = (): void => {
     hearChips.replaceChildren();
-    for (const key of pageIssues) { const c = el('span', 'chip covered', key); c.title = 'Already on the page; told at merge'; hearChips.append(c); }
+    for (const key of pageIssues) { const c = el('span', 'chip covered', key); c.title = 'Already on the page; told when it publishes'; hearChips.append(c); }
     for (const n of extra) { const c = el('span', 'chip'); c.append(document.createTextNode(`${n.type === 'issue' ? n.key : n.name} `), button('×', () => { extra.splice(extra.indexOf(n), 1); drawHear(); }, 'link')); hearChips.append(c); }
     if (!pageIssues.length && !extra.length) hearChips.append(el('span', 'small', 'Nobody beyond the reviewers yet'));
   };
@@ -755,18 +753,18 @@ function proposeRail(ticks: Set<number>): HTMLElement[] {
     if (seq !== searchSeq) return; hearResults.replaceChildren();
     const shown = new Set<string>();
     for (const u of found) { if (shown.has(u.accountId)) continue; shown.add(u.accountId); hearResults.append(button(u.displayName, () => { if (!extra.some((n) => n.type === 'user' && n.accountId === u.accountId)) extra.push({ type: 'user', accountId: u.accountId, name: u.displayName }); drawHear(); hearResults.replaceChildren(); hearInput.value = ''; }, 'link')); }
-    if (!shown.size) hearResults.append(el('span', 'small', 'Nobody found by that name; an issue key looks like PAY-512'));
+    if (!shown.size) hearResults.append(el('span', 'small', 'Nobody found by that name'));
   });
-  hearInput.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const key = hearInput.value.trim().toUpperCase(); if (ISSUE_KEY.test(key)) addIssue(key); else hearNote.textContent = 'Not an issue key (like PAY-512); pick a person from the list instead.'; });
+  hearInput.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const key = hearInput.value.trim().toUpperCase(); if (ISSUE_KEY.test(key)) addIssue(key); else hearNote.textContent = 'Not an issue key like PAY-512'; });
   const hear = el('div', 'who-reviews'); hear.append(hearChips, hearInput, hearResults, hearNote);
   const note = el('p', 'small');
-  form.append(wrap('Title', title), wrap('Why', why), wrap('Effective from', effective), wrap('Reviewers', who), wrap('Who else should hear about this', hear), wrap('Message to reviewers', message));
-  form.append(button('Open the proposal', async () => {
+  form.append(wrap('Title', title), wrap('Why', why), wrap('Effective from', effective), wrap('Reviewers', who), wrap('Also notify', hear), wrap('Message to reviewers', message));
+  form.append(button('Send for review', async () => {
     const list = (draft as { changes: Change[] }).changes.filter((_, i) => ticks.has(i));
     if (!list.length) { note.textContent = 'Nothing ticked.'; return; }
     if (!title.value.trim()) { note.textContent = 'Give it a title.'; return; }
     if (!reviewers.length) { note.textContent = 'Add at least one reviewer.'; return; }
-    if (reviewers.length > 1 && reviewers.some((r) => r.accountId === data!.me.accountId)) { note.textContent = 'You are a reviewer on your own proposal. Review it alone, or name only other people.'; return; }
+    if (reviewers.length > 1 && reviewers.some((r) => r.accountId === data!.me.accountId)) { note.textContent = 'Reviewers: only you, or only other people'; return; }
     const notify: Notify[] = [...pageIssues.map((key): Notify => ({ type: 'issue', key })), ...extra];
     const payload = { title: title.value.trim(), changes: list, reviewers: reviewers.map((r) => ({ ...r, role: r.role.trim() })), effectiveDate: effective.value || null, reason: why.value.trim(), message: message.value.trim(), notify };
     if (demo()) { const id = `1-${data!.proposals.length + 3}`; data!.proposals = withClashes([...data!.proposals, { id, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }], id); boardMode = { kind: 'proposal', id }; draft = null; render(); return; }
@@ -775,7 +773,7 @@ function proposeRail(ticks: Set<number>): HTMLElement[] {
     draft = null; await reload();
     boardMode = result.proposal ? { kind: 'proposal', id: result.proposal.id } : { kind: 'read' };
     render();
-    if (!result.notified && payload.message) panel.prepend(el('p', 'error', 'The proposal is open, but the comment to the reviewers could not be posted. Tell them yourself.'));
+    if (!result.notified && payload.message) panel.prepend(el('p', 'error', 'Sent · reviewers not notified · tell them yourself'));
   }, 'button primary'), note);
   out.push(form);
   return out;
@@ -791,15 +789,15 @@ function popupView(): HTMLElement[] {
     ? `Version ${v} · approved by ${f.approvals.map((a) => `${a.role} (${a.name})`).join(', ') || 'nobody on record'} · effective ${longDate(f.effectiveDate)}`
     : `Version ${v} in force`);
   const row = el('div', 'popup-row');
-  row.append(button(open.length ? `Open the board in a new tab · ${open.length} open` : 'Open the board in a new tab', () => void openBoard(), 'button primary'));
+  row.append(button(open.length ? `Open the board · ${open.length} open` : 'Open the board', () => void openBoard(), 'button primary'));
   const status = el('p', 'small', open.length
     ? open.map((p) => `${p.title}: ${p.scheduled ? `publishes ${longDate(p.scheduled.at)}` : reviewState(p).ready ? 'ready to publish' : `waiting on ${reviewState(p).pending.map(roleOf).join(' and ')}`}`).join(' · ')
-    : `No open proposals · version ${v} in force · to propose a change: Edit the page, make the change, press Close (not Publish), then open the board.`);
+    : 'No open proposals');
   // One line for the read receipt: the popup has a fixed height, so the full box lives on the board.
   const mine = (data!.acks ?? {})[data!.me.accountId];
   const ack = mine?.version === v ? el('p', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`) : button(`I’ve read version ${v}`, async () => { await act('ack', { version: v }, () => { data!.acks[data!.me.accountId] = { name: data!.me.displayName, version: v, at: new Date().toISOString() }; }); }, 'link');
   const decisions = data!.decisions?.length ?? 0;
-  if (decisions) status.append(document.createTextNode(` · ${decisions} decision${decisions === 1 ? '' : 's'} from Jira touch${decisions === 1 ? 'es' : ''} this page`));
+  if (decisions) status.append(document.createTextNode(` · ${decisions} Jira decision${decisions === 1 ? '' : 's'}`));
   return [inForce, row, status, ack];
 }
 

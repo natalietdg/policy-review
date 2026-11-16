@@ -5,7 +5,7 @@ Policy review is a Forge app for Confluence, built for Codegeist 2026 (Business 
 ## What is in the app
 
 - **Proposals**, a byline item on every page: which version is in force, "I've read version N" for readers, who last read an older version, and each proposal with where it stands.
-- **A proposal page** opens with its status: Waiting on HR, Ready to merge, Approved · publishes December 1, Merged as version 8. Then the reviewer's own sign-off box, the changes as before/after diffs, the sign-offs, and the merge.
+- **A proposal page** opens with its status: Waiting on HR, Ready to publish, Approved · publishes December 1, Published as version 8. Then the reviewer's own sign-off box, the changes as before/after diffs, the sign-offs, and the merge.
 - **Propose from a draft.** Tickable changes from your unpublished draft, or one sentence by hand. Reviewers are real accounts found by name. One page comment mentions them, in your words. A Why line goes into the page history at merge.
 - **Effective date.** A merge approved before its date is held and written by the app on that date, in the approver's timezone, with the same checks; it can be cancelled until then.
 - **Where did this sentence come from?** Pick a live sentence and read its receipt. Receipts also sit on the page as a content property, so they stay if the app goes.
@@ -82,6 +82,14 @@ One Slack app serves both apps:
 - This app's "Slack request URL", shown on that settings page, goes under **Interactivity** in the Slack app.
 - Petal for Jira's URL goes under **Slash Commands** (the `/decided` command belongs to Petal for Jira).
 - The same signing secret is saved on both admin pages.
+
+## How publishing works
+
+Approved proposals on one page form a queue in effective-date order. Each is written onto the version the one before it produced; sign-offs stand across that re-base, and only a sentence that is no longer on the page stops a publish. Rewording a proposal clears every sign-off.
+
+Approving from the Slack post counts as having read the changes, the same as scrolling past them on the board. Receipts are also kept on the page as a content property, so they stay if the app is removed.
+
+One Slack app serves this app and Petal for Jira: this app's URL goes under Interactivity, Petal for Jira's under Slash Commands, and the same signing secret is pasted on both admin pages.
 
 ## Jira
 

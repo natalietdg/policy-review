@@ -25,7 +25,6 @@ const readList = async (key) => (await storage.get(key)) ?? [];
 const who = (r) => r.role ? `${r.role} (${r.name})` : r.name;   // a reviewer with no role is named instead
 const names = (people) => people.map(who).join(', ');
 const slackPage = (p, title) => siteLink(`/wiki/pages/viewpage.action?pageId=${p.pageId}`, title);
-const number = (p) => p.id.split('-')[1];
 // The Slack post carries an Approve button; it works when the webhook belongs to a Slack app whose interactivity
 // URL is this app's web trigger. Pressing it approves as the paired reviewer, bound to the revision like on the board.
 // The button carries the revision it was posted for, so a press after the wording changed is refused, not applied.
@@ -38,10 +37,8 @@ const approveBlocks = async (text, p) => {
   return [
     { type: 'section', text: { type: 'mrkdwn', text } },
     ...p.changes.slice(0, SHOWN_CHANGES).map((c) => ({ type: 'section', text: { type: 'mrkdwn', text: `• ${c.newText}${c.oldText ? `\n    _was: ${c.oldText}_` : ''}` } })),
-    hidden
-      ? { type: 'section', text: { type: 'mrkdwn', text: `_+${hidden} more change${hidden === 1 ? '' : 's'} not shown here._ ${board ? `<${board}|Read all ${p.changes.length} on the board>` : 'Read all of them on the board'} before approving.` } }
-      : { type: 'context', elements: [{ type: 'mrkdwn', text: `All ${p.changes.length} change${p.changes.length === 1 ? ' is' : 's are'} above. Approving here counts as having read ${p.changes.length === 1 ? 'it' : 'them'}, the same as scrolling past ${p.changes.length === 1 ? 'it' : 'them'} on the board.` }] },
-    ...(hidden ? [] : [{ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: `Approve revision ${p.revision}` }, action_id: 'approve', value: `${p.pageId}|${p.id}|${p.revision}` }] }]),
+    ...(hidden ? [{ type: 'section', text: { type: 'mrkdwn', text: `+${hidden} more · ${board ? `<${board}|Read all ${p.changes.length} on the board>` : `Read all ${p.changes.length} on the board`}` } }] : []),
+    ...(hidden ? [] : [{ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Approve this wording' }, action_id: 'approve', value: `${p.pageId}|${p.id}|${p.revision}` }] }]),
   ];
 };
 const today = (tzOffsetMinutes = 0) => new Date(Date.now() - tzOffsetMinutes * 60000).toISOString().slice(0, 10);
@@ -253,9 +250,9 @@ resolver.define('propose', async ({ payload }) => {
     const mentions = reviewers.map((r) => mention(r.accountId)).join(' ');
     const told = notifiedUsers(proposal).map((n) => mention(n.accountId)).join(' ');
     const board = await homeUrl();
-    notified = await postComment(pageId, `<p>${encode(message.trim())}</p><p>Reviewers: ${mentions}</p>${told ? `<p>Also told: ${told}</p>` : ''}<p>Proposal ${number(proposal)}: ${encode(title)} · ${changes.length} change${changes.length === 1 ? '' : 's'} · open Proposals under the page title.${board ? ` Review it on the Policy review board: <a href="${board}">${board}</a>` : ''}</p>`);
+    notified = await postComment(pageId, `<p>${encode(message.trim())}</p><p>Reviewers: ${mentions}</p>${told ? `<p>Also told: ${told}</p>` : ''}<p>“${encode(title)}” · ${changes.length} change${changes.length === 1 ? '' : 's'}${board ? ` · <a href="${board}">${board}</a>` : ''}</p>`);
   }
-  const line = `${await slackPage(proposal, page.title)} · proposal ${number(proposal)} “${title}” by ${me.displayName} · ${changes.length} change${changes.length === 1 ? '' : 's'} · waiting on ${names(reviewers)}${effectiveDate ? ` · effective ${effectiveDate}` : ''}`;
+  const line = `${await slackPage(proposal, page.title)} · “${title}” by ${me.displayName} · ${changes.length} change${changes.length === 1 ? '' : 's'} · waiting on ${names(reviewers)}${effectiveDate ? ` · effective ${effectiveDate}` : ''}`;
   await notify(line, { blocks: await approveBlocks(line, proposal) });
   return { proposal, notified };
 });
@@ -281,7 +278,7 @@ resolver.define('ack', async ({ payload }) => {
 });
 
 // Every reviewer said yes; the next press is the proposer's, so the comment names the button.
-const readyComment = (p) => `<p>${mention(p.authorId)} every reviewer has approved “${encode(p.title)}”. Press ${p.effectiveDate ? 'Schedule the publish' : 'Publish'} on the board.</p>`;
+const readyComment = (p) => `<p>${mention(p.authorId)} “${encode(p.title)}” is approved · press Publish on the board</p>`;
 
 async function update(pageId, proposalId, fn) {
   const proposals = await readList(proposalsKey(pageId));
@@ -301,15 +298,18 @@ async function update(pageId, proposalId, fn) {
 resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p, proposals) => {
   const me = await currentUser();
   if (p.authorId !== me.accountId) return { error: 'Only the proposer can reword this proposal.' };
-  if (p.merged || p.scheduled || p.withdrawn) return { error: 'This proposal is already merged, scheduled or withdrawn.' };
+  if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   const { page, changes } = payload.changes ? { page: await readPage(p.pageId), changes: payload.changes } : await draftChanges(p.pageId);
   if (!changes.length) return { error: 'No unpublished changes to reword from.' };
   const reworded = revise(p, changes, new Date().toISOString());
   // New sentences, new clashes: this proposal's list from scratch, and its entry on the others replaced.
   const list = withClashes(proposals.map((x) => (x.id === p.id ? reworded : x)), p.id);
   const next = list.find((x) => x.id === p.id);
-  if (next.reviewers.length) await postComment(p.pageId, `<p>${next.reviewers.map((r) => mention(r.accountId)).join(' ')} “${encode(p.title)}” is reworded, now revision ${next.revision}: ${changes.length} change${changes.length === 1 ? '' : 's'}. Every approval is reset, so please review it again under Proposals, or on the Policy review board.</p>`);
-  const line = `${await slackPage(p, page.title)} · proposal ${number(p)} “${p.title}” reworded, now revision ${next.revision} · everyone is asked again · waiting on ${names(next.reviewers)}`;
+  if (next.reviewers.length) {
+    const board = await homeUrl();
+    await postComment(p.pageId, `<p>${next.reviewers.map((r) => mention(r.accountId)).join(' ')} “${encode(p.title)}” was reworded · ${changes.length} change${changes.length === 1 ? '' : 's'} · please approve again${board ? `: <a href="${board}">${board}</a>` : ' on the board'}</p>`);
+  }
+  const line = `${await slackPage(p, page.title)} · “${p.title}” reworded · waiting on ${names(next.reviewers)}`;
   await notify(line, { blocks: await approveBlocks(line, next) });
   return { proposal: next, proposals: list };
 }));
@@ -327,8 +327,8 @@ resolver.define('withdraw', async ({ payload }) => update(payload.pageId, payloa
     await storage.set(SCHEDULED, queue.filter((q) => q.proposalId !== p.id));
     await tellJira(p, page, { state: 'cancelled', version: page.version + 1, at, by: me.displayName }, api.asUser());
   }
-  await postComment(p.pageId, `<p>${mention(me.accountId)} withdrew proposal ${number(p)} “${encode(p.title)}”.</p>`);
-  await notify(`${await slackPage(p, page.title)} · proposal ${number(p)} “${p.title}” withdrawn by ${me.displayName}${p.scheduled ? ` · the publish on ${p.scheduled.at} is cancelled` : ''}`);
+  await postComment(p.pageId, `<p>${mention(me.accountId)} withdrew “${encode(p.title)}”.</p>`);
+  await notify(`${await slackPage(p, page.title)} · “${p.title}” withdrawn by ${me.displayName}${p.scheduled ? ` · the publish on ${p.scheduled.at} is cancelled` : ''}`);
   return { proposal: next };
 }));
 
@@ -340,17 +340,17 @@ resolver.define('object', async ({ payload }) => update(payload.pageId, payload.
   if (!reviewer) return { error: 'Only a named reviewer can object to this proposal.' };
   const reason = (payload.reason ?? '').trim();
   if (!reason) return { error: 'Say why, in one line.' };
-  if (p.merged || p.scheduled || p.withdrawn) return { error: 'This proposal is already merged, scheduled or withdrawn.' };
+  if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   const next = object(p, reviewer, reason, new Date().toISOString());
-  if (p.authorId && p.authorId !== 'rovo') await postComment(p.pageId, `<p>${mention(p.authorId)} ${encode(reviewer.role)} (${encode(reviewer.name)}) objects to “${encode(p.title)}”: ${encode(reason)}. The merge waits until it is withdrawn or the wording is revised.</p>`);
-  await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · proposal ${number(p)} “${p.title}” · objection from ${names([reviewer])}: ${reason}`);
+  if (p.authorId && p.authorId !== 'rovo') await postComment(p.pageId, `<p>${mention(p.authorId)} ${encode(reviewer.role)} (${encode(reviewer.name)}) objects to “${encode(p.title)}”: ${encode(reason)}</p>`);
+  await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · “${p.title}” · objection from ${names([reviewer])}: ${reason}`);
   return { proposal: next };
 }));
 resolver.define('withdrawObjection', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const me = await currentUser();
   if (!p.objections?.[me.accountId]) return { error: 'You have no objection on this proposal.' };
   const next = withdrawObjection(p, me.accountId);
-  await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · proposal ${number(p)} “${p.title}” · objection withdrawn by ${me.displayName}`);
+  await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · “${p.title}” · objection withdrawn by ${me.displayName}`);
   return { proposal: next };
 }));
 resolver.define('approve', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
@@ -361,7 +361,7 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
   // The last approval is the moment the proposer waits for; say so on the page, once, mentioning them.
   const state = reviewState(next);
   if (state.ready && p.authorId && p.authorId !== 'rovo') await postComment(p.pageId, readyComment(p));
-  await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · proposal ${number(p)} “${p.title}” approved by ${names([reviewer])} · ${state.ready ? `ready to merge${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}` : `still waiting on ${names(state.pending)}`}`);
+  await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · “${p.title}” approved by ${names([reviewer])} · ${state.ready ? `ready to publish${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}` : `still waiting on ${names(state.pending)}`}`);
   return { proposal: next };
 }));
 
@@ -375,7 +375,7 @@ async function tellAudience(p, page, merged, client) {
   const told = notifiedUsers(p).filter((n) => !audience.some((a) => a.accountId === n.accountId));
   if (!audience.length && !told.length) return [];
   try {
-    await postComment(p.pageId, `<p>${[...audience, ...told].map((a) => mention(a.accountId)).join(' ')} version ${merged.version} of “${encode(page.title)}” is in force${p.effectiveDate ? ` from ${p.effectiveDate}` : ''}: “${encode(p.title)}”. Please read it, then press “I've read version ${merged.version}” in the byline popup on this page, or on the Policy review board.</p>`, client);
+    await postComment(p.pageId, `<p>${[...audience, ...told].map((a) => mention(a.accountId)).join(' ')} version ${merged.version} of “${encode(page.title)}” is in force${p.effectiveDate ? ` from ${p.effectiveDate}` : ''}: “${encode(p.title)}” · press “I've read version ${merged.version}” on this page</p>`, client);
   } catch { /* the merge is done; telling the audience is best effort */ }
   return audience;
 }
@@ -396,7 +396,7 @@ async function writeMerge(p, page, by, client) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${p.pageId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `${p.title}${p.reason ? ` · ${p.reason}` : ''} · proposal ${p.id.split('-')[1]}, approved by ${names(reviewState(p).approved) || 'nobody'}, effective ${p.effectiveDate ?? 'on merge'}` } }),
+    body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `${p.title}${p.reason ? ` · ${p.reason}` : ''} · proposal ${p.id.split('-')[1]}, approved by ${names(reviewState(p).approved) || 'nobody'}, effective ${p.effectiveDate ?? 'on publish'}` } }),
   });
   if (!res.ok) return { error: `Confluence ${res.status} writing the page` };
   const written = await res.json();
@@ -407,7 +407,7 @@ async function writeMerge(p, page, by, client) {
   await writeReceiptsProperty(p.pageId, receipts, client);
   await tellJira(p, page, { state: 'published', version: merged.version, at: merged.at, by: merged.by }, client);
   const audience = await tellAudience(p, page, merged, client);
-  await notify(`${await slackPage(p, page.title)} is now version ${merged.version} · “${p.title}” · approved by ${names(reviewState(p).approved)} · effective ${p.effectiveDate ?? 'now'} · merged by ${by.displayName}${audience.length ? ` · must read: ${audience.map((a) => a.name).join(', ')}` : ''}`);
+  await notify(`${await slackPage(p, page.title)} is now version ${merged.version} · “${p.title}” · approved by ${names(reviewState(p).approved)} · effective ${p.effectiveDate ?? 'now'} · published by ${by.displayName}${audience.length ? ` · must read: ${audience.map((a) => a.name).join(', ')}` : ''}`);
   return { proposal: { ...p, scheduled: null, merged }, draftDiscarded: merged.draftDiscarded };
 }
 
@@ -416,7 +416,7 @@ async function writeMerge(p, page, by, client) {
 const movedError = (p, page, conflicts) => `The page moved to version ${page.version} since this proposal was written against version ${p.baseVersion}, and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} it changes ${conflicts.length === 1 ? 'is' : 'are'} no longer there. Reword it from your draft.`;
 resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.proposalId, async (stored) => {
   const { ready } = reviewState(stored);
-  if (!ready) return { error: 'Not every reviewer has approved this revision.' };
+  if (!ready) return { error: 'Not every reviewer has approved this wording.' };
   const [page, me] = await Promise.all([readPage(stored.pageId), currentUser()]);
   const { proposal: p, conflicts } = rebaseClean(stored, page);
   if (conflicts.length) return { error: movedError(stored, page, conflicts), conflicts };
@@ -427,7 +427,7 @@ resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.p
     await storage.set(SCHEDULED, [...queue.filter((q) => q.proposalId !== p.id), { pageId: p.pageId, proposalId: p.id }]);
     // Jira hears now, not on the date: the version it will become is the next one, unless the page moves first.
     await tellJira(p, page, { state: 'scheduled', version: page.version + 1, at, by: me.displayName }, api.asUser());
-    await notify(`${await slackPage(p, page.title)} · proposal ${number(p)} “${p.title}” approved by everyone · publishes ${p.effectiveDate} · version ${page.version} stays until then`);
+    await notify(`${await slackPage(p, page.title)} · “${p.title}” approved by everyone · publishes ${p.effectiveDate}`);
     return { proposal: { ...p, scheduled: { at: p.effectiveDate, since: at, by: me.displayName, byId: me.accountId, tzOffsetMinutes: tz } } };
   }
   return writeMerge(p, page, me, api.asUser());
@@ -461,9 +461,9 @@ export async function remindAudiences() {
       const page = await readPage(pageId, api.asApp());
       const unread = audience.filter((p) => acks?.[p.accountId]?.version !== page.version);
       if (!unread.length) { await storage.set(stageKey, true); continue; }
-      const whenText = stage === 'due' ? 'is due today' : `is due ${review.dueDate}`;
-      await postComment(pageId, `<p>${unread.map((p) => mention(p.accountId)).join(' ')} reading version ${page.version} of “${encode(page.title)}” ${whenText}. Press “I've read version ${page.version}” in the byline popup or on the Policy review board.</p>`, api.asApp());
-      await notify(`${await siteLink(`/wiki/pages/viewpage.action?pageId=${pageId}`, page.title)} · must read ${whenText} · still to read: ${unread.map((p) => p.name).join(', ')}`);
+      const dueText = stage === 'due' ? 'today' : review.dueDate;
+      await postComment(pageId, `<p>${unread.map((p) => mention(p.accountId)).join(' ')} “${encode(page.title)}” version ${page.version} · read by ${dueText} · press “I've read version ${page.version}” on this page</p>`, api.asApp());
+      await notify(`${await siteLink(`/wiki/pages/viewpage.action?pageId=${pageId}`, page.title)} · must read is due ${dueText} · still to read: ${unread.map((p) => p.name).join(', ')}`);
       await storage.set(stageKey, true);
     } catch { /* one page's reminder failing must not stop the others */ }
   }
@@ -531,7 +531,7 @@ export async function slackEvents(request) {
   const check = await verifySlack(request);
   if (!check.ok) return plain(check.status, check.reason);
   const form = parseForm(request.body);
-  if (!form.payload) return slackResponse('Policy review listens for the Approve button; a proposal starts from a page draft in Confluence.');
+  if (!form.payload) return slackResponse('This app only answers the Approve button.');
   const payload = JSON.parse(form.payload);
   const action = payload.actions?.[0];
   if (payload.type !== 'block_actions' || action?.action_id !== 'approve') return plain(200, '');
@@ -561,10 +561,10 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   if (!p) return { error: 'That proposal no longer exists.' };
   const reviewer = p.reviewers.find((r) => r.accountId === person.accountId);
   if (!reviewer) return { error: `Only a named reviewer can approve. Reviewers: ${names(p.reviewers)}.` };
-  if (p.merged || p.scheduled || p.withdrawn) return { error: 'This proposal is already merged, scheduled or withdrawn.' };
+  if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   if (revision !== p.revision) {
     const board = await homeUrl();
-    return { error: `The wording changed since this was posted (now revision ${p.revision}). Read the current proposal ${board ? `<${board}|on the board>` : 'on the board'} before approving.` };
+    return { error: `The wording changed since this was posted. Read the current wording ${board ? `<${board}|on the board>` : 'on the board'} before approving.` };
   }
   const next = approve(p, reviewer, new Date().toISOString());
   proposals[i] = next;
@@ -572,7 +572,7 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   const state = reviewState(next);
   const page = await readPage(pageId, api.asApp());
   if (state.ready && p.authorId && p.authorId !== 'rovo') await postComment(pageId, readyComment(p), api.asApp());
-  const line = `${await slackPage(p, page.title)} · proposal ${number(p)} “${p.title}” approved by ${names([reviewer])} from Slack · ${state.ready ? `ready to merge${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}` : `still waiting on ${names(state.pending)}`}`;
+  const line = `${await slackPage(p, page.title)} · “${p.title}” approved by ${names([reviewer])} from Slack · ${state.ready ? `ready to publish${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}` : `still waiting on ${names(state.pending)}`}`;
   await notify(line, { skipSlack: true });
   return { line };
 }
@@ -597,6 +597,6 @@ export async function draftProposal(payload) {
   const proposals = await readList(proposalsKey(pageId));
   const proposal = newProposal({ id: `${pageId}-${proposals.length + 1}`, pageId, baseVersion: page.version, title: reason ? reason.slice(0, 80) : 'Draft from Rovo', author: 'Rovo', authorId: 'rovo', changes: [{ oldText: oldText ?? null, newText }], reviewers: [], effectiveDate: null, reason, held: true, at: new Date().toISOString() });
   await storage.set(proposalsKey(pageId), [...proposals, proposal]);
-  await notify(`${await slackPage(proposal, page.title)} · Rovo drafted proposal ${number(proposal)}${reason ? ` “${reason.slice(0, 80)}”` : ''} · held until a person edits it and names reviewers`);
+  await notify(`${await slackPage(proposal, page.title)} · AI draft${reason ? ` “${reason.slice(0, 80)}”` : ''} · no reviewers yet`);
   return { id: proposal.id, held: true, message: `Draft ${proposal.id} is held for human review on page ${page.title}.` };
 }
