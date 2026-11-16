@@ -310,6 +310,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .sign-row .avatar { width: 20px; height: 20px; font-size: 9px; }
 .jumps a { color: var(--brand); text-decoration: none; margin-right: 8px; }
 .picked-q { display: block; font-style: italic; margin: 0 0 8px; }
+.clash-title { color: var(--brand); text-decoration: none; font-weight: 600; }
 .rail .form input, .rail .form textarea { font-size: 13px; }
 
 @media print { .board { display: block; } .board-nav, .modes, .rail .button, .rail .link, .crumbs { display: none !important; } .rail { position: static; } .changed { break-inside: avoid; } }
