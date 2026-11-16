@@ -387,13 +387,24 @@ function boardView(): HTMLElement[] {
   if (railWarning) rail.append(railWarning);
   const picker = el('div', 'rail-block');
   picker.append(el('p', 'label', `${page.title} · version ${page.version} in force`));
+  // The rail head in three groups: the page as it stands, the proposals that are still moving, and the action.
+  // Published and withdrawn proposals fold under Past so their titles do not read as features.
   const modes = el('div', 'modes');
   modes.append(button('Read', () => { boardMode = { kind: 'read' }; render(); }, `tab${boardMode.kind === 'read' ? ' on' : ''}`));
   const held = data.proposals.filter((x) => x.held && !x.merged);
   const viewing = boardMode.kind === 'proposal' ? boardMode.id : '';
-  const modeName = (p: Proposal): string => p.merged ? `${p.title} · published` : p.withdrawn ? `${p.title} · withdrawn` : p.held ? `${p.title} · held` : p.title;
-  for (const p of data.proposals.filter((x) => !x.held || showHeld || x.id === viewing)) modes.append(button(modeName(p), () => { boardMode = { kind: 'proposal', id: p.id }; picked = null; render(); }, `tab${boardMode.kind === 'proposal' && boardMode.id === p.id ? ' on' : ''}`));
-  modes.append(button('Propose a change', () => { boardMode = { kind: 'propose' }; picked = null; draft = null; compose = null; render(); }, `tab${boardMode.kind === 'propose' ? ' on' : ''}`));
+  const tabFor = (p: Proposal, suffix: string): HTMLButtonElement => button(suffix ? `${p.title} · ${suffix}` : p.title, () => { boardMode = { kind: 'proposal', id: p.id }; picked = null; render(); }, `tab${boardMode.kind === 'proposal' && boardMode.id === p.id ? ' on' : ''}`);
+  const stateWord = (p: Proposal): string => p.scheduled ? `publishes ${longDate(p.scheduled.at)}` : p.held ? 'AI draft' : reviewState(p).ready ? 'ready to publish' : `waiting on ${reviewState(p).pending.map(roleOf).join(', ')}`;
+  const live = data.proposals.filter((x) => isOpen(x) && (!x.held || showHeld || x.id === viewing));
+  const past = data.proposals.filter((x) => !isOpen(x));
+  if (live.length) { modes.append(el('p', 'modes-label', 'Open')); for (const p of live) modes.append(tabFor(p, stateWord(p))); }
+  if (past.length) {
+    const fold = el('details', 'past'); if (past.some((p) => p.id === viewing)) fold.open = true;
+    fold.append(el('summary', undefined, `Past · ${past.length}`));
+    for (const p of past) fold.append(tabFor(p, p.merged ? `published as version ${p.merged.version}` : 'withdrawn'));
+    modes.append(fold);
+  }
+  modes.append(button('Propose a change', () => { boardMode = { kind: 'propose' }; picked = null; draft = null; compose = null; render(); }, `tab propose${boardMode.kind === 'propose' ? ' on' : ''}`));
   picker.append(modes);
   if (held.length) picker.append(button(showHeld ? 'Hide held drafts' : `Show held drafts (${held.length})`, () => { showHeld = !showHeld; render(); }, 'link'));
   if (boardMode.kind === 'proposal') picker.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
@@ -419,7 +430,7 @@ function boardView(): HTMLElement[] {
 const queueOf = (): QueueItem[] => (demo() ? queueFor(data!.proposals) : data!.queue ?? []);
 function queueBlock(): HTMLElement | null {
   const queue = queueOf();
-  if (!queue.length) return null;
+  if (queue.length < 2) return null;
   const block = el('div', 'rail-block');
   block.append(el('p', 'label', `Queue · ${queue.length}`));
   block.append(el('p', undefined, queue.map((q) => `${q.title} · ${longDate(q.effectiveDate)}`).join(', then ')));
