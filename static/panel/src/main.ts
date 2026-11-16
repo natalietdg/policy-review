@@ -371,6 +371,27 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
 }
 // What a changed sentence carries beyond its text: the proposer's why, everyone's verdicts, and for a pending approver
 // the four moves. A ticked sentence folds to one line. The proposer gets "Use this wording" on a suggestion.
+// Petal's shapes: a lozenge for a state, a card head (lozenge + byline), folded rows (TAG · one line), related rows.
+const lozenge = (text: string, kind: string): HTMLElement => el('span', `lozenge lz-${kind}`, text);
+const cardHead = (state: HTMLElement, byline: string): HTMLElement => { const h = el('div', 'card-head'); h.append(state, el('span', 'date', byline)); return h; };
+const rows = (specs: ([string, Node | string] | null)[]): HTMLElement => {
+  const box = el('div', 'rows');
+  for (const spec of specs) { if (!spec) continue; const row = el('div', 'row'); row.append(el('span', 'row-tag', spec[0]), typeof spec[1] === 'string' ? el('span', undefined, spec[1]) : spec[1]); box.append(row); }
+  return box;
+};
+const relatedRow = (head: (Node | string)[], right: string, sub?: Node | string): HTMLElement => {
+  const row = el('div', 'related-row');
+  const h = el('p', 'related-head'); for (const x of head) h.append(typeof x === 'string' ? document.createTextNode(x) : x);
+  row.append(h, el('span', 'related-relation small', right));
+  if (sub) { const sl = el('span', 'related-state small'); if (typeof sub === 'string') sl.textContent = sub; else sl.append(sub); row.append(sl); }
+  return row;
+};
+// The state of a change as a lozenge: one word, one colour.
+const stateLozenge = (p: Proposal): HTMLElement => {
+  const { ready, objected } = reviewState(p) as unknown as { ready: boolean; objected: Reviewer[] };
+  return p.merged ? lozenge(`Published · v${p.merged.version}`, 'decided') : p.withdrawn ? lozenge('Withdrawn', 'neutral') : p.scheduled ? (p.scheduled.error ? lozenge('Publish stopped', 'blocked') : lozenge(`Publishes ${longDate(p.scheduled.at)}`, 'decided'))
+    : p.held ? lozenge('AI draft', 'neutral') : objected.length ? lozenge('Objection', 'blocked') : ready ? lozenge('Ready to publish', 'decided') : p.stale ? lozenge('Behind the page', 'warn') : lozenge('Waiting', 'open');
+};
 function sentenceReview(wrap: HTMLElement, p: Proposal, i: number): void {
   const me = data!.me;
   if (p.reason) wrap.append(el('p', 'why', `Why · ${p.reason}`));
@@ -380,7 +401,7 @@ function sentenceReview(wrap: HTMLElement, p: Proposal, i: number): void {
     const v = p.verdicts?.[r.accountId];
     const mine = v && v.revision === p.revision ? v.sentences[String(i)] : undefined;
     if (!mine || r.accountId === me.accountId) continue;
-    chips.append(el('span', `chip verdict-${mine.verdict}`, `${roleOf(r)} · ${label(mine)}`));
+    const chip = el('span', 'verdict'); chip.append(lozenge(roleOf(r), mine.verdict === 'ok' ? 'decided' : mine.verdict === 'no' ? 'blocked' : mine.verdict === 'wording' ? 'open' : 'neutral'), document.createTextNode(` ${label(mine)}`)); chips.append(chip);
   }
   if (chips.childElementCount) wrap.append(chips);
   const isAuthor = p.authorId === me.accountId;
@@ -548,13 +569,12 @@ function integrityBanner(): HTMLElement | null {
 function decisionsBlock(): HTMLElement {
   const block = el('div', 'rail-block');
   const list = data!.decisions ?? [];
-  block.append(el('p', 'label', `Decisions touching this page · ${list.length}`));
+  block.append(el('p', 'label', `Jira decisions · ${list.length}`));
   if (!list.length) block.append(el('p', 'small', 'None yet'));
+  // One decision per row: the issue, what was decided, who and when.
   for (const d of list.slice(-5).reverse()) {
-    const p = el('p', 'small');
-    const a = el('a', undefined, d.issueKey); a.href = `${siteUrl}/browse/${d.issueKey}`; a.target = '_blank'; a.rel = 'noopener';
-    p.append(a, document.createTextNode(` · ${d.text} · ${d.by} · ${longDate(d.at.slice(0, 10))}`));
-    block.append(p);
+    const a = el('a', 'key', d.issueKey); a.href = `${siteUrl}/browse/${d.issueKey}`; a.target = '_blank'; a.rel = 'noopener';
+    block.append(relatedRow([a, ' ', lozenge('Decided', 'decided')], `${d.by} · ${longDate(d.at.slice(0, 10))}`, d.text.replace(/^decided:\s*/i, '')));
   }
   return block;
 }
@@ -709,14 +729,14 @@ function proposalRail(p: Proposal): HTMLElement[] {
     if (!mine || !isOpen(p) || p.held) return null;
     const box = el('div', 'rail-block review');
     if (selfBlocked) {
-      box.append(el('p', 'label', 'Your approval'), el('p', undefined, `You proposed this · ${p.reviewers.filter((r) => r.accountId !== me.accountId).map(roleOf).join(' and ')} decide`));
+      box.append(cardHead(lozenge('Your approval', 'neutral'), 'you proposed this'), el('p', 'small', `${p.reviewers.filter((r) => r.accountId !== me.accountId).map(roleOf).join(' and ')} decide`));
       return box;
     }
     const myObjection = p.objections?.[me.accountId];
     const myApproval = p.approvals[me.accountId];
     if (!myObjection && !pending.some((r) => r.accountId === me.accountId)) return null;
     const note = el('p', 'small');
-    box.append(el('p', 'label', `Your approval · ${roleOf(mine)}`));
+    box.append(cardHead(lozenge('Your approval', 'open'), roleOf(mine)));
     if (myObjection) box.append(el('p', undefined, `You objected · ${when(myObjection.at)} · “${myObjection.reason}”`));
     else if (myApproval && myApproval.revision !== p.revision) box.append(el('p', undefined, 'You approved the earlier wording'));
     const prog = reviewProgress(p, me.accountId);
@@ -748,20 +768,21 @@ function proposalRail(p: Proposal): HTMLElement[] {
   // Change: the state, the facts, and for the proposer the catch-up and their two moves.
   const changeBlock = (lead: boolean): HTMLElement => {
     const box = el('div', lead ? 'rail-block status' : 'rail-block');
-    box.append(el('p', 'label', 'Change'), el('h2', 'rail-title', stateText));
-    const kv = el('dl', 'kv');
-    const row = (k: string, v: string | HTMLElement): void => { kv.append(el('dt', undefined, k)); const dd = el('dd'); if (typeof v === 'string') dd.textContent = v; else dd.append(v); kv.append(dd); };
-    row('By', `${p.author} · ${when(p.createdAt)}`);
-    if (p.draftedBy) row('Drafted by', p.draftedBy);
-    if (p.reason) row('Why', p.reason);
-    row('Effective', longDate(p.effectiveDate));
-    const show = el('a', undefined, `Show ${changeCount(p.changes.length)}`); show.href = '#change-0';
+    box.append(cardHead(stateLozenge(p), `${p.author} · ${when(p.createdAt)}`));
+    box.append(el('h2', 'card-title', p.title));
+    const show = el('a', 'row-link', `Show ${changeCount(p.changes.length)}`); show.href = '#change-0';
     show.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('change-0')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
-    row('On the page', show);
-    if (ahead.length) { const ul = el('ul', 'plain'); for (const q of ahead) ul.append(el('li', undefined, `“${q.title}” · ${longDate(q.effectiveDate)}`)); row('After', ul); }
     const behind = p.stale && isOpen(p) && !p.scheduled;
-    if (behind) row('Page', `now version ${page.version}`);
-    box.append(kv);
+    const afterList = ahead.length ? (() => { const ul = el('span'); ul.textContent = ahead.map((q) => `“${q.title}” · ${longDate(q.effectiveDate)}`).join(' · '); return ul; })() : null;
+    box.append(rows([
+      pending.length && !ready && isOpen(p) && !p.scheduled ? ['Waiting on', pending.map(roleOf).join(', ')] : null,
+      p.reason ? ['Why', p.reason] : null,
+      ['Effective', longDate(p.effectiveDate)],
+      ['Sentences', show],
+      p.draftedBy ? ['Drafted by', p.draftedBy] : null,
+      afterList ? ['After', afterList] : null,
+      behind ? ['Page', `now version ${page.version}`] : null,
+    ]));
     if (behind && isAuthor) box.append(button(`Catch up to version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; }); if (err) mnote.textContent = err; }));
     // The proposer's two moves while it is open: reword it from the page draft, or take it back.
     if (isAuthor && isOpen(p) && !p.scheduled) {
@@ -790,21 +811,19 @@ function proposalRail(p: Proposal): HTMLElement[] {
     const clashes = (p.clashes ?? []).filter((c) => live.has(c.proposalId));
     if (!clashes.length || p.merged || p.withdrawn) return null;
     const box = el('div', 'rail-block warn');
-    box.append(el('p', 'label', 'Conflict'));
+    box.append(cardHead(lozenge('Conflict', 'warn'), 'same sentence'));
     const cnote = el('p', 'small');
     for (const c of clashes) {
-      const line = el('p'); const open = el('a', 'clash-title', `“${c.title}”`); open.href = '#';
+      const open = el('a', 'key', `“${c.title}”`); open.href = '#';
       open.addEventListener('click', (e) => { e.preventDefault(); boardMode = { kind: 'proposal', id: c.proposalId }; render(); });
-      line.append(open, document.createTextNode(' also changes this sentence'));
-      box.append(line, el('q', 'picked-q', c.sentence));
-      if (c.kept) box.append(el('p', 'small', `Kept · ${when(c.kept)}`));
-      else if (isAuthor && isOpen(p) && !p.scheduled) {
+      box.append(relatedRow([open], c.kept ? `kept ${when(c.kept)}` : isAuthor ? '' : `${p.author.split(' ')[0]} decides`, el('q', 'picked-q', c.sentence)));
+      if (!c.kept && isAuthor && isOpen(p) && !p.scheduled) {
         const actions = el('div', 'compose-actions');
         actions.append(
           button('Drop my sentence', async () => { const err = await act('resolveClash', { proposalId: p.id, otherId: c.proposalId, action: 'drop' }, () => { p.changes = p.changes.filter((x) => x.oldText !== c.sentence); p.revision += 1; p.approvals = {}; p.clashes = (p.clashes ?? []).filter((x) => x.proposalId !== c.proposalId); }); if (err) cnote.textContent = err; }),
           button('Keep mine', async () => { const err = await act('resolveClash', { proposalId: p.id, otherId: c.proposalId, action: 'keep' }, () => { c.kept = new Date().toISOString(); }); if (err) cnote.textContent = err; }, 'link'));
         box.append(actions);
-      } else box.append(el('p', 'small', `${p.author} decides`));
+      }
     }
     box.append(cnote);
     return box;
@@ -814,16 +833,13 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const approvalsBlock = (): HTMLElement => {
     const box = el('div', 'rail-block');
     box.append(el('p', 'label', `Approvals · ${approved.length} of ${p.reviewers.length}`));
-    const list = el('ul', 'people');
     for (const r of p.reviewers) {
       const a = p.approvals[r.accountId]; const o = p.objections?.[r.accountId];
-      const li = el('li', o ? 'error' : a?.revision === p.revision ? 'ok' : undefined);
       const pr = reviewProgress(p, r.accountId);
-      const partial = pr.reviewed ? `${pr.reviewed} of ${pr.total}${pr.wording ? ` · ${pr.wording} suggestion${pr.wording === 1 ? '' : 's'}` : ''}${pr.no ? ` · ${pr.no} not this` : ''}` : 'waiting';
-      li.append(el('span', 'mark', o ? '✗' : a?.revision === p.revision ? '✓' : '○'), el('span', undefined, `${r.name} · ${roleOf(r)} · ${o ? `objected: “${o.reason}”` : a?.revision === p.revision ? `approved ${when(a.at)}${a.via === 'slack' ? ' from Slack' : ''}` : a ? `approved earlier wording · ${partial}` : partial}`));
-      list.append(li);
+      const state = o ? lozenge('Objected', 'blocked') : a?.revision === p.revision ? lozenge('Approved', 'decided') : a ? lozenge('Earlier wording', 'warn') : pr.reviewed ? lozenge(`${pr.reviewed} of ${pr.total}`, 'next') : lozenge('Waiting', 'open');
+      const sub = o ? `“${o.reason}”` : a?.revision === p.revision ? `${when(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}` : [pr.wording ? `${pr.wording} suggestion${pr.wording === 1 ? '' : 's'}` : '', pr.no ? `${pr.no} not this` : '', pr.asked ? `${pr.asked} question${pr.asked === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+      box.append(relatedRow([el('span', 'key', r.name), ' ', state], roleOf(r), sub || undefined));
     }
-    box.append(list);
     box.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
     return box;
   };
@@ -1088,10 +1104,10 @@ function topBar(): HTMLElement {
   const drafts = data!.proposals.filter((x) => x.held && !x.merged && !x.withdrawn);
   const past = data!.proposals.filter((x) => !isOpen(x));
   for (const p of live) chips.append(tabFor(p, stateWord(p)));
-  for (const p of drafts) chips.append(button(`“${short(p.title)}” · AI draft · pick approvers`, () => adoptDraft(p), 'tab draft'));
+  for (const p of drafts) { const b = button('', () => adoptDraft(p), 'tab draft'); b.append(lozenge('AI draft', 'neutral'), document.createTextNode(` “${short(p.title)}” · pick approvers`)); chips.append(b); }
   if (past.length) {
     const fold = el('details', 'past'); if (past.some((p) => p.id === viewing)) fold.open = true;
-    fold.append(el('summary', undefined, `Past · ${past.length}`));
+    const sum = el('summary'); sum.append(document.createTextNode('Past'), el('span', 'count', String(past.length))); fold.append(sum);
     for (const p of past) fold.append(tabFor(p, p.merged ? `published as version ${p.merged.version}` : 'withdrawn'));
     chips.append(fold);
   }

@@ -436,3 +436,29 @@ ul.people li.error { color: #ae2a19; }
 .button.fill::before { content: ''; position: absolute; inset: 0; width: var(--fill, 0%); background: rgba(255,255,255,0.22); transition: width 300ms; }
 .button.fill:disabled { opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) { .strip .seg, .changed, .button.fill::before { transition: none; } }
+.decision { display: grid; gap: 2px; padding: 6px 0; border-top: 1px solid var(--line); }
+.decision:first-of-type { border-top: 0; padding-top: 0; }
+.decision-key { font: 600 12px/16px var(--ui); color: var(--brand); text-decoration: none; }
+.decision-text { margin: 0; font-size: 14px; line-height: 20px; }
+/* ---- Petal's shapes, shared with Petal for Jira: card head, title, folded rows, related rows. */
+.date { color: var(--faint); font-size: 12px; }
+.card-title { margin: 0 0 6px; font: 600 15px/20px var(--ui); overflow-wrap: anywhere; text-wrap: balance; }
+.rows { display: grid; margin-top: 6px; border-top: 1px solid var(--line); }
+.row { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 18px; }
+.row-tag { flex: 0 0 76px; font: 600 11px/18px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; color: var(--faint); }
+.row-link { color: var(--brand); text-decoration: none; }
+.rail-block.status .rows, .rail-block.status .row { border-color: rgba(9, 30, 66, 0.14); }
+.rail-block.status .row-tag { color: var(--next-muted); }
+.related-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.related-row:first-of-type { border-top: 0; }
+.related-head { margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; font-size: 13px; }
+.related-head .key { color: var(--fg); text-decoration: none; font-weight: 600; }
+.related-head a.key { color: var(--brand); }
+.related-relation { align-self: start; white-space: nowrap; color: var(--faint); }
+.related-state { grid-column: 1 / -1; color: var(--muted); }
+.related-state .picked-q { margin: 0; }
+.verdicts .verdict { font-size: 12px; color: var(--muted); display: inline-flex; gap: 4px; align-items: center; }
+.tab.draft .lozenge { margin-right: 4px; }
+.past summary .count { margin-left: 6px; padding: 1px 6px; border-radius: 8px; background: var(--chip); color: var(--muted); font-size: 11px; font-weight: 700; }
+.verdicts .verdict { align-items: baseline; flex-wrap: wrap; }
+.verdicts .verdict .lozenge { flex: none; }
