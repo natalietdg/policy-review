@@ -6,8 +6,8 @@ modules:
         function: resolver
       viewportContainer: popup
       viewportSize: medium
-      title: Proposals
-      tooltip: Where this page's proposals stand, and the board where they are
+      title: Changes
+      tooltip: Where this page's changes stand, and the board where they are
         reviewed in place.
   confluence:globalPage:
     - key: policy-board
@@ -25,23 +25,23 @@ modules:
   rovo:agent:
     - key: policy-review-agent
       name: Policy review
-      description: Drafts a proposal for an exact wording change on a page people are bound by, such as a policy, terms, an SOP or a contract.
+      description: Drafts a change to an exact sentence on a page people are bound by, such as a policy, terms, an SOP or a contract.
         Drafts are held until a person reviews them; the agent never merges.
       prompt: |
         You help people propose precise wording changes to a Confluence page people are bound by (a policy, terms, an SOP, a contract) using the draft-proposal action.
         Always quote the exact current sentence you would replace and the exact new sentence. Never claim a change is approved or in force.
         A draft you create is held for human review; say so.
       conversationStarters:
-        - Draft a proposal to change a sentence on this page
-        - What proposals are waiting on this page?
+        - Draft a change to a sentence on this page
+        - What changes are waiting on this page?
       actions:
         - draft-proposal
   action:
     - key: draft-proposal
-      name: Draft a held proposal for a page
+      name: Draft a held change for a page
       function: draftProposal
       actionVerb: CREATE
-      description: Creates a proposal that replaces one exact sentence of a page with
+      description: Creates a held change that replaces one exact sentence of a page with
         another. It is held until a person reviews it.
       inputs:
         pageId:
