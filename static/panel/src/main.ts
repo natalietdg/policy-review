@@ -562,8 +562,6 @@ function sentenceReview(wrap: HTMLElement, p: Proposal, i: number): void {
     if (err) { note.textContent = err; return; }
     const fresh = data!.proposals.find((x) => x.id === p.id) ?? p;
     if (hadApproved && !fresh.approvals[mineId]) { say('Your approval is taken back · tick every sentence to approve again'); render(); }
-    // On one column the approve button sits under the whole page; the last tick brings it into view.
-    if (verdict === 'ok' && allOk(fresh, mineId) && window.innerWidth <= 900) document.querySelector('.rail-block.review')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
   if (myVerdict) {
     wrap.classList.add(`mine-${myVerdict.verdict}`);
@@ -615,6 +613,8 @@ function progressStrip(p: Proposal): HTMLElement | null {
   const go = (d: number): void => { const n = p.changes.length; focusAt = ((focusAt + d) % n + n) % n; render(); document.getElementById(`change-${focusAt}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   nav.append(button('‹', () => go(-1), 'link'), button('›', () => go(1), 'link'));
   strip.append(nav);
+  // Once every sentence is ticked the strip offers the way to the approve block; it never scrolls anyone there on its own.
+  if (prog.ok === prog.total && prog.total > 0) strip.append(button('Approve this wording', () => document.querySelector('.rail-block.review')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 'link strip-approve'));
   return strip;
 }
 // The approver's first line on landing: the amounts that moved, and whether this press is the last one.
@@ -980,7 +980,10 @@ function proposalRail(p: Proposal): HTMLElement[] {
   // Your approval: the one decision, with the read gate and the no. Hidden once this wording is approved.
   const approvalBlock = (): HTMLElement | null => {
     if (!mine || !isOpen(p) || p.held) return null;
-    const box = el('div', selfBlocked ? 'rail-block' : 'rail-block review');
+    // Quiet while the approver is still reading: a plain block after the facts. It fills in only once every sentence has a verdict.
+    const progress = reviewProgress(p, mineId);
+    const finished = progress.reviewed === progress.total && progress.total > 0;
+    const box = el('div', selfBlocked ? 'rail-block' : finished ? 'rail-block review' : 'rail-block quiet');
     if (selfBlocked) {
       box.append(cardHead(lozenge('Your approval', 'neutral'), 'you proposed this'), el('p', 'small', `${andList(p.reviewers.filter((r) => r.accountId !== me.accountId).map((r) => `${roleOf(r)} (${r.name})`))} decide`));
       return box;
@@ -989,7 +992,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
     const myApproval = p.approvals[mineId];
     if (!myObjection && !pending.some((r) => r.accountId === mineId)) return null;
     const note = el('p', 'small');
-    box.append(cardHead(lozenge('Your approval', 'next'), slot?.delegate ? `${roleOf(mine)} · for ${mine.name}` : roleOf(mine)));
+    box.append(cardHead(lozenge('Your approval', finished ? 'next' : 'neutral'), slot?.delegate ? `${roleOf(mine)} · for ${mine.name}` : roleOf(mine)));
     if (myObjection) box.append(el('p', undefined, `You objected · ${when(myObjection.at)} · “${myObjection.reason}”`));
     else if (myApproval && myApproval.revision !== p.revision) box.append(el('p', undefined, 'You approved the earlier wording · ticks on unchanged sentences stay'));
     const prog = reviewProgress(p, mineId);
@@ -1012,7 +1015,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
       const err = await act('object', { proposalId: p.id, reason: '' }, () => { p.objections = { ...(p.objections ?? {}), [mineId]: { name: me.displayName, role: mine.role, reason: objectionText(p, mineId), at: new Date().toISOString() } }; delete p.approvals[mineId]; });
       if (err) { note.textContent = err; return; }
       say(`Sent to ${first} · ${notes.length} note${notes.length === 1 ? '' : 's'} · posted on the page`); render();
-    }, 'button primary');
+    }, done ? 'button primary' : 'button');
     approveButton.disabled = !done;
     if (!done) { const togo = el('p', 'small', `${prog.unreviewed} sentence${prog.unreviewed === 1 ? '' : 's'} to go`); togo.title = 'Keys: j k next and previous · y looks right · n not this · s suggest wording'; box.append(togo); }
     const objectForm = el('div', 'compose form'); objectForm.style.display = 'none';
@@ -1159,10 +1162,10 @@ function proposalRail(p: Proposal): HTMLElement[] {
     return box;
   };
 
+  // The change's facts come first; the approver's own block follows, so the whole is read before the decision is asked for.
   const approval = approvalBlock();
-  if (approval && !isAuthor) out.push(approval);
-  out.push(changeBlock(!approval || isAuthor));
-  if (approval && isAuthor) out.push(approval);
+  out.push(changeBlock(true));
+  if (approval) out.push(approval);
   const conflict = conflictBlock();
   if (conflict) out.push(conflict);
   out.push(approvalsBlock());

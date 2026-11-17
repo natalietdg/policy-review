@@ -301,7 +301,9 @@ body.demo .panel { padding: 12px 0 24px; }
 .rail { position: sticky; top: 12px; display: grid; gap: 12px; }
 .rail-block { padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); display: grid; gap: 6px; }
 .rail-block.status { border-left: 3px solid var(--next-bar); }
-.rail-block.review { border-left: 3px solid var(--next-bar); background: var(--next-bg); }   /* the one tinted block: the reader's job */
+.rail-block.review { border-left: 3px solid var(--next-bar); background: var(--next-bg); }   /* the one tinted block: the reader's job, once the reading is done */
+.rail-block.quiet { border-left: 3px solid var(--line); }   /* the same block while they are still reading: visible, not asking */
+.strip-approve { margin-left: 4px; font-weight: 600; white-space: nowrap; }
 .rail-title { margin: 0; font: 600 18px/26px var(--ui); }
 .modes { display: flex; flex-wrap: wrap; gap: 4px; }
 .modes .tab { padding: 4px 8px; font-size: 13px; text-align: left; flex: 1 1 100%; }   /* one row per change, read left to right */
