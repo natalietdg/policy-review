@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionText, waitingDays, waitingReport, withdraw, wordingAt } from '../src/proposals.js';
+import { object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -241,5 +241,15 @@ describe('persona fixes', () => {
     expect(r[0].approvedBy[0]).toMatchObject({ name: 'Lim Wei', via: 'slack' });
     expect(r[0].approvedBy[1].via).toBeUndefined();
     expect(inForce([{ ...p, merged: { version: 2 } }]).approvals[0].via).toBe('slack');
+  });
+});
+
+describe('objection notes', () => {
+  const two = { ...base(), changes: [{ oldText: 'Alpha one.', newText: 'Alpha two.' }, { oldText: 'Beta one.', newText: 'Beta two.' }] };
+  it('keeps one note per sentence even when the wording holds a semicolon', () => {
+    let p = review(two, reviewers[0], 0, { verdict: 'no', reason: 'too absolute' }, 't1');
+    p = review(p, reviewers[0], 1, { verdict: 'wording', wording: 'Beta newer; beta best.' }, 't2');
+    expect(objectionNotes(p, 'lim')).toEqual([{ index: 0, verdict: 'no', text: 'too absolute' }, { index: 1, verdict: 'wording', text: 'suggested “Beta newer; beta best.”' }]);
+    expect(objectionText(p, 'lim')).toBe('sentence 1: too absolute; sentence 2: suggested “Beta newer; beta best.”');
   });
 });

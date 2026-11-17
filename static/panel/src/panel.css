@@ -271,7 +271,7 @@ body.demo .panel { padding: 12px 0 24px; }
 
 /* The board: pages on the left, the page itself in the middle with changes in place, the rail on the right. */
 .board { display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 28px; align-items: start; }
-@media (max-width: 900px) { .board { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .board { grid-template-columns: 1fr; } .board > * { min-width: 0; } .board-nav, .rail { position: static; } }   /* one column: the list and the rail flow with the page */
 .board-nav { position: sticky; top: 12px; display: grid; gap: 4px; }
 .nav-row { text-align: left; font: 500 14px/20px var(--ui); color: var(--fg); background: none; border: 0; border-radius: 3px; padding: 6px 8px; cursor: pointer; display: grid; }
 .nav-row:hover { background: var(--button); }
@@ -464,7 +464,11 @@ ul.people li.error { color: #ae2a19; }
 .count-pill { margin-left: 6px; padding: 1px 6px; border-radius: 8px; background: var(--chip); color: var(--muted); font-size: 11px; font-weight: 700; }
 .changed.removed { background: transparent; border-left-color: var(--muted); }
 /* ---- Persona fixes: the done line, the notes rows, the earlier-wording fold, and the phone. */
-.done-line { margin: 0; padding: 8px 12px; border-left: 3px solid var(--decide); background: var(--decide-bg); color: var(--decide); font: 600 13px/18px var(--ui); border-radius: 0 6px 6px 0; }
+/* The done line floats at the top of the viewport, so it is on screen wherever the click was; a click dismisses it. */
+.done-line { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 6; max-width: min(640px, calc(100vw - 32px)); margin: 0; padding: 8px 14px; border-left: 3px solid var(--decide); background: var(--decide-bg); color: var(--decide); font: 600 13px/18px var(--ui); border-radius: 3px; box-shadow: 0 4px 16px rgba(9, 30, 66, 0.18); cursor: pointer; }
+.doc .heading { cursor: default; }
+.doc-title { overflow-wrap: anywhere; }
+@media print { .done-line { display: none; } }
 .lozenge-button { background: none; border: 0; padding: 0; cursor: pointer; display: inline-flex; }
 .lozenge-button .lozenge { text-decoration: underline dotted; }
 .signed { display: grid; gap: 4px; padding: 4px 0 8px 12px; border-left: 2px solid var(--warn); }
@@ -473,11 +477,13 @@ ul.people li.error { color: #ae2a19; }
 .acks .row-tag { flex-basis: 92px; }
 /* One column under 720px: the list and the rail flow with the page instead of sticking over it, and nothing is wider than the screen. */
 @media (max-width: 720px) {
-  html, body { overflow-x: hidden; }
+  html, body { overflow-x: clip; }   /* clip, not hidden: hidden makes body the sticky container and the strip stops sticking */
   .panel { padding: 12px 16px 20px; }
-  .board { grid-template-columns: 1fr; gap: 16px; }
-  .board > * { min-width: 0; }
-  .board-nav, .rail { position: static; }
+  .board { gap: 16px; }
+  /* Thumb-sized targets: links and lozenge buttons grow to 32px without changing the laptop layout. */
+  .link, .lozenge-button, .verdict-actions .link, .strip-nav .link { min-height: 32px; display: inline-flex; align-items: center; padding: 4px 6px; }
+  .strip .seg { height: 12px; }
+  .strip-nav .link { font-size: 18px; padding: 0 10px; }
   .doc-wrap { max-width: none; }
   .doc { font-size: 15px; line-height: 24px; }
   .doc-title { font-size: 22px; line-height: 28px; }
@@ -486,3 +492,5 @@ ul.people li.error { color: #ae2a19; }
   table.report { display: block; overflow-x: auto; }
   .topbar .modes .tab { flex: 1 1 100%; }
 }
+/* Later than the sticky rules above, so one column really does un-stick the list and the rail. */
+@media (max-width: 900px) { .board-nav, .rail { position: static; } }

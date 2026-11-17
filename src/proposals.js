@@ -92,10 +92,11 @@ export function reviewProgress(proposal, accountId) {
 }
 // Every sentence ticked "Looks right" at this revision: the only state that approves.
 export const allOk = (proposal, accountId) => { const p = reviewProgress(proposal, accountId); return p.total > 0 && p.ok === p.total; };
-// The reasons and wordings an approver gave, joined for the objection the rail sends.
-export const objectionText = (proposal, accountId) => Object.entries(reviewProgress(proposal, accountId).sentences)
+// The reasons and wordings an approver gave, one note per sentence; the rail lists them, the objection joins them.
+export const objectionNotes = (proposal, accountId) => Object.entries(reviewProgress(proposal, accountId).sentences)
   .filter(([, v]) => v.verdict === 'no' || v.verdict === 'wording')
-  .map(([i, v]) => `sentence ${Number(i) + 1}: ${v.verdict === 'no' ? v.reason ?? 'not this' : `suggested “${v.wording}”`}`).join('; ');
+  .map(([i, v]) => ({ index: Number(i), verdict: v.verdict, text: v.verdict === 'no' ? v.reason ?? 'not this' : `suggested “${v.wording}”` }));
+export const objectionText = (proposal, accountId) => objectionNotes(proposal, accountId).map((n) => `sentence ${n.index + 1}: ${n.text}`).join('; ');
 
 // Approving withdraws your own objection: the two are answers to the same question about this wording.
 export function approve(proposal, reviewer, at) {

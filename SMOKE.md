@@ -35,3 +35,16 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 31. Approvals block: pending rows say "waiting N days"; "EARLIER WORDING" is a button that unfolds the sentences that approver signed.
 32. Propose, step 4: a sentence another open change also edits shows a Conflict line, and an approver with no role shows "No role for …" with a way back to step 3, before Send.
 33. Phone width (390px): one column, the left list and the rail scroll with the page, nothing wider than the screen.
+34. Past fold: only published and withdrawn changes; an AI draft shows once, in the live row.
+35. The green line is a toast at the top of the viewport after any action, wherever the page is scrolled; it goes on tab switch and on click.
+36. Catch up, Keep mine, Drop (after "Yes, drop"), Withdraw, Cancel publish (after "Yes, cancel"), Publish, Must read add/remove/date, Download CSV each say what they did.
+37. The Object link's button stays disabled until a reason is typed; a "Not this" or "Ask" form's Send likewise.
+38. Approving while you have an objection says "your objection is withdrawn"; an approved row keeps "N questions open".
+39. A suggested wording with a semicolon is one note, counted once.
+40. The left list's counts and "Waiting on someone" update after an action on the page (cancel a publish: open up, queued down).
+41. Clicking a proposed sentence on a change tab says "Proposed in … · not in force"; headings do not open a card; picking a sentence closes the ask form.
+42. Approvals block: "sent today" on a fresh send, "waiting N days · reworded M days ago" after a reword, nothing on a withdrawn or scheduled change.
+43. CSV: 17 columns with `at` and `state`; `outside` rows on a page with versions published around the app; a `withdrawn` row; `read sentence` rows; the version row carries its publisher.
+44. A date outside this year shows its year; a past effective date warns at step 3 and in the read-back.
+45. Type a title at step 2, reload, Current shows "Continue your change"; opening it restores the title.
+46. Phone 390px: the strip stays at the top while scrolling; links and lozenge buttons are 32px tall. Rotated 844x390: the left list scrolls with the page.

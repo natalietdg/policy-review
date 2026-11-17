@@ -183,7 +183,7 @@ resolver.define('pages', async () => {
     const proposals = Array.isArray(value) ? value : [];
     let title = `Page ${pageId}`;
     try { title = (await readPage(pageId)).title; } catch { /* a page the user cannot read keeps its id */ }
-    return { pageId, title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held).length, queued: proposals.filter(isQueued).length, total: proposals.length };
+    return { pageId, title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held && !isQueued(p)).length, queued: proposals.filter(isQueued).length, total: proposals.length };
   }));
   const me = await currentUser();
   const last = await storage.get(`lastPage:${me.accountId}`);
