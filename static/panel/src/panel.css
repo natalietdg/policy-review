@@ -463,3 +463,26 @@ ul.people li.error { color: #ae2a19; }
 .role-tag { font: 600 11px/18px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; color: var(--faint); }
 .count-pill { margin-left: 6px; padding: 1px 6px; border-radius: 8px; background: var(--chip); color: var(--muted); font-size: 11px; font-weight: 700; }
 .changed.removed { background: transparent; border-left-color: var(--muted); }
+/* ---- Persona fixes: the done line, the notes rows, the earlier-wording fold, and the phone. */
+.done-line { margin: 0; padding: 8px 12px; border-left: 3px solid var(--decide); background: var(--decide-bg); color: var(--decide); font: 600 13px/18px var(--ui); border-radius: 0 6px 6px 0; }
+.lozenge-button { background: none; border: 0; padding: 0; cursor: pointer; display: inline-flex; }
+.lozenge-button .lozenge { text-decoration: underline dotted; }
+.signed { display: grid; gap: 4px; padding: 4px 0 8px 12px; border-left: 2px solid var(--warn); }
+.signed .picked-q { margin: 0; font-size: 13px; color: var(--muted); }
+.acks .rows { margin-top: 4px; }
+.acks .row-tag { flex-basis: 92px; }
+/* One column under 720px: the list and the rail flow with the page instead of sticking over it, and nothing is wider than the screen. */
+@media (max-width: 720px) {
+  html, body { overflow-x: hidden; }
+  .panel { padding: 12px 16px 20px; }
+  .board { grid-template-columns: 1fr; gap: 16px; }
+  .board > * { min-width: 0; }
+  .board-nav, .rail { position: static; }
+  .doc-wrap { max-width: none; }
+  .doc { font-size: 15px; line-height: 24px; }
+  .doc-title { font-size: 22px; line-height: 28px; }
+  .tick { position: static; margin: 0 0 4px; }
+  .strip { top: 0; }
+  table.report { display: block; overflow-x: auto; }
+  .topbar .modes .tab { flex: 1 1 100%; }
+}

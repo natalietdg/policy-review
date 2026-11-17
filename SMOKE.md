@@ -24,3 +24,14 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 20. Current view with unpublished edits: the top bar shows "Propose your edits · N sentences"; with none, "Edit the page" opens the editor.
 21. Approve from Slack (one press): the Approvals list says "approved … from Slack".
 22. `forge logs`: no `error`, no `discardDraft` warning after a publish, and one `publishDue:` line per hour.
+23. Approve: a green line at the top of the rail reads "Approved · … still to go" (or "ready to publish"); it goes when you switch tab.
+24. As an approver who already approved, press Change on a ticked sentence: the tick clears on reload, the line says the approval is taken back, the Approvals row goes back to Waiting.
+25. Ask on a sentence, then tick it: the sentence shows "Looks right · asked: …" and the Approvals row still counts the question.
+26. With a "Not this" or a suggestion on every sentence: the notes list above the button, the button reads "Object with my notes", pressing it posts the objection and says "Sent to <proposer> · N notes".
+27. Reword and "Use <role>'s wording" each ask once ("Yes, reword") before clearing approvals; after, the line says the revision and that approvers are asked again.
+28. Current: click a published sentence, press "Ask about this sentence", send a question: a page comment mentions the proposer and the line says "Asked".
+29. Current: the "Version N is in force" box lists the change, the approvers with roles and dates, and the effective date; a sentence with no receipt reads "Written before tracking · version N".
+30. Download CSV: a `version` row, one `approval` row per approval ("from Slack" when it was), and `objection` / `suggestion` rows.
+31. Approvals block: pending rows say "waiting N days"; "EARLIER WORDING" is a button that unfolds the sentences that approver signed.
+32. Propose, step 4: a sentence another open change also edits shows a Conflict line, and an approver with no role shows "No role for …" with a way back to step 3, before Send.
+33. Phone width (390px): one column, the left list and the rail scroll with the page, nothing wider than the screen.

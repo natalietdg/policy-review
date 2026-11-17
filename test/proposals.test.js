@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionText, waitingReport, withdraw } from '../src/proposals.js';
+import { object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionText, waitingDays, waitingReport, withdraw, wordingAt } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -195,5 +195,51 @@ describe('per-sentence review', () => {
     const r = receiptsFor(p, { version: 2, at: 't9', by: 'Sam', byId: 'sam' });
     expect(r[0].reviewedBy).toEqual([{ name: 'Lim Wei', role: 'Legal', at: 't1' }]);
     expect(r[1].reviewedBy).toEqual([]);
+  });
+});
+
+describe('persona fixes', () => {
+  const two = { ...base(), changes: [{ oldText: 'Alpha one.', newText: 'Alpha two.' }, { oldText: 'Beta one.', newText: 'Beta two.' }] };
+  const lim = reviewers[0];
+  it('clear takes a verdict back', () => {
+    let p = review(two, lim, 0, { verdict: 'ok' }, 't1');
+    p = review(p, lim, 0, { verdict: 'clear' }, 't2');
+    expect(reviewProgress(p, 'lim')).toMatchObject({ reviewed: 0, unreviewed: 2 });
+  });
+  it('a verdict changed after approving takes the approval back', () => {
+    let p = review(review(two, lim, 0, { verdict: 'ok' }, 't1'), lim, 1, { verdict: 'ok' }, 't2');
+    p = approve(p, lim, 't3');
+    expect(reviewState(p).approved.map((r) => r.accountId)).toEqual(['lim']);
+    p = review(p, lim, 1, { verdict: 'no', reason: 'too absolute' }, 't4');
+    expect(reviewState(p).approved).toHaveLength(0);
+    p = review(approve(review(p, lim, 1, { verdict: 'ok' }, 't5'), lim, 't6'), lim, 0, { verdict: 'clear' }, 't7');
+    expect(reviewState(p).approved).toHaveLength(0);
+  });
+  it('a question survives a tick and still counts as asked', () => {
+    let p = review(two, lim, 1, { verdict: 'ask', reason: 'claims in flight?' }, 't1');
+    p = review(p, lim, 1, { verdict: 'ok' }, 't2');
+    expect(p.verdicts.lim.sentences[1]).toMatchObject({ verdict: 'ok', question: 'claims in flight?' });
+    expect(reviewProgress(p, 'lim')).toMatchObject({ reviewed: 1, ok: 1, asked: 1 });
+    expect(allOk(p, 'lim')).toBe(false);
+  });
+  it('a reword keeps the earlier wording on the record', () => {
+    const p = revise(two, [{ oldText: 'Alpha one.', newText: 'Alpha three.' }], '2026-11-12T09:00:00.000Z');
+    expect(wordingAt(p, 1)).toEqual(two.changes);
+    expect(wordingAt(p, 2)).toEqual(p.changes);
+    expect(wordingAt(p, 3)).toBeNull();
+    expect(wordingAt(two, 0)).toBeNull();
+  });
+  it('counts whole days since sent or reworded', () => {
+    expect(waitingDays(two, '2026-11-13T08:00:00.000Z')).toBe(2);
+    expect(waitingDays(revise(two, two.changes, '2026-11-12T09:00:00.000Z'), '2026-11-13T08:00:00.000Z')).toBe(0);
+  });
+  it('carries a Slack approval onto the receipt and the in-force record', () => {
+    let p = review(review(two, lim, 0, { verdict: 'ok' }, 't1'), lim, 1, { verdict: 'ok' }, 't2');
+    p = approve(p, lim, 't3'); p.approvals.lim.via = 'slack';
+    p = approve(review(review(p, reviewers[1], 0, { verdict: 'ok' }, 't4'), reviewers[1], 1, { verdict: 'ok' }, 't5'), reviewers[1], 't6');
+    const r = receiptsFor(p, { version: 2, at: 't9', by: 'Sam', byId: 'sam' });
+    expect(r[0].approvedBy[0]).toMatchObject({ name: 'Lim Wei', via: 'slack' });
+    expect(r[0].approvedBy[1].via).toBeUndefined();
+    expect(inForce([{ ...p, merged: { version: 2 } }]).approvals[0].via).toBe('slack');
   });
 });

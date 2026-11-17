@@ -12,7 +12,8 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
   approvals: {}, // accountId -> { name, revision, at }
   objections: {}, // accountId -> { name, role, reason, at }: a reviewer's no, which holds the merge until withdrawn
   held, // true for AI drafts: never merges until a person edits or approves it
-  verdicts: {}, // accountId -> { revision, sentences: { [changeIndex]: { verdict: 'ok'|'no'|'wording'|'ask', reason?, wording?, at } } }
+  verdicts: {}, // accountId -> { revision, sentences: { [changeIndex]: { verdict: 'ok'|'no'|'wording'|'ask', reason?, wording?, question?, at } } }
+  history: [], // [{ revision, changes, at }]: the wording of each earlier revision, so an old approval can show what it signed
   createdAt: at,
   clashes: [], // [{ proposalId, title, sentence }]: other live proposals that change the same sentence
   scheduled: null, // { at: effective date, since: when it was scheduled, by, byId }: approved to merge, written on that date by the app
@@ -28,8 +29,13 @@ export const isOpen = (proposal) => !proposal.merged && !proposal.withdrawn;
 // so the rail can say "approved revision 1, not this one"; objections were about the old wording and are cleared.
 export function revise(proposal, changes, at) {
   const revision = proposal.revision + 1;
-  return { ...proposal, changes, revision, objections: {}, held: false, revisedAt: at, verdicts: carryVerdicts(proposal, changes, revision) };
+  const history = [...(proposal.history ?? []), { revision: proposal.revision, changes: proposal.changes, at: proposal.revisedAt ?? proposal.createdAt }];
+  return { ...proposal, changes, revision, history, objections: {}, held: false, revisedAt: at, verdicts: carryVerdicts(proposal, changes, revision) };
 }
+// The sentences as they read at one revision; null when that wording was not kept (changes made before history existed).
+export const wordingAt = (proposal, revision) => (revision === proposal.revision ? proposal.changes : ((proposal.history ?? []).find((h) => h.revision === revision)?.changes ?? null));
+// Whole days since it was sent or last reworded.
+export const waitingDays = (proposal, now) => Math.floor((Date.parse(now) - Date.parse(proposal.revisedAt ?? proposal.createdAt)) / 86400000);
 
 // ---- Per-sentence review. One reviewable part is one entry in `changes`; a verdict is the record, never "seen".
 const sentenceKey = (c) => `${c.oldText ?? ''}\u0000${c.newText ?? ''}`;
@@ -47,13 +53,24 @@ export function carryVerdicts(proposal, changes, revision) {
   return out;
 }
 
+// 'clear' takes a verdict back. A question asked earlier stays on the sentence when a verdict lands on it.
+// An approval stands only while every sentence is ticked, so a verdict changed after approving takes the approval back.
 export function review(proposal, reviewer, index, { verdict, reason, wording }, at) {
-  if (!['ok', 'no', 'wording', 'ask'].includes(verdict)) throw new Error('unknown verdict');
+  if (!['ok', 'no', 'wording', 'ask', 'clear'].includes(verdict)) throw new Error('unknown verdict');
   if (index < 0 || index >= proposal.changes.length) throw new Error('no such sentence');
   const mine = proposal.verdicts?.[reviewer.accountId];
   const sentences = mine && mine.revision === proposal.revision ? { ...mine.sentences } : {};
-  sentences[index] = { verdict, ...(reason ? { reason } : {}), ...(wording ? { wording } : {}), at };
-  return { ...proposal, verdicts: { ...(proposal.verdicts ?? {}), [reviewer.accountId]: { revision: proposal.revision, sentences } } };
+  const before = sentences[index];
+  if (verdict === 'clear') delete sentences[index];
+  else {
+    const question = verdict !== 'ask' && before?.verdict === 'ask' ? before.reason : before?.question;
+    sentences[index] = { verdict, ...(reason ? { reason } : {}), ...(wording ? { wording } : {}), ...(question ? { question } : {}), at };
+  }
+  const next = { ...proposal, verdicts: { ...(proposal.verdicts ?? {}), [reviewer.accountId]: { revision: proposal.revision, sentences } } };
+  if (next.approvals[reviewer.accountId]?.revision === proposal.revision && !allOk(next, reviewer.accountId)) {
+    const approvals = { ...next.approvals }; delete approvals[reviewer.accountId]; next.approvals = approvals;
+  }
+  return next;
 }
 
 // Reviewed, unreviewed and total for one approver; a question is not a verdict, so it does not count.
@@ -69,7 +86,7 @@ export function reviewProgress(proposal, accountId) {
     ok: counted.filter((v) => v.verdict === 'ok').length,
     no: counted.filter((v) => v.verdict === 'no').length,
     wording: counted.filter((v) => v.verdict === 'wording').length,
-    asked: entries.filter((v) => v.verdict === 'ask').length,
+    asked: entries.filter((v) => v.verdict === 'ask' || v.question).length,
     sentences,
   };
 }
@@ -119,8 +136,8 @@ export function waitingReport(pages, now, days = 7) {
       const { pending } = reviewState(p);
       if (!pending.length) continue;
       const since = p.revisedAt ?? p.createdAt;
-      const waitingDays = Math.floor((Date.parse(now) - Date.parse(since)) / 86400000);
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, pending: pending.map((r) => ({ name: r.name, role: r.role })), since, days: waitingDays, late: waitingDays >= days });
+      const waited = waitingDays(p, now);
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, pending: pending.map((r) => ({ name: r.name, role: r.role })), since, days: waited, late: waited >= days });
     }
   }
   return rows.sort((a, b) => b.days - a.days);
@@ -148,7 +165,7 @@ export function receiptsFor(proposal, { version, at, by, byId }) {
     oldText: change.oldText ?? null,
     newText: change.newText,
     proposedBy: proposal.author,
-    approvedBy: approved.map((r) => ({ name: r.name, role: r.role, at: proposal.approvals[r.accountId].at })),
+    approvedBy: approved.map((r) => ({ name: r.name, role: r.role, at: proposal.approvals[r.accountId].at, ...(proposal.approvals[r.accountId].via ? { via: proposal.approvals[r.accountId].via } : {}) })),
     reviewedBy: proposal.reviewers.filter((r) => proposal.verdicts?.[r.accountId]?.revision === proposal.revision && proposal.verdicts[r.accountId].sentences[i]?.verdict === 'ok').map((r) => ({ name: r.name, role: r.role, at: proposal.verdicts[r.accountId].sentences[i].at })),
     mergedBy: by,
     mergedById: byId,
@@ -219,7 +236,7 @@ export function inForce(proposals) {
   const last = proposals.filter((p) => p.merged).sort((a, b) => b.merged.version - a.merged.version)[0];
   if (!last) return null;
   const { approved } = reviewState(last);
-  return { version: last.merged.version, title: last.title, effectiveDate: last.effectiveDate, approvals: approved.map((r) => ({ name: r.name, role: r.role, at: last.approvals[r.accountId].at })) };
+  return { version: last.merged.version, title: last.title, effectiveDate: last.effectiveDate, approvals: approved.map((r) => ({ name: r.name, role: r.role, at: last.approvals[r.accountId].at, ...(last.approvals[r.accountId].via ? { via: last.approvals[r.accountId].via } : {}) })) };
 }
 
 // Page versions written outside a proposal: newer than the last receipt and not the version any merge produced.

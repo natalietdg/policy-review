@@ -521,23 +521,40 @@ resolver.define('resolveClash', async ({ payload }) => update(payload.pageId, pa
   return { proposal: list ? list.find((x) => x.id === p.id) : next, ...(list ? { proposals: list } : {}) };
 }));
 
-// One verdict on one sentence: Looks right, Not this, Suggest wording, Ask. The no, the suggestion and the question are
-// mirrored as a page comment that mentions the proposer; a tick is silent.
+// One verdict on one sentence: Looks right, Not this, Suggest wording, Ask, or clear. The no, the suggestion and the
+// question are mirrored as a page comment that mentions the proposer; a tick and a clear are silent. A verdict changed
+// after approving takes the approval back, and the channel hears that.
 resolver.define('review', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const me = await currentUser();
   const reviewer = p.reviewers.find((r) => r.accountId === me.accountId);
   if (!reviewer) return { error: 'Only a named approver can review this change.' };
-  if (!isOpen(p) || p.held) return { error: 'This change is not under review.' };
+  if (!isOpen(p) || p.held || p.scheduled) return { error: 'This change is not under review.' };
   const index = Number(payload.index);
   let next;
   try { next = review(p, reviewer, index, { verdict: payload.verdict, reason: (payload.reason ?? '').trim(), wording: (payload.wording ?? '').trim() }, new Date().toISOString()); }
   catch (e) { return { error: e.message }; }
-  if (payload.verdict !== 'ok' && p.authorId && p.authorId !== 'rovo') {
+  if (['no', 'wording', 'ask'].includes(payload.verdict) && p.authorId && p.authorId !== 'rovo') {
     const said = payload.verdict === 'no' ? `not this${payload.reason ? `: ${encode(payload.reason)}` : ''}` : payload.verdict === 'wording' ? `suggests “${encode(payload.wording ?? '')}”` : `asks: ${encode(payload.reason ?? '')}`;
     await postComment(p.pageId, `<p>${mention(p.authorId)} ${encode(reviewer.role || reviewer.name)} (${encode(reviewer.name)}) on sentence ${index + 1} of “${encode(p.title)}” · ${said}</p>`);
   }
-  return { proposal: next };
+  const revoked = p.approvals[me.accountId]?.revision === p.revision && !next.approvals[me.accountId];
+  if (revoked) await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · “${p.title}” · ${names([reviewer])} took back their approval · waiting on ${names(reviewState(next).pending)}`);
+  return { proposal: next, revoked };
 }));
+
+// Anyone reading the page can ask about a published sentence: one page comment, mentioning its proposer when known.
+resolver.define('askSentence', async ({ payload }) => {
+  const { pageId } = payload;
+  const text = String(payload.text ?? '').trim();
+  const question = String(payload.question ?? '').trim();
+  if (!text || !question) return { error: 'Type the question first.' };
+  const [me, proposals, receipts] = await Promise.all([currentUser(), readList(proposalsKey(pageId)), readList(receiptsKey(pageId))]);
+  const receipt = blame(receipts, text);
+  const authorId = receipt ? proposals.find((p) => p.id === receipt.proposalId)?.authorId : null;
+  const to = authorId && authorId !== 'rovo' && authorId !== me.accountId ? `${mention(authorId)} ` : '';
+  const posted = await postComment(pageId, `<p>${to}${encode(me.displayName)} asks about “${encode(text)}”${receipt ? ` (version ${receipt.version})` : ''}: ${encode(question)}</p>`);
+  return posted ? { posted: true } : { error: 'The comment did not post · ask on the page instead.' };
+});
 
 // "I read this sentence": one tick per person per changed sentence, so a new wording has its own readers, not the page's.
 resolver.define('ackSentence', async ({ payload }) => {
