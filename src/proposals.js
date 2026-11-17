@@ -14,7 +14,6 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
   held, // true for AI drafts: never merges until a person edits or approves it
   verdicts: {}, // accountId -> { revision, sentences: { [changeIndex]: { verdict: 'ok'|'no'|'wording'|'ask', reason?, wording?, question?, used?, at } } }
   answers: {}, // changeIndex -> { text, by, byId, at }: the proposer's reply to the question on that sentence
-  delegates: {}, // reviewer accountId -> { accountId, name, at }: who may review and approve in that reviewer's place
   cancelled: [], // [{ at, by, byId }]: each time a scheduled publish was cancelled, so the register keeps it
   history: [], // [{ revision, changes, at }]: the wording of each earlier revision, so an old approval can show what it signed
   createdAt: at,
@@ -98,17 +97,15 @@ export function questions(proposal) {
 }
 export const openQuestions = (proposal) => questions(proposal).filter((q) => !q.answer).length;
 
-// A named reviewer, or the person they delegated to; the record stays under the reviewer's name.
-export function reviewerFor(proposal, accountId) {
+// A named reviewer, or the person standing in for them. Delegation is per person, not per change: `standing` maps a
+// reviewer's account id to { accountId, name, until } and holds for every change until the date. The record stays under
+// the reviewer's name.
+export const delegateActive = (d, today) => Boolean(d && d.accountId && (!d.until || d.until >= today));
+export function reviewerFor(proposal, accountId, standing = {}, today = new Date().toISOString().slice(0, 10)) {
   const own = proposal.reviewers.find((r) => r.accountId === accountId);
   if (own) return { reviewer: own, delegate: null };
-  const r = proposal.reviewers.find((x) => proposal.delegates?.[x.accountId]?.accountId === accountId);
-  return r ? { reviewer: r, delegate: proposal.delegates[r.accountId] } : null;
-}
-export function delegate(proposal, reviewerId, to, at) {
-  const delegates = { ...(proposal.delegates ?? {}) };
-  if (to) delegates[reviewerId] = { accountId: to.accountId, name: to.name, at }; else delete delegates[reviewerId];
-  return { ...proposal, delegates };
+  const r = proposal.reviewers.find((x) => delegateActive(standing[x.accountId], today) && standing[x.accountId].accountId === accountId);
+  return r ? { reviewer: r, delegate: standing[r.accountId] } : null;
 }
 // One approver swapped for another, same role; what the old one said is dropped, everyone else's record stays.
 export function replaceReviewer(proposal, fromId, to) {
@@ -212,16 +209,21 @@ export function resolveClash(proposal, otherId, action, at) {
 }
 
 // Open changes still waiting on someone, across pages, oldest wait first; late after `days` since sent or reworded.
-export function waitingReport(pages, now, days = 7) {
+// An objection moves the ball to the proposer: the row then waits on them, not on the approver who said no.
+export function waitingReport(pages, now, days = 7, standing = {}) {
   const rows = [];
+  const today = now.slice(0, 10);
   for (const { pageId, title, proposals } of pages) {
     for (const p of proposals) {
       if (!isOpen(p) || p.held || p.scheduled) continue;
-      const { pending } = reviewState(p);
+      const { pending, objected } = reviewState(p);
       if (!pending.length) continue;
       const since = p.revisedAt ?? p.createdAt;
       const waited = waitingDays(p, now);
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, pending: pending.map((r) => ({ name: r.name, role: r.role, accountId: r.accountId, delegate: p.delegates?.[r.accountId]?.accountId ?? null })), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null });
+      const waitingOn = objected.length
+        ? [{ name: p.author, role: 'proposer', accountId: p.authorId, delegate: null }]
+        : pending.map((r) => ({ name: r.name, role: r.role, accountId: r.accountId, delegate: delegateActive(standing[r.accountId], today) ? standing[r.accountId].accountId : null }));
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, authorId: p.authorId, pending: waitingOn, objectedBy: objected.map((r) => r.role || r.name), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null });
     }
   }
   return rows.sort((a, b) => b.days - a.days);

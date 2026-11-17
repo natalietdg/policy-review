@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answer, delegate, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt } from '../src/proposals.js';
+import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -275,16 +275,25 @@ describe('round three', () => {
     expect(questions(p)[0].answer).toMatchObject({ text: 'Yes, tax included.', by: 'Priya' });
     expect(() => answer(p, 5, 'x', { by: 'Priya', byId: 'priya' }, 't')).toThrow('no such sentence');
   });
-  it('a delegate reviews and approves under the reviewer\'s slot, in their own name, for the reviewer', () => {
-    let p = delegate(two(), 'lim', { accountId: 'farah', name: 'Farah Lim' }, 't0');
-    const slot = reviewerFor(p, 'farah');
-    expect(slot).toMatchObject({ reviewer: reviewers[0], delegate: { accountId: 'farah', name: 'Farah Lim' } });
-    expect(reviewerFor(p, 'nobody')).toBeNull();
+  it('a standing delegate reviews and approves under the reviewer\'s slot, in their own name, for the reviewer, until the date', () => {
+    const standing = { lim: { accountId: 'farah', name: 'Farah Lim', until: '2026-11-30' } };
+    let p = two();
+    const slot = reviewerFor(p, 'farah', standing, '2026-11-20');
+    expect(slot).toMatchObject({ reviewer: reviewers[0], delegate: standing.lim });
+    expect(reviewerFor(p, 'farah', standing, '2026-12-01')).toBeNull();
+    expect(reviewerFor(p, 'nobody', standing)).toBeNull();
+    expect(delegateActive({ accountId: 'x', until: null }, '2027-01-01')).toBe(true);
     p = review(p, slot.reviewer, 0, { verdict: 'ok' }, 't1'); p = review(p, slot.reviewer, 1, { verdict: 'ok' }, 't2');
     p = approve(p, slot.reviewer, 't3', { accountId: 'farah', name: 'Farah Lim' });
     expect(p.approvals.lim).toEqual({ name: 'Farah Lim', byId: 'farah', for: 'Lim Wei', revision: 1, at: 't3' });
     expect(reviewState(p).approved.map((r) => r.accountId)).toEqual(['lim']);
     expect(receiptsFor(p, { version: 8, at: 'm', by: 'Priya', byId: 'priya' })[0].approvedBy).toEqual([{ name: 'Farah Lim', role: 'Legal', at: 't3', accountId: 'farah', for: 'Lim Wei' }]);
+  });
+  it('an objection moves the report row to the proposer', () => {
+    const p = object(base(), reviewers[0], 'no source', '2026-11-12T09:00:00.000Z');
+    const [row] = waitingReport([{ pageId: '1', title: 'P', proposals: [p] }], '2026-11-20T09:00:00.000Z');
+    expect(row.pending).toEqual([{ name: 'Priya', role: 'proposer', accountId: 'priya', delegate: null }]);
+    expect(row.objectedBy).toEqual(['Legal']);
   });
   it('replacing an approver keeps the role and the other approvals, drops what the old one said', () => {
     let p = review(two(), reviewers[0], 0, { verdict: 'no', reason: 'x' }, 't1');

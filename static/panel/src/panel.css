@@ -506,3 +506,6 @@ ul.people li.error { color: #ae2a19; }
 .answer { margin: 2px 0 0 12px; color: var(--fg); border-left: 2px solid var(--decide); padding-left: 8px; }
 .picker { display: grid; gap: 4px; margin-top: 4px; }
 .picker input { font: 13px/18px var(--ui); }
+.done-line .next-link { color: inherit; font-weight: 700; text-decoration: underline; }
+.topbar-right .warn-text { margin: 0 12px 0 0; align-self: center; }
+.picker .until { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }

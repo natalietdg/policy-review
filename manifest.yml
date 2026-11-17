@@ -133,6 +133,7 @@ permissions:
     - delete:page:confluence
     - write:comment:confluence
     - read:user:confluence
+    - read:group:confluence
     - storage:app
     - read:jira-user
     - read:jira-work

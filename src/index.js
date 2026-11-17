@@ -7,7 +7,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { answer, approve, delegate, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw } from './proposals.js';
+import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -20,6 +20,8 @@ const sentenceAcksKey = (pageId) => `sentenceAcks:${pageId}`; // receiptId -> ac
 const reviewKey = (pageId) => `review:${pageId}`; // { dueDate } the owner sets; ISO 27001 wants a review cycle, not a one-off approval
 const audienceLogKey = (pageId) => `audienceLog:${pageId}`; // [{ at, by, byId, added, removed, dueDate }]: every edit to Must read, append-only
 const usualKey = (pageId) => `usual:${pageId}`; // the approvers the last change on this page named; step 3 starts from them
+const spaceUsualKey = (spaceId) => `usual:space:${spaceId}`; // the same for the space, for a page with no change yet
+const delegateKey = (accountId) => `delegate:${accountId}`; // { accountId, name, until }: who approves in this person's place, on every change, until the date
 const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for their effective date
 const readList = async (key) => (await storage.get(key)) ?? [];
 // The calendar date where the approver is: their timezone offset is stored with the schedule, so "1 December" means
@@ -36,7 +38,7 @@ const slackPage = (p, title) => siteLink(`/wiki/pages/viewpage.action?pageId=${p
 const SHOWN_CHANGES = 5;
 const approveBlocks = async (text, p) => {
   const hidden = Math.max(0, p.changes.length - SHOWN_CHANGES);
-  const board = await homeUrl();
+  const board = await boardLink(p.pageId, p.id);
   return [
     { type: 'section', text: { type: 'mrkdwn', text } },
     ...p.changes.slice(0, SHOWN_CHANGES).map((c) => ({ type: 'section', text: { type: 'mrkdwn', text: `• ${c.newText}${c.oldText ? `\n    _was: ${c.oldText}_` : ''}` } })),
@@ -50,7 +52,7 @@ async function readPage(pageId, client = api.asUser()) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
   if (!res.ok) throw new Error(`Confluence ${res.status} reading page ${pageId}`);
   const page = await res.json();
-  return { id: page.id, title: page.title, version: page.version?.number ?? 0, storage: page.body?.storage?.value ?? '', status: page.status };
+  return { id: page.id, title: page.title, version: page.version?.number ?? 0, storage: page.body?.storage?.value ?? '', status: page.status, spaceId: page.spaceId ?? null };
 }
 
 // The person's unpublished draft of the page, read with get-draft=true (same scope as the page itself); null when none.
@@ -91,6 +93,19 @@ async function canEditPage(pageId) {
     return operations.some((o) => o.operation === 'update');
   } catch { return false; }
 }
+
+// Who stands in for each reviewer today: the per-person delegate keys, read for the reviewers on hand.
+async function standingFor(reviewers) {
+  const today = new Date().toISOString().slice(0, 10);
+  const ids = [...new Set(reviewers.map((r) => r.accountId))];
+  const found = await Promise.all(ids.map((id) => storage.get(delegateKey(id))));
+  const out = {};
+  ids.forEach((id, i) => { if (delegateActive(found[i], today)) out[id] = found[i]; });
+  return out;
+}
+// The board link that opens on one change: the page and the change ride in the query string.
+async function boardLink(pageId, proposalId) { const board = await homeUrl(); return board ? `${board}?page=${pageId}${proposalId ? `&change=${proposalId}` : ''}` : ''; }
+const linkTo = (url, text) => (url ? ` · <a href="${url}">${text}</a>` : '');
 
 // A display name for an account id; the id itself when the lookup fails, never a guess.
 async function displayName(accountId) {
@@ -188,19 +203,24 @@ resolver.define('pairSlack', async ({ payload }) => {
 });
 
 // The board's left column: every page with proposals, from storage keys, with its title and open count.
+// Pages with a Must read list and no change yet are on the board too, with how many still have to read.
 resolver.define('pages', async () => {
   const { results = [] } = await storage.query().where('key', startsWith('proposals:')).limit(50).getMany();
-  const pages = await Promise.all(results.map(async ({ key, value }) => {
-    const pageId = key.slice('proposals:'.length);
-    const proposals = Array.isArray(value) ? value : [];
-    let title = `Page ${pageId}`;
-    try { title = (await readPage(pageId)).title; } catch { /* a page the user cannot read keeps its id */ }
-    return { pageId, title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held && !isQueued(p)).length, queued: proposals.filter(isQueued).length, total: proposals.length };
+  const withChanges = new Map(results.map(({ key, value }) => [key.slice('proposals:'.length), Array.isArray(value) ? value : []]));
+  const ids = [...new Set([...withChanges.keys(), ...(await readList(AUDIENCE_PAGES))])];
+  const pages = await Promise.all(ids.map(async (pageId) => {
+    const proposals = withChanges.get(pageId) ?? [];
+    let page = { title: `Page ${pageId}`, version: 0 };
+    try { page = await readPage(pageId); } catch { /* a page the user cannot read keeps its id */ }
+    const [audience, acks, review] = await Promise.all([readList(audienceKey(pageId)), storage.get(acksKey(pageId)), storage.get(reviewKey(pageId))]);
+    const toRead = audience.filter((a) => acks?.[a.accountId]?.version !== page.version).length;
+    return { pageId, title: page.title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held && !isQueued(p)).length, queued: proposals.filter(isQueued).length, total: proposals.length, audience: audience.length, toRead, dueDate: review?.dueDate ?? null };
   }));
   const me = await currentUser();
   const last = await storage.get(`lastPage:${me.accountId}`);
+  const standing = await standingFor(pages.flatMap((pg) => pg.proposals.flatMap((p) => p.reviewers)));
   // Every open change still waiting on someone, across pages, oldest wait first; the left list carries each page's late count.
-  const report = waitingReport(pages, new Date().toISOString());
+  const report = waitingReport(pages, new Date().toISOString(), 7, standing);
   return { pages: pages.map(({ proposals, ...row }) => ({ ...row, late: report.filter((r) => r.pageId === row.pageId && r.late).length })), report, calendar: publishCalendar(pages), last: last ?? null };
 });
 // The byline popup remembers which page to open the board on.
@@ -209,8 +229,11 @@ resolver.define('openBoard', async ({ payload }) => { const me = await currentUs
 // Everything the panel needs in one call.
 resolver.define('page', async ({ payload }) => {
   const { pageId } = payload;
-  const [page, proposals, receipts, me, acks, audience, review, decisions, sentenceAcks, canEdit, usual, audienceLog] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId)), readList(audienceKey(pageId)), storage.get(reviewKey(pageId)), readDecisions(pageId), storage.get(sentenceAcksKey(pageId)), canEditPage(pageId), readList(usualKey(pageId)), readList(audienceLogKey(pageId))]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual, audienceLog };
+  const [page, proposals, receipts, me, acks, audience, review, decisions, sentenceAcks, canEdit, pageUsual, audienceLog] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId)), readList(audienceKey(pageId)), storage.get(reviewKey(pageId)), readDecisions(pageId), storage.get(sentenceAcksKey(pageId)), canEditPage(pageId), readList(usualKey(pageId)), readList(audienceLogKey(pageId))]);
+  // Usual approvers: this page's last change, or the space's, for a page with no change yet.
+  const spaceUsual = pageUsual.length || !page.spaceId ? [] : await readList(spaceUsualKey(page.spaceId));
+  const [standing, mine] = await Promise.all([standingFor(proposals.flatMap((p) => p.reviewers)), storage.get(delegateKey(me.accountId))]);
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual: pageUsual.length ? pageUsual : spaceUsual, usualFrom: pageUsual.length ? 'page' : spaceUsual.length ? 'space' : null, audienceLog, standing, myDelegate: mine ?? null };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -247,6 +270,28 @@ resolver.define('users', async ({ payload }) => {
   return { users: results.map((r) => ({ accountId: r.user?.accountId, displayName: r.user?.displayName, type: r.user?.accountType })).filter((u) => u.accountId && u.type !== 'app' && !seen.has(u.accountId) && seen.add(u.accountId)).map(({ accountId, displayName }) => ({ accountId, displayName })) };
 });
 
+// Groups for Must read: a group is expanded to its members at save time, so the record stays per person.
+resolver.define('groups', async ({ payload }) => {
+  const query = String(payload.query ?? '').trim();
+  if (query.length < 2) return { groups: [] };
+  const res = await api.asUser().requestConfluence(route`/wiki/rest/api/group/picker?query=${query}&limit=8`);
+  if (!res.ok) return { groups: [], error: `Confluence ${res.status} searching for groups` };
+  const { results = [] } = await res.json();
+  return { groups: results.map((g) => ({ id: g.id, name: g.name })).filter((g) => g.id) };
+});
+resolver.define('groupMembers', async ({ payload }) => {
+  const members = [];
+  let start = 0;
+  do {
+    const res = await api.asUser().requestConfluence(route`/wiki/rest/api/group/member?groupId=${payload.groupId}&limit=200&start=${start}`);
+    if (!res.ok) return { members: [], error: `Confluence ${res.status} reading the group` };
+    const { results = [], size = 0 } = await res.json();
+    members.push(...results.filter((u) => u.accountId && u.accountType !== 'app').map((u) => ({ accountId: u.accountId, name: u.displayName ?? '' })));
+    start += size; if (!size) break;
+  } while (members.length < 2000);
+  return { members };
+});
+
 resolver.define('propose', async ({ payload }) => {
   const { pageId, title, changes, reviewers, effectiveDate, reason, message } = payload;
   // Who else is told, never asked to approve: Jira issues by key, people by account id. Anything else is dropped.
@@ -262,15 +307,15 @@ resolver.define('propose', async ({ payload }) => {
   const proposal = list.find((p) => p.id === created.id);
   await storage.set(proposalsKey(pageId), list);
   // The approvers named this time are the page's usual approvers next time: step 3 starts from them.
-  if (reviewers.length) await storage.set(usualKey(pageId), reviewers.map((r) => ({ accountId: r.accountId, name: r.name, role: r.role ?? '' })));
+  if (reviewers.length) { const usual = reviewers.map((r) => ({ accountId: r.accountId, name: r.name, role: r.role ?? '' })); await storage.set(usualKey(pageId), usual); if (page.spaceId) await storage.set(spaceUsualKey(page.spaceId), usual); }
   // Reviewers are told once, in the proposer's words, by a footer comment on the page that mentions each of them.
   // The why rides with it: "what changed and why" is answered where the approver first meets the change.
   let notified = false;
   if (message?.trim() && reviewers.length) {
     const mentions = reviewers.map((r) => mention(r.accountId)).join(' ');
     const told = notifiedUsers(proposal).map((n) => mention(n.accountId)).join(' ');
-    const board = await homeUrl();
-    notified = await postComment(pageId, `<p>${encode(message.trim())}</p><p>Approvers: ${mentions}</p>${told ? `<p>Also notified: ${told}</p>` : ''}<p>“${encode(title)}” · ${changes.length} change${changes.length === 1 ? '' : 's'}${reason?.trim() ? ` · Why: ${encode(reason.trim())}` : ''}${board ? ` · <a href="${board}">${board}</a>` : ''}</p>`);
+    const link = await boardLink(pageId, proposal.id);
+    notified = await postComment(pageId, `<p>${encode(message.trim())}</p><p>Approvers: ${mentions}</p>${told ? `<p>Also notified: ${told}</p>` : ''}<p>“${encode(title)}” · ${changes.length} change${changes.length === 1 ? '' : 's'}${reason?.trim() ? ` · Why: ${encode(reason.trim())}` : ''}${linkTo(link, 'Open the change')}</p>`);
   }
   const line = `${await slackPage(proposal, page.title)} · “${title}” by ${me.displayName} · ${changes.length} change${changes.length === 1 ? '' : 's'} · waiting on ${names(reviewers)}${effectiveDate ? ` · effective ${effectiveDate}` : ''}`;
   await notify(line, { blocks: await approveBlocks(line, proposal) });
@@ -303,7 +348,7 @@ resolver.define('reviewDue', async ({ payload }) => {
   const { pageId } = payload;
   if (!(await canEditPage(pageId))) return { error: MUST_READ_ERROR };
   const me = await currentUser();
-  const review = payload.dueDate ? { dueDate: payload.dueDate, by: me.displayName } : null;
+  const review = payload.dueDate ? { dueDate: payload.dueDate, by: me.displayName, byId: me.accountId } : null;
   if (review) await storage.set(reviewKey(pageId), review); else await storage.delete(reviewKey(pageId));
   const entry = { at: new Date().toISOString(), by: me.displayName, byId: me.accountId, added: [], removed: [], dueDate: payload.dueDate || 'cleared' };
   await logAudience(pageId, entry);
@@ -322,7 +367,7 @@ resolver.define('ack', async ({ payload }) => {
 });
 
 // Every reviewer said yes; the next press is the proposer's, so the comment names the button.
-const readyComment = (p) => `<p>${mention(p.authorId)} “${encode(p.title)}” is approved · press Publish on the board</p>`;
+const readyComment = async (p) => `<p>${mention(p.authorId)} “${encode(p.title)}” is approved · press Publish on the board${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p>`;
 
 async function update(pageId, proposalId, fn) {
   const proposals = await readList(proposalsKey(pageId));
@@ -345,13 +390,13 @@ resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   const { page, changes } = payload.changes ? { page: await readPage(p.pageId), changes: payload.changes } : await draftChanges(p.pageId);
   if (!changes.length) return { error: 'No unpublished changes to reword from.' };
-  const reworded = revise(p, changes, new Date().toISOString());
+  // A reword from the page draft was diffed against the page as it is now, so the change is no longer behind it.
+  const reworded = { ...revise(p, changes, new Date().toISOString()), ...(payload.changes ? {} : { baseVersion: page.version }) };
   // New sentences, new clashes: this proposal's list from scratch, and its entry on the others replaced.
   const list = withClashes(proposals.map((x) => (x.id === p.id ? reworded : x)), p.id);
   const next = list.find((x) => x.id === p.id);
   if (next.reviewers.length) {
-    const board = await homeUrl();
-    await postComment(p.pageId, `<p>${next.reviewers.map((r) => mention(r.accountId)).join(' ')} “${encode(p.title)}” was reworded · ${changes.length} change${changes.length === 1 ? '' : 's'} · please approve again${board ? `: <a href="${board}">${board}</a>` : ' on the board'}</p>`);
+    await postComment(p.pageId, `<p>${next.reviewers.map((r) => mention(r.accountId)).join(' ')} “${encode(p.title)}” was reworded · ${changes.length} change${changes.length === 1 ? '' : 's'} · please approve again${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p>`);
   }
   const line = `${await slackPage(p, page.title)} · “${p.title}” reworded · waiting on ${names(next.reviewers)}`;
   await notify(line, { blocks: await approveBlocks(line, next) });
@@ -380,7 +425,7 @@ resolver.define('withdraw', async ({ payload }) => update(payload.pageId, payloa
 // objection is withdrawn or the wording is revised. Approving later withdraws it.
 resolver.define('object', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const me = await currentUser();
-  const reviewer = reviewerFor(p, me.accountId)?.reviewer;
+  const reviewer = reviewerFor(p, me.accountId, await standingFor(p.reviewers))?.reviewer;
   if (!reviewer) return { error: 'Only a named approver can object to this change.' };
   // No reason typed: the per-sentence reasons and suggested wordings are the objection.
   const reason = (payload.reason ?? '').trim() || objectionText(p, reviewer.accountId);
@@ -400,7 +445,7 @@ resolver.define('withdrawObjection', async ({ payload }) => update(payload.pageI
 }));
 resolver.define('approve', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const me = await currentUser();
-  const found = reviewerFor(p, me.accountId);
+  const found = reviewerFor(p, me.accountId, await standingFor(p.reviewers));
   if (!found) return { error: 'Only a named approver can approve this change.' };
   const { reviewer } = found;
   if (selfApprovalBlocked(p, me.accountId)) return { error: 'You proposed this change; the other approvers decide.' };
@@ -410,7 +455,7 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
   const next = approve(p, reviewer, new Date().toISOString(), { accountId: me.accountId, name: me.displayName });
   // The last approval is the moment the proposer waits for; say so on the page, once, mentioning them.
   const state = reviewState(next);
-  if (state.ready && p.authorId && p.authorId !== 'rovo') await postComment(p.pageId, readyComment(p));
+  if (state.ready && p.authorId && p.authorId !== 'rovo') await postComment(p.pageId, await readyComment(p));
   await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · “${p.title}” approved by ${names([reviewer])} · ${state.ready ? `ready to publish${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}` : `still waiting on ${names(state.pending)}`}`);
   return { proposal: next };
 }));
@@ -488,7 +533,7 @@ resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.p
 resolver.define('unschedule', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   if (!p.scheduled || p.merged) return { error: 'Nothing is scheduled for this change.' };
   const me = await currentUser();
-  if (p.authorId !== me.accountId && !reviewerFor(p, me.accountId)) return { error: 'Only the proposer or an approver can cancel this publish.' };
+  if (p.authorId !== me.accountId && !reviewerFor(p, me.accountId, await standingFor(p.reviewers))) return { error: 'Only the proposer or an approver can cancel this publish.' };
   const queue = await readList(SCHEDULED);
   await storage.set(SCHEDULED, queue.filter((q) => q.proposalId !== p.id));
   const page = await readPage(p.pageId);
@@ -510,18 +555,16 @@ resolver.define('answer', async ({ payload }) => update(payload.pageId, payload.
   return { proposal: next };
 }));
 
-// An approver hands their slot to someone else while they are away; the delegate's press is recorded in their name, for the approver.
-resolver.define('delegate', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
+// A person hands their approvals to someone else until a date: every change that names them, now and later.
+resolver.define('delegate', async ({ payload }) => {
   const me = await currentUser();
-  const reviewer = p.reviewers.find((r) => r.accountId === me.accountId);
-  if (!reviewer) return { error: 'Only a named approver can delegate their approval.' };
-  if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
-  const to = payload.to && payload.to.accountId ? { accountId: payload.to.accountId, name: payload.to.name ?? '' } : null;
+  const to = payload.to && payload.to.accountId ? { accountId: payload.to.accountId, name: payload.to.name ?? '', until: payload.until || null } : null;
   if (to && to.accountId === me.accountId) return { error: 'That is you.' };
-  const next = delegate(p, me.accountId, to, new Date().toISOString());
-  if (to) await postComment(p.pageId, `<p>${mention(to.accountId)} ${encode(reviewer.role || reviewer.name)} (${encode(reviewer.name)}) asks you to approve “${encode(p.title)}” in their place · it is recorded as yours, for them</p>`);
-  return { proposal: next };
-}));
+  if (to && to.until && to.until < new Date().toISOString().slice(0, 10)) return { error: 'That date is past.' };
+  if (to) await storage.set(delegateKey(me.accountId), to); else await storage.delete(delegateKey(me.accountId));
+  if (to && payload.pageId) await postComment(payload.pageId, `<p>${mention(to.accountId)} ${encode(me.displayName)} asks you to approve in their place${to.until ? ` until ${to.until}` : ''}</p>`);
+  return { myDelegate: to };
+});
 
 // The proposer, or someone who can edit the page, swaps an approver who cannot answer; the other approvals stand.
 resolver.define('replaceApprover', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
@@ -533,8 +576,7 @@ resolver.define('replaceApprover', async ({ payload }) => update(payload.pageId,
   let next;
   try { next = replaceReviewer(p, payload.fromId, to); } catch (e) { return { error: e.message }; }
   const role = next.reviewers.find((r) => r.accountId === to.accountId)?.role;
-  const board = await homeUrl();
-  await postComment(p.pageId, `<p>${mention(to.accountId)} you are now the ${encode(role || 'approver')} on “${encode(p.title)}” · please review it${board ? `: <a href="${board}">${board}</a>` : ' on the board'}</p>`);
+  await postComment(p.pageId, `<p>${mention(to.accountId)} you are now the ${encode(role || 'approver')} on “${encode(p.title)}” · please review it${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p>`);
   return { proposal: next };
 }));
 
@@ -546,13 +588,22 @@ resolver.define('remind', async ({ payload }) => update(payload.pageId, payload.
   const next = await remindProposal(p, page, api.asUser());
   return { proposal: next, reminded: reviewState(p).pending.map((r) => r.name) };
 }));
+// With an objection standing the ball is with the proposer, so they are the one reminded. Otherwise each pending
+// approver hears how many sentences are left for them: the ticks they already gave were kept.
 async function remindProposal(p, page, client) {
-  const { pending } = reviewState(p);
+  const { pending, objected } = reviewState(p);
   const at = new Date().toISOString();
-  const who = pending.map((r) => mention(p.delegates?.[r.accountId]?.accountId ?? r.accountId)).join(' ');
-  const board = await homeUrl();
-  await postComment(p.pageId, `<p>${who} “${encode(p.title)}” on “${encode(page.title)}” is still waiting for your approval · ${waitingDays(p, at)} days${board ? ` · <a href="${board}">${board}</a>` : ''}</p>`, client);
-  await notify(`${await slackPage(p, page.title)} · “${p.title}” · reminder sent to ${names(pending)} · waiting ${waitingDays(p, at)} days`);
+  const days = waitingDays(p, at);
+  const link = linkTo(await boardLink(p.pageId, p.id), 'Open the change');
+  if (objected.length && p.authorId && p.authorId !== 'rovo') {
+    await postComment(p.pageId, `<p>${mention(p.authorId)} “${encode(p.title)}” · objection from ${encode(names(objected))} · ${days} days · your move${link}</p>`, client);
+    await notify(`${await slackPage(p, page.title)} · “${p.title}” · reminder sent to ${p.author} · objection from ${names(objected)} · ${days} days`);
+    return { ...p, remindedAt: at };
+  }
+  const standing = await standingFor(pending);
+  const parts = pending.map((r) => { const left = reviewProgress(p, r.accountId).unreviewed; return `${mention(standing[r.accountId]?.accountId ?? r.accountId)} ${left} sentence${left === 1 ? '' : 's'} left for you`; });
+  await postComment(p.pageId, `<p>“${encode(p.title)}” on “${encode(page.title)}” · ${days} days · ${parts.join(' · ')}${link}</p>`, client);
+  await notify(`${await slackPage(p, page.title)} · “${p.title}” · reminder sent to ${names(pending)} · waiting ${days} days`);
   return { ...p, remindedAt: at };
 }
 
@@ -567,16 +618,18 @@ export async function remindAudiences() {
       const [review, audience, acks] = await Promise.all([storage.get(reviewKey(pageId)), readList(audienceKey(pageId)), storage.get(acksKey(pageId))]);
       if (!review?.dueDate || !audience.length) continue;
       const daysLeft = Math.ceil((Date.parse(review.dueDate) - Date.now()) / DAY);
-      const stage = daysLeft <= 0 ? 'due' : daysLeft <= 3 ? 'soon' : null;
+      // A week past the date, one more mention, and the person who set the date hears it too.
+      const stage = daysLeft <= -7 ? 'overdue' : daysLeft <= 0 ? 'due' : daysLeft <= 3 ? 'soon' : null;
       if (!stage) continue;
       const stageKey = `reminded:${pageId}:${review.dueDate}:${stage}`;
       if (await storage.get(stageKey)) continue;
       const page = await readPage(pageId, api.asApp());
       const unread = audience.filter((p) => acks?.[p.accountId]?.version !== page.version);
       if (!unread.length) { await storage.set(stageKey, true); continue; }
-      const dueText = stage === 'due' ? 'today' : review.dueDate;
-      await postComment(pageId, `<p>${unread.map((p) => mention(p.accountId)).join(' ')} “${encode(page.title)}” version ${page.version} · read by ${dueText} · press “I've read version ${page.version}” on this page</p>`, api.asApp());
-      await notify(`${await siteLink(`/wiki/pages/viewpage.action?pageId=${pageId}`, page.title)} · must read is due ${dueText} · still to read: ${unread.map((p) => p.name).join(', ')}`);
+      const dueText = stage === 'due' ? 'today' : stage === 'overdue' ? `overdue since ${review.dueDate}` : review.dueDate;
+      const owner = stage === 'overdue' && review.byId ? ` ${mention(review.byId)}` : '';
+      await postComment(pageId, `<p>${unread.map((p) => mention(p.accountId)).join(' ')}${owner} “${encode(page.title)}” version ${page.version} · ${stage === 'overdue' ? `${unread.length} still to read · overdue` : `read by ${dueText}`} · press “I've read version ${page.version}” on this page</p>`, api.asApp());
+      await notify(`${await siteLink(`/wiki/pages/viewpage.action?pageId=${pageId}`, page.title)} · must read ${stage === 'overdue' ? 'is overdue' : `is due ${dueText}`} · still to read: ${unread.map((p) => p.name).join(', ')}`);
       await storage.set(stageKey, true);
     } catch { /* one page's reminder failing must not stop the others */ }
   }
@@ -651,7 +704,7 @@ resolver.define('resolveClash', async ({ payload }) => update(payload.pageId, pa
 // after approving takes the approval back, and the channel hears that.
 resolver.define('review', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const me = await currentUser();
-  const reviewer = reviewerFor(p, me.accountId)?.reviewer;
+  const reviewer = reviewerFor(p, me.accountId, await standingFor(p.reviewers))?.reviewer;
   if (!reviewer) return { error: 'Only a named approver can review this change.' };
   if (!isOpen(p) || p.held || p.scheduled) return { error: 'This change is not under review.' };
   const index = Number(payload.index);
@@ -763,7 +816,7 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   await storage.set(proposalsKey(pageId), proposals);
   const state = reviewState(next);
   const page = await readPage(pageId, api.asApp());
-  if (state.ready && p.authorId && p.authorId !== 'rovo') await postComment(pageId, readyComment(p), api.asApp());
+  if (state.ready && p.authorId && p.authorId !== 'rovo') await postComment(pageId, await readyComment(p), api.asApp());
   const line = `${await slackPage(p, page.title)} · “${p.title}” approved by ${names([reviewer])} from Slack · ${state.ready ? `ready to publish${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}` : `still waiting on ${names(state.pending)}`}`;
   await notify(line, { skipSlack: true });
   return { line };
