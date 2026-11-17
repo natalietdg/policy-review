@@ -279,8 +279,8 @@ function landOnFirstSentence(): void {
   if (!p.reviewers.some((r) => r.accountId === data!.me.accountId) || prog.unreviewed === 0) return;
   focusAt = p.changes.findIndex((_, i) => !prog.sentences[String(i)] || prog.sentences[String(i)].verdict === 'ask');
   if (focusAt < 0) focusAt = 0;
+  // The page opens at its top so the whole is seen first; the strip and the focus ring say where the reading starts.
   render();
-  setTimeout(() => document.getElementById(`change-${focusAt}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
 }
 async function openBoard(): Promise<void> {
   if (demo()) { surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, queued: 2, total: 4 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return; }
@@ -491,7 +491,7 @@ const stateLozenge = (p: Proposal): HTMLElement => {
 function sentenceReview(wrap: HTMLElement, p: Proposal, i: number): void {
   const me = data!.me;
   if (p.reason) wrap.append(el('p', 'why', `Why · ${p.reason}`));
-  const chips = el('div', 'verdicts');
+  const chips = el('details', 'verdicts');
   const label = (v: Verdict): string => (v.verdict === 'ok' ? `Looks right${v.used ? ' · their wording was used' : ''}` : v.verdict === 'no' ? `Not this${v.reason ? `: ${v.reason}` : ''}` : v.verdict === 'wording' ? `Suggests “${v.wording}”` : `Asks: ${v.reason ?? ''}`) + (v.question ? ` · asked: ${v.question}` : '');
   // A delegate reviews under the reviewer's name; what they see of themselves is that reviewer's slot.
   const slot = reviewerFor(p, me.accountId);
@@ -500,9 +500,10 @@ function sentenceReview(wrap: HTMLElement, p: Proposal, i: number): void {
     const v = p.verdicts?.[r.accountId];
     const mine = v && v.revision === p.revision ? v.sentences[String(i)] : undefined;
     if (!mine || r.accountId === mineId) continue;
-    const chip = el('span', 'verdict'); chip.append(el('span', 'role-tag', roleOf(r)), document.createTextNode(` ${label(mine)}`)); chips.append(chip);
+    const chip = el('p', 'verdict'); chip.append(el('span', 'role-tag', roleOf(r)), document.createTextNode(` ${label(mine)}`)); chips.append(chip);
   }
-  if (chips.childElementCount) wrap.append(chips);
+  // Other approvers' words wait behind one quiet line, so the reader forms their own view first.
+  if (chips.childElementCount) { const who = [...chips.querySelectorAll('.role-tag')].map((x) => x.textContent ?? ''); const sum = el('summary', 'small muted', `${andList(who)} ${who.length === 1 ? 'has' : 'have'} answered`); chips.prepend(sum); wrap.append(chips); }
   const isAuthor = p.authorId === me.accountId;
   const mine = slot?.reviewer;
   const canReview = !!mine && isOpen(p) && !p.held && !(isAuthor && p.reviewers.length > 1) && !p.scheduled;
@@ -695,8 +696,7 @@ function boardView(): HTMLElement[] {
   wrap.append(topBar());
   const done = doneLine();
   if (done) wrap.append(done);
-  const warning = integrityBanner();
-  if (warning) wrap.append(warning);
+  if (integrity.length) wrap.append(el('p', 'doc-note', `${integrity.length} version${integrity.length === 1 ? '' : 's'} published without approval · see the rail`));
   const current = boardMode.kind === 'proposal' ? data.proposals.find((x) => x.id === (boardMode as { id: string }).id) : undefined;
   const strip = current ? progressStrip(current) : null;
   if (strip) wrap.append(strip);
@@ -1475,7 +1475,8 @@ function topBar(): HTMLElement {
   if (boardMode.kind === 'read') {
     const right = el('div', 'topbar-right');
     const listed = (data!.audience ?? []).some((p) => p.accountId === data!.me.accountId);
-    if (listed && (data!.acks ?? {})[data!.me.accountId]?.version !== page.version) right.append(el('p', 'small warn-text', `You must read version ${page.version}${data!.review ? ` by ${longDate(data!.review.dueDate)}` : ''}`));
+    const overdue = Boolean(data!.review && data!.review.dueDate < new Date().toISOString().slice(0, 10));
+    if (listed && (data!.acks ?? {})[data!.me.accountId]?.version !== page.version) right.append(el('p', overdue ? 'small warn-text' : 'small muted', `You must read version ${page.version}${data!.review ? ` by ${longDate(data!.review.dueDate)}` : ''}`));
     const edits = demo() ? demoDraftChanges().length : draftStatus?.changes ?? 0;
     if (edits) right.append(button(savedCompose() ? `Continue your change · ${changeCount(edits)}` : `Propose your edits · ${changeCount(edits)}`, () => { boardMode = { kind: 'propose' }; picked = null; draft = null; compose = null; render(); }, 'button primary'));
     else right.append(button('Edit the page', openEditor, 'link'));

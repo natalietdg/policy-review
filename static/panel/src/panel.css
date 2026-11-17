@@ -424,7 +424,12 @@ ul.people li.error { color: #ae2a19; }
 .changed.mine-no { border-left-color: var(--blocked); }
 .changed.mine-wording { border-left-color: var(--brand); }
 .why { margin: 6px 0 0; font: 13px/18px var(--ui); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.verdicts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.verdicts { margin-top: 6px; }
+.verdicts summary { cursor: pointer; list-style: none; }
+.verdicts summary::-webkit-details-marker { display: none; }
+.verdicts summary::after { content: ' ›'; }
+.verdicts[open] summary::after { content: ' ⌄'; }
+.verdicts .verdict { margin: 4px 0 0 8px; }
 .verdicts .chip { font-size: 12px; padding: 1px 8px; }
 .verdicts .verdict-no { color: var(--blocked); background: var(--blocked-bg); }
 .verdicts .verdict-wording { color: var(--brand); background: var(--open-bg); }
