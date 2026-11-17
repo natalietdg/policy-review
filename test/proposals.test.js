@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt } from '../src/proposals.js';
+import { answer, delegate, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -92,7 +92,7 @@ describe('in force and integrity', () => {
     expect(inForce([base()])).toBeNull();
     const state = inForce([merged('p1', 8, 'a'), base(), merged('p2', 9, 'b')]);
     expect(state).toMatchObject({ version: 9, title: 'Raise the meal allowance', effectiveDate: '2026-12-01' });
-    expect(state.approvals).toEqual([{ name: 'Lim Wei', role: 'Legal', at: 'b' }, { name: 'Dana Ong', role: 'HR', at: 'b' }]);
+    expect(state.approvals).toEqual([{ name: 'Lim Wei', role: 'Legal', at: 'b', accountId: 'lim' }, { name: 'Dana Ong', role: 'HR', at: 'b', accountId: 'dana' }]);
   });
   it('outside versions are the ones past the last receipt that no merge wrote; with no receipts, every version', () => {
     const versions = [{ version: 10, by: 'x' }, { version: 7, by: 'x' }, { version: 8, by: 'x' }, { version: 9, by: 'x' }];
@@ -251,5 +251,63 @@ describe('objection notes', () => {
     p = review(p, reviewers[0], 1, { verdict: 'wording', wording: 'Beta newer; beta best.' }, 't2');
     expect(objectionNotes(p, 'lim')).toEqual([{ index: 0, verdict: 'no', text: 'too absolute' }, { index: 1, verdict: 'wording', text: 'suggested “Beta newer; beta best.”' }]);
     expect(objectionText(p, 'lim')).toBe('sentence 1: too absolute; sentence 2: suggested “Beta newer; beta best.”');
+  });
+});
+
+describe('round three', () => {
+  const two = () => newProposal({ id: 'p3', pageId: '1', baseVersion: 7, title: 'Two sentences', author: 'Priya', authorId: 'priya', changes: [{ oldText: 'A old.', newText: 'A new.' }, { oldText: 'B old.', newText: 'B new.' }], reviewers, effectiveDate: null, at: '2026-11-10T09:00:00.000Z' });
+  it('a suggested wording taken verbatim becomes that reviewer\'s tick, marked as used', () => {
+    let p = review(two(), reviewers[0], 0, { verdict: 'ok' }, 't1');
+    p = review(p, reviewers[0], 1, { verdict: 'wording', wording: 'B better.' }, 't2');
+    p = revise(p, [{ oldText: 'A old.', newText: 'A new.' }, { oldText: 'B old.', newText: 'B better.' }], 't3');
+    expect(reviewProgress(p, 'lim')).toMatchObject({ ok: 2, reviewed: 2 });
+    expect(p.verdicts.lim.sentences[1]).toMatchObject({ verdict: 'ok', used: true });
+    expect(p.approvals).toEqual({});
+  });
+  it('a question stays on its sentence through a reword of that sentence', () => {
+    let p = review(two(), reviewers[0], 1, { verdict: 'ask', reason: 'Does B include tax?' }, 't1');
+    p = revise(p, [{ oldText: 'A old.', newText: 'A new.' }, { oldText: 'B old.', newText: 'B newer.' }], 't2');
+    expect(questions(p)).toEqual([{ index: 1, by: reviewers[0], question: 'Does B include tax?', answer: null }]);
+  });
+  it('the proposer answers a question and the row reads answered', () => {
+    let p = review(two(), reviewers[0], 1, { verdict: 'ask', reason: 'Does B include tax?' }, '2026-11-11T09:00:00.000Z');
+    p = answer(p, 1, 'Yes, tax included.', { by: 'Priya', byId: 'priya' }, '2026-11-12T09:00:00.000Z');
+    expect(questions(p)[0].answer).toMatchObject({ text: 'Yes, tax included.', by: 'Priya' });
+    expect(() => answer(p, 5, 'x', { by: 'Priya', byId: 'priya' }, 't')).toThrow('no such sentence');
+  });
+  it('a delegate reviews and approves under the reviewer\'s slot, in their own name, for the reviewer', () => {
+    let p = delegate(two(), 'lim', { accountId: 'farah', name: 'Farah Lim' }, 't0');
+    const slot = reviewerFor(p, 'farah');
+    expect(slot).toMatchObject({ reviewer: reviewers[0], delegate: { accountId: 'farah', name: 'Farah Lim' } });
+    expect(reviewerFor(p, 'nobody')).toBeNull();
+    p = review(p, slot.reviewer, 0, { verdict: 'ok' }, 't1'); p = review(p, slot.reviewer, 1, { verdict: 'ok' }, 't2');
+    p = approve(p, slot.reviewer, 't3', { accountId: 'farah', name: 'Farah Lim' });
+    expect(p.approvals.lim).toEqual({ name: 'Farah Lim', byId: 'farah', for: 'Lim Wei', revision: 1, at: 't3' });
+    expect(reviewState(p).approved.map((r) => r.accountId)).toEqual(['lim']);
+    expect(receiptsFor(p, { version: 8, at: 'm', by: 'Priya', byId: 'priya' })[0].approvedBy).toEqual([{ name: 'Farah Lim', role: 'Legal', at: 't3', accountId: 'farah', for: 'Lim Wei' }]);
+  });
+  it('replacing an approver keeps the role and the other approvals, drops what the old one said', () => {
+    let p = review(two(), reviewers[0], 0, { verdict: 'no', reason: 'x' }, 't1');
+    p = review(p, reviewers[1], 0, { verdict: 'ok' }, 't2'); p = review(p, reviewers[1], 1, { verdict: 'ok' }, 't3'); p = approve(p, reviewers[1], 't4');
+    p = replaceReviewer(p, 'lim', { accountId: 'farah', name: 'Farah Lim' });
+    expect(p.reviewers[0]).toEqual({ name: 'Farah Lim', accountId: 'farah', role: 'Legal' });
+    expect(p.verdicts.lim).toBeUndefined();
+    expect(p.approvals.dana).toBeDefined();
+    expect(() => replaceReviewer(p, 'lim', { accountId: 'x', name: 'X' })).toThrow('not an approver');
+    expect(() => replaceReviewer(p, 'farah', { accountId: 'dana', name: 'Dana Ong' })).toThrow('already an approver');
+  });
+  it('notices money: each amount against the one in its place before', () => {
+    expect(moneyChanges([{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 60 per day, or RM 90 in Singapore.' }])).toEqual([{ from: 'RM 40', to: 'RM 60', pct: 50 }, { from: null, to: 'RM 90', pct: null }]);
+    expect(moneyChanges([{ oldText: 'Claims within 30 days.', newText: 'Claims within 10 days.' }])).toEqual([]);
+    expect(moneyChanges([{ oldText: null, newText: 'A $1,250.50 cap applies.' }])).toEqual([{ from: null, to: '$1,250.50', pct: null }]);
+  });
+  it('lists scheduled changes across pages, soonest first', () => {
+    const a = { ...base(), id: 'a', scheduled: { at: '2027-02-01', by: 'x', byId: 'x' } };
+    const b = { ...base(), id: 'b', scheduled: { at: '2027-01-01', by: 'x', byId: 'x' } };
+    expect(publishCalendar([{ pageId: '1', title: 'P', proposals: [a, base()] }, { pageId: '2', title: 'Q', proposals: [b] }]).map((r) => r.proposalId)).toEqual(['b', 'a']);
+  });
+  it('the waiting report names each pending approver by account id', () => {
+    const rows = waitingReport([{ pageId: '1', title: 'P', proposals: [base()] }], '2026-11-20T09:00:00.000Z');
+    expect(rows[0].pending).toEqual([{ name: 'Lim Wei', role: 'Legal', accountId: 'lim', delegate: null }, { name: 'Dana Ong', role: 'HR', accountId: 'dana', delegate: null }]);
   });
 });

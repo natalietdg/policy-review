@@ -416,7 +416,9 @@ ul.people li.error { color: #ae2a19; }
 .changed { transition: padding 150ms, background 200ms; }
 .changed.focus { box-shadow: 0 0 0 2px var(--brand); }
 .changed.mine-ok { background: transparent; border-left-color: var(--decide); padding-top: 4px; padding-bottom: 4px; }
-.changed.mine-ok .was, .changed.mine-ok .why, .changed.mine-ok .verdicts { display: none; }
+.changed.mine-ok .verdicts { display: none; }
+/* A ticked sentence keeps its was-line and why, quieter: re-reading must not cost the tick. */
+.changed.mine-ok .was, .changed.mine-ok .why { opacity: 0.7; }
 .changed.mine-no { border-left-color: var(--blocked); }
 .changed.mine-wording { border-left-color: var(--brand); }
 .why { margin: 6px 0 0; font: 13px/18px var(--ui); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -480,9 +482,6 @@ ul.people li.error { color: #ae2a19; }
   html, body { overflow-x: clip; }   /* clip, not hidden: hidden makes body the sticky container and the strip stops sticking */
   .panel { padding: 12px 16px 20px; }
   .board { gap: 16px; }
-  /* Thumb-sized targets: links and lozenge buttons grow to 32px without changing the laptop layout. */
-  .link, .lozenge-button, .verdict-actions .link, .strip-nav .link { min-height: 32px; display: inline-flex; align-items: center; padding: 4px 6px; }
-  .strip .seg { height: 12px; }
   .strip-nav .link { font-size: 18px; padding: 0 10px; }
   .doc-wrap { max-width: none; }
   .doc { font-size: 15px; line-height: 24px; }
@@ -494,3 +493,16 @@ ul.people li.error { color: #ae2a19; }
 }
 /* Later than the sticky rules above, so one column really does un-stick the list and the rail. */
 @media (max-width: 900px) { .board-nav, .rail { position: static; } }
+/* Thumb-sized targets up to 900px, so a phone held sideways gets them too. */
+@media (max-width: 900px) {
+  .link, .lozenge-button, .verdict-actions .link, .strip-nav .link { min-height: 32px; display: inline-flex; align-items: center; padding: 4px 6px; }
+  .strip .seg { height: 12px; }
+  .button { min-height: 32px; }
+}
+/* ---- Round three: the approver's summary line, since-you-read marks, questions with answers, the people picker. */
+.summary-line { margin: 0 0 10px; padding: 6px 10px; border-left: 3px solid var(--brand); background: var(--open-bg); font: 600 13px/18px var(--ui); color: var(--fg); }
+.doc .since { box-shadow: inset 3px 0 0 var(--brand); padding-left: 8px; }
+.question { margin: 6px 0 0; color: var(--muted); }
+.answer { margin: 2px 0 0 12px; color: var(--fg); border-left: 2px solid var(--decide); padding-left: 8px; }
+.picker { display: grid; gap: 4px; margin-top: 4px; }
+.picker input { font: 13px/18px var(--ui); }

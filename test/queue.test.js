@@ -91,7 +91,7 @@ vi.mock('@forge/resolver', () => ({ default: class { define() {} getDefinitions(
 vi.mock('@forge/api', () => ({
   default: { asApp: () => client, asUser: () => client, fetch: vi.fn(async () => ({ ok: true })) },
   route: (strings, ...values) => strings.reduce((s, str, i) => s + str + (values[i] ?? ''), ''),
-  storage: { get: async (k) => store.get(k) ?? null, set: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); }, getSecret: async (k) => store.get(`secret:${k}`) ?? null, setSecret: async (k, v) => { store.set(`secret:${k}`, v); } },
+  storage: { query: () => ({ where: () => ({ limit: () => ({ getMany: async () => ({ results: [...store.entries()].filter(([k]) => k.startsWith('proposals:')).map(([key, value]) => ({ key, value })) }) }) }) }), get: async (k) => store.get(k) ?? null, set: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); }, getSecret: async (k) => store.get(`secret:${k}`) ?? null, setSecret: async (k, v) => { store.set(`secret:${k}`, v); } },
   startsWith: (s) => s,
   webTrigger: { getUrl: async () => 'https://trigger.example/x' },
 }));

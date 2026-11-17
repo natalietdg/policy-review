@@ -12,7 +12,10 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
   approvals: {}, // accountId -> { name, revision, at }
   objections: {}, // accountId -> { name, role, reason, at }: a reviewer's no, which holds the merge until withdrawn
   held, // true for AI drafts: never merges until a person edits or approves it
-  verdicts: {}, // accountId -> { revision, sentences: { [changeIndex]: { verdict: 'ok'|'no'|'wording'|'ask', reason?, wording?, question?, at } } }
+  verdicts: {}, // accountId -> { revision, sentences: { [changeIndex]: { verdict: 'ok'|'no'|'wording'|'ask', reason?, wording?, question?, used?, at } } }
+  answers: {}, // changeIndex -> { text, by, byId, at }: the proposer's reply to the question on that sentence
+  delegates: {}, // reviewer accountId -> { accountId, name, at }: who may review and approve in that reviewer's place
+  cancelled: [], // [{ at, by, byId }]: each time a scheduled publish was cancelled, so the register keeps it
   history: [], // [{ revision, changes, at }]: the wording of each earlier revision, so an old approval can show what it signed
   createdAt: at,
   clashes: [], // [{ proposalId, title, sentence }]: other live proposals that change the same sentence
@@ -30,7 +33,21 @@ export const isOpen = (proposal) => !proposal.merged && !proposal.withdrawn;
 export function revise(proposal, changes, at) {
   const revision = proposal.revision + 1;
   const history = [...(proposal.history ?? []), { revision: proposal.revision, changes: proposal.changes, at: proposal.revisedAt ?? proposal.createdAt }];
-  return { ...proposal, changes, revision, history, objections: {}, held: false, revisedAt: at, verdicts: carryVerdicts(proposal, changes, revision) };
+  return { ...proposal, changes, revision, history, objections: {}, held: false, revisedAt: at, verdicts: creditUsedWordings(proposal, changes, carryVerdicts(proposal, changes, revision), at) };
+}
+// A suggested wording taken verbatim is that reviewer's tick: the sentence now reads exactly what they asked for.
+function creditUsedWordings(proposal, changes, verdicts, at) {
+  const out = { ...verdicts };
+  for (const [accountId, v] of Object.entries(proposal.verdicts ?? {})) {
+    if (v.revision !== proposal.revision) continue;
+    for (const [i, verdict] of Object.entries(v.sentences)) {
+      const c = changes[Number(i)];
+      if (verdict.verdict !== 'wording' || !c || c.newText !== verdict.wording || c.oldText !== proposal.changes[Number(i)]?.oldText) continue;
+      const mine = out[accountId] ?? { revision: verdicts[accountId]?.revision ?? proposal.revision + 1, sentences: {} };
+      out[accountId] = { ...mine, sentences: { ...mine.sentences, [i]: { verdict: 'ok', used: true, ...(verdict.question ? { question: verdict.question } : {}), at } } };
+    }
+  }
+  return out;
 }
 // The sentences as they read at one revision; null when that wording was not kept (changes made before history existed).
 export const wordingAt = (proposal, revision) => (revision === proposal.revision ? proposal.changes : ((proposal.history ?? []).find((h) => h.revision === revision)?.changes ?? null));
@@ -41,14 +58,78 @@ export const waitingDays = (proposal, now) => Math.floor((Date.parse(now) - Date
 const sentenceKey = (c) => `${c.oldText ?? ''}\u0000${c.newText ?? ''}`;
 
 // On a reword, a verdict on a sentence that reads the same carries to its new index; changed sentences start over.
+// A question stays on its sentence through a reword of that sentence: it was asked about the rule, not the wording.
 export function carryVerdicts(proposal, changes, revision) {
   const indexOf = new Map(changes.map((c, i) => [sentenceKey(c), i]));
   const out = {};
   for (const [accountId, v] of Object.entries(proposal.verdicts ?? {})) {
     if (v.revision !== proposal.revision) continue;
     const sentences = {};
-    for (const [i, verdict] of Object.entries(v.sentences)) { const j = indexOf.get(sentenceKey(proposal.changes[Number(i)] ?? {})); if (j !== undefined) sentences[j] = verdict; }
+    for (const [i, verdict] of Object.entries(v.sentences)) {
+      const was = proposal.changes[Number(i)] ?? {};
+      const j = indexOf.get(sentenceKey(was));
+      if (j !== undefined) sentences[j] = verdict;
+      else if (verdict.verdict === 'ask' && changes[Number(i)]?.oldText === was.oldText) sentences[i] = verdict;
+    }
     if (Object.keys(sentences).length) out[accountId] = { revision, sentences };
+  }
+  return out;
+}
+// The proposer's reply to the question on one sentence. The question stays; the row reads "answered".
+export function answer(proposal, index, text, { by, byId }, at) {
+  if (index < 0 || index >= proposal.changes.length) throw new Error('no such sentence');
+  if (!text) throw new Error('Type the answer first.');
+  return { ...proposal, answers: { ...(proposal.answers ?? {}), [index]: { text, by, byId, at } } };
+}
+// Every question on the change: who asked, on which sentence, and the answer when there is one.
+export function questions(proposal) {
+  const out = [];
+  for (const r of proposal.reviewers) {
+    const v = proposal.verdicts?.[r.accountId];
+    if (!v || v.revision !== proposal.revision) continue;
+    for (const [i, s] of Object.entries(v.sentences)) {
+      const question = s.verdict === 'ask' ? s.reason : s.question;
+      if (!question) continue;
+      const a = proposal.answers?.[i];
+      out.push({ index: Number(i), by: r, question, answer: a && a.at > s.at ? a : null });
+    }
+  }
+  return out;
+}
+export const openQuestions = (proposal) => questions(proposal).filter((q) => !q.answer).length;
+
+// A named reviewer, or the person they delegated to; the record stays under the reviewer's name.
+export function reviewerFor(proposal, accountId) {
+  const own = proposal.reviewers.find((r) => r.accountId === accountId);
+  if (own) return { reviewer: own, delegate: null };
+  const r = proposal.reviewers.find((x) => proposal.delegates?.[x.accountId]?.accountId === accountId);
+  return r ? { reviewer: r, delegate: proposal.delegates[r.accountId] } : null;
+}
+export function delegate(proposal, reviewerId, to, at) {
+  const delegates = { ...(proposal.delegates ?? {}) };
+  if (to) delegates[reviewerId] = { accountId: to.accountId, name: to.name, at }; else delete delegates[reviewerId];
+  return { ...proposal, delegates };
+}
+// One approver swapped for another, same role; what the old one said is dropped, everyone else's record stays.
+export function replaceReviewer(proposal, fromId, to) {
+  const from = proposal.reviewers.find((r) => r.accountId === fromId);
+  if (!from) throw new Error('That person is not an approver on this change.');
+  if (proposal.reviewers.some((r) => r.accountId === to.accountId)) throw new Error(`${to.name} is already an approver.`);
+  const drop = (map) => { const out = { ...(map ?? {}) }; delete out[fromId]; return out; };
+  return { ...proposal, reviewers: proposal.reviewers.map((r) => (r.accountId === fromId ? { ...r, accountId: to.accountId, name: to.name } : r)), approvals: drop(proposal.approvals), verdicts: drop(proposal.verdicts), objections: drop(proposal.objections), delegates: drop(proposal.delegates) };
+}
+// Amounts that moved: each currency figure in a changed sentence against the one in the same place before it.
+const AMOUNT = /(RM|SGD|USD|US\$|S\$|\$|€|£)\s?(\d[\d,]*(?:\.\d+)?)/g;
+const amounts = (text) => [...(text ?? '').matchAll(AMOUNT)].map((m) => ({ currency: m[1], value: Number(m[2].replace(/,/g, '')), text: m[0] }));
+export function moneyChanges(changes) {
+  const out = [];
+  for (const c of changes) {
+    const before = amounts(c.oldText), after = amounts(c.newText);
+    after.forEach((a, k) => {
+      const b = before[k];
+      if (b && b.value === a.value && b.currency === a.currency) return;
+      out.push({ from: b ? b.text : null, to: a.text, pct: b && b.value ? Math.round(((a.value - b.value) / b.value) * 100) : null });
+    });
   }
   return out;
 }
@@ -99,10 +180,12 @@ export const objectionNotes = (proposal, accountId) => Object.entries(reviewProg
 export const objectionText = (proposal, accountId) => objectionNotes(proposal, accountId).map((n) => `sentence ${n.index + 1}: ${n.text}`).join('; ');
 
 // Approving withdraws your own objection: the two are answers to the same question about this wording.
-export function approve(proposal, reviewer, at) {
+// A delegate's press is recorded under the reviewer's slot, in the delegate's name, "for" the reviewer.
+export function approve(proposal, reviewer, at, by = null) {
   const objections = { ...(proposal.objections ?? {}) };
   delete objections[reviewer.accountId];
-  return { ...proposal, objections, approvals: { ...proposal.approvals, [reviewer.accountId]: { name: reviewer.name, revision: proposal.revision, at } } };
+  const acting = by && by.accountId !== reviewer.accountId ? { name: by.name, byId: by.accountId, for: reviewer.name } : { name: reviewer.name, byId: reviewer.accountId };
+  return { ...proposal, objections, approvals: { ...proposal.approvals, [reviewer.accountId]: { ...acting, revision: proposal.revision, at } } };
 }
 
 export function object(proposal, reviewer, reason, at) {
@@ -138,10 +221,16 @@ export function waitingReport(pages, now, days = 7) {
       if (!pending.length) continue;
       const since = p.revisedAt ?? p.createdAt;
       const waited = waitingDays(p, now);
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, pending: pending.map((r) => ({ name: r.name, role: r.role })), since, days: waited, late: waited >= days });
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, pending: pending.map((r) => ({ name: r.name, role: r.role, accountId: r.accountId, delegate: p.delegates?.[r.accountId]?.accountId ?? null })), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null });
     }
   }
   return rows.sort((a, b) => b.days - a.days);
+}
+// Approved changes waiting for their date, across pages, soonest first: the month's publish calendar.
+export function publishCalendar(pages) {
+  const rows = [];
+  for (const { pageId, title, proposals } of pages) for (const p of proposals) if (isQueued(p)) rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, at: p.scheduled.at });
+  return rows.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 
 // Who has approved this revision, who is still pending, and whether the proposal can merge.
@@ -166,7 +255,7 @@ export function receiptsFor(proposal, { version, at, by, byId }) {
     oldText: change.oldText ?? null,
     newText: change.newText,
     proposedBy: proposal.author,
-    approvedBy: approved.map((r) => ({ name: r.name, role: r.role, at: proposal.approvals[r.accountId].at, ...(proposal.approvals[r.accountId].via ? { via: proposal.approvals[r.accountId].via } : {}) })),
+    approvedBy: approved.map((r) => signoff(proposal, r)),
     reviewedBy: proposal.reviewers.filter((r) => proposal.verdicts?.[r.accountId]?.revision === proposal.revision && proposal.verdicts[r.accountId].sentences[i]?.verdict === 'ok').map((r) => ({ name: r.name, role: r.role, at: proposal.verdicts[r.accountId].sentences[i].at })),
     mergedBy: by,
     mergedById: byId,
@@ -237,7 +326,12 @@ export function inForce(proposals) {
   const last = proposals.filter((p) => p.merged).sort((a, b) => b.merged.version - a.merged.version)[0];
   if (!last) return null;
   const { approved } = reviewState(last);
-  return { version: last.merged.version, title: last.title, effectiveDate: last.effectiveDate, approvals: approved.map((r) => ({ name: r.name, role: r.role, at: last.approvals[r.accountId].at, ...(last.approvals[r.accountId].via ? { via: last.approvals[r.accountId].via } : {}) })) };
+  return { version: last.merged.version, title: last.title, effectiveDate: last.effectiveDate, approvals: approved.map((r) => signoff(last, r)) };
+}
+// One sign-off as the record keeps it: the reviewer's role, the account that pressed, and whom they pressed for.
+function signoff(proposal, r) {
+  const a = proposal.approvals[r.accountId];
+  return { name: a.name ?? r.name, role: r.role, at: a.at, accountId: a.byId ?? r.accountId, ...(a.for ? { for: a.for } : {}), ...(a.via ? { via: a.via } : {}) };
 }
 
 // Page versions written outside a proposal: newer than the last receipt and not the version any merge produced.
