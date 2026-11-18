@@ -83,7 +83,10 @@ export function applyChanges(storage, changes) {
   const conflicts = [];
   for (const change of changes) {
     const blocks = blocksOf(out);
-    const hit = change.oldText ? blocks.find((b) => b.text === change.oldText) : null;
+    // Two identical paragraphs: the change says which one by its place among them; without that, it is refused.
+    const same = change.oldText ? blocks.filter((b) => b.text === change.oldText) : [];
+    if (same.length > 1 && change.occurrence === undefined) { conflicts.push({ ...change, reason: 'ambiguous' }); continue; }
+    const hit = change.oldText ? same[change.occurrence ?? 0] : null;
     if (change.oldText && !hit) { conflicts.push(change); continue; }
     if (hit) {
       const open = out.indexOf('>', hit.index) + 1;
@@ -127,9 +130,11 @@ export function diffBlocks(before, after) {
   let anchor = null;
   let removed = [];
   let added = [];
+  // Where a paragraph's text appears more than once on the page, a change records which one it is (0 = first).
+  const occurrence = (k) => { const t = a[k]; let n = 0; for (let x = 0; x < k; x++) if (a[x] === t) n++; return a.filter((y) => y === t).length > 1 ? { occurrence: n } : {}; };
   const flush = () => {
-    while (removed.length && added.length) changes.push({ oldText: removed.shift(), newText: added.shift() });
-    for (const text of removed) changes.push({ oldText: text, newText: '' });
+    while (removed.length && added.length) { const k = removed.shift(); changes.push({ oldText: a[k], newText: added.shift(), ...occurrence(k) }); }
+    for (const k of removed) changes.push({ oldText: a[k], newText: '', ...occurrence(k) });
     for (const text of added) { changes.push({ oldText: null, newText: text, after: anchor ?? undefined }); anchor = text; }
     removed = [];
     added = [];
@@ -137,7 +142,7 @@ export function diffBlocks(before, after) {
   while (i < n || j < m) {
     if (i < n && j < m && a[i] === b[j]) { flush(); anchor = a[i]; i++; j++; }
     else if (j < m && (i >= n || lcs[i][j + 1] >= lcs[i + 1][j])) { added.push(b[j]); j++; }
-    else { removed.push(a[i]); i++; }
+    else { removed.push(i); i++; }
   }
   flush();
   return changes;

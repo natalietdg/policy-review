@@ -85,7 +85,7 @@ Built and deployed to the dev site:
 - Rovo agent: draft a held proposal, sentence receipt; both over Rovo MCP.
 - Jira comment and issue property at merge; the Flora card with scheduled, published and cancelled states.
 - A merge queue per page: approved proposals publish in effective-date order, each written onto the version the one before it produced; sign-offs stand across a clean re-base, and two proposals that touch the same sentence are told so when the second is opened.
-- 43 tests: the draft diff and storage text, proposals and receipts, the queue, channels and Slack signing.
+- Vitest suites for the draft diff and storage text, proposals and receipts, the queue, and channels and Slack signing.
 
 Planned:
 

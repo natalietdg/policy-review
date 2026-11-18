@@ -30,7 +30,7 @@ Built on Forge for Codegeist 2026 (Business Teams). Judges: [JUDGES.md](JUDGES.m
 ```
 nvm use 22
 npm install && npm --prefix static/panel install
-npm test                                   # 43 tests: the draft diff and storage text (12), proposals and receipts (15), the queue (7), channels and Slack signing (9)
+npm test                                   # vitest: the draft diff and storage text, proposals and receipts, the queue, channels
 npm run build
 forge register "Policy Approvals for Confluence" --accept-terms
 forge lint && forge deploy && forge install      # Confluence, your dev site
@@ -76,6 +76,10 @@ permissions:
 ```
 
 Every proposal, approval, rewording, merge and scheduled publish posts one line to the Slack and Teams webhooks you pasted. Inbound is one Slack-signed web trigger (`slack-events`) for the Approve button; a request that fails the signature is not read.
+
+## Page comments
+
+A page comment is posted only where someone must act: approvers asked to approve (a new change, a reword, a replacement or a delegation), an objection or a question to the proposer, an answer to the person who asked, "ready to publish", a publish that did not run, reminders, Must read due dates and a periodic review. Everything else (a withdrawal, a "not this" or a suggested wording on one sentence, the Must read list on publish) stays on the change's own record on the board. A site admin can turn on "Post every event as a page comment" under Settings.
 
 ## Slack and Teams
 

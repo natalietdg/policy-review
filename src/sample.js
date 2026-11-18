@@ -1,15 +1,15 @@
-// The sample policy page: short, realistic, with sentences a proposal can replace exactly.
+// The judges' sample page: a short service fee schedule, with sentences a change can replace exactly.
 export const SAMPLE_PAGE = {
-  title: 'Expense policy',
+  title: 'Service fee schedule',
   storage: [
-    '<p>This policy covers expenses claimed by staff while working away from their usual place of work.</p>',
-    '<h2>Meals</h2>',
-    '<p>Staff may claim meals while travelling for work.</p>',
-    '<p>The allowance is RM 40 per day.</p>',
-    '<h2>Receipts</h2>',
-    '<p>Claims are submitted in the expenses tool within 30 days.</p>',
-    '<p>A card statement line is accepted as proof of payment.</p>',
-    '<h2>Travel</h2>',
-    '<p>Economy class applies to flights under six hours.</p>',
+    '<p>This schedule sets the fees clients pay for support services.</p>',
+    '<h2>Support</h2>',
+    '<p>Support is available on working days, 9am to 6pm.</p>',
+    '<p>The support fee is RM 40 per seat a month.</p>',
+    '<h2>Billing</h2>',
+    '<p>Invoices are payable within 30 days.</p>',
+    '<p>A bank transfer reference is accepted as proof of payment.</p>',
+    '<h2>Response times</h2>',
+    '<p>Urgent tickets are answered within six hours.</p>',
   ].join(''),
 };

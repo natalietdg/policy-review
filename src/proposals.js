@@ -500,3 +500,10 @@ export function confirmPeriodic(review, reviewer, at) {
   const done = review.reviewers.every((r) => confirmations[r.accountId]);
   return { ...review, confirmations, closedAt: done ? at : null };
 }
+// Jira decisions newer than the version in force: a quiet flag that the page may need a change. It clears when a newer
+// version publishes, or when someone confirms this version still holds after reading them. Plain date comparison.
+export function decisionsAfter(decisions, { version, versionAt, check }) {
+  const since = [versionAt, check && check.version === version ? check.at : null].filter(Boolean).sort().pop();
+  if (!since) return [];
+  return (decisions ?? []).filter((d) => d.at > since).sort((a, b) => (a.at < b.at ? 1 : -1));
+}

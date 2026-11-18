@@ -2,7 +2,7 @@
 // reviewed; approvals bind to the exact wording; the merge writes the page once, with a receipt and an effective date.
 // Rule for every screen: the context for the next action is already there on arrival.
 import './panel.css';
-import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped } from '../../../src/proposals.js';
+import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped } from '../../../src/proposals.js';
 const revise = reviseUntyped as (p: Proposal, changes: Change[], at: string) => Proposal;
 const reviewerForRaw = reviewerForUntyped as (p: Proposal, accountId: string, standing?: Record<string, Delegate>) => { reviewer: Reviewer; delegate: Delegate | null } | null;
 const reviewerFor = (p: Proposal, accountId: string): { reviewer: Reviewer; delegate: Delegate | null } | null => reviewerForRaw(p, accountId, data?.standing ?? {});
@@ -19,6 +19,7 @@ const replaceEverywhere = replaceEverywhereUntyped as (pages: { pageId: string; 
 const signedCopy = signedCopyUntyped as (a: { pageTitle: string; proposal: Proposal; accountId: string; sha256?: string | null }) => string | null;
 const swapInList = swapInListUntyped as (list: Reviewer[], fromId: string, to: { accountId: string; name: string }) => Reviewer[];
 const addMonthsTo = addMonthsUntyped as (day: string, months: number) => string;
+const decisionsAfter = decisionsAfterUntyped as (d: Decision[], a: { version: number; versionAt?: string | null; check?: Data['decisionCheck'] }) => Decision[];
 const signedSentences = signedSentencesUntyped as (p: Proposal, accountId: string) => string | null;
 // The viewer's own live changes across pages; `stuck` says why one can never publish.
 interface SentRow { pageId: string; pageTitle: string; proposalId: string; title: string; state: string; stuck: string | null; publishesAt: string | null; since: string }
@@ -43,7 +44,7 @@ const diffBlocks = diffBlocksUntyped as (before: Block[], after: Block[]) => Cha
 
 interface Block { tag: string; text: string; heading: string; index: number }
 interface Reviewer { name: string; accountId: string; role: string }
-interface Change { oldText: string | null; newText: string; after?: string }
+interface Change { oldText: string | null; newText: string; after?: string; occurrence?: number }
 // A clash: another live proposal changes the same sentence, so whichever publishes second will stop.
 interface Clash { proposalId: string; title: string; sentence: string; kept?: string }
 // The page's publish queue, in the order the app will write it.
@@ -58,13 +59,13 @@ interface MustReadSnapshot { dueDate: string; version: number; takenAt: string; 
 // A periodic review: the named approvers confirm the page's wording still holds; closed, it is a review receipt.
 interface PeriodicReview { pageId: string; version: number; reviewers: Reviewer[]; confirmations: Record<string, { name: string; at: string }>; openedAt: string; closedAt: string | null }
 interface AudienceLogEntry { at: string; by: string; byId: string; added: string[]; removed: string[]; dueDate?: string }
-interface Page { id: string; title: string; version: number; storage: string; blocks: Block[] }
+interface Page { id: string; title: string; version: number; storage: string; blocks: Block[]; versionAt?: string | null }
 interface Ack { name: string; version: number; at: string; history?: { version: number; at: string }[] }
 interface Person { accountId: string; name: string }
 interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
 // The version in force and the sign-offs that put it there; null when the page has no merge on record.
 interface InForce { version: number; approvals: Signoff[]; effectiveDate: string | null; title: string }
-interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[] }
+interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null }
 // A page version written outside a proposal: no receipt, no sign-offs, so the board says so.
 interface Outside { version: number; by: string; at: string; message?: string }
 type Notify = { type: 'issue'; key: string } | { type: 'user'; accountId: string; name: string }
@@ -144,10 +145,10 @@ const doneLine = (): HTMLElement | null => {
 };
 const andList = (xs: string[]): string => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
-// Outside Confluence the panel shows the expense-policy demo page: one proposal under review at revision 2 (Legal approved
+// Outside Confluence the panel shows the fee-schedule demo page: one proposal under review at revision 2 (Legal approved
 // revision 1, the CFO revision 2), one held draft, two approved proposals queued for January and February (the second
 // clashes with the held draft on one sentence), and four receipts so any sentence answers where it came from.
-const DEMO_STORAGE = '<p>This policy covers expenses claimed by staff while working away from their usual place of work.</p><h2>Meals</h2><p>Staff may claim meals while travelling for work.</p><p>The allowance is RM 40 per day.</p><h2>Receipts</h2><p>Claims are submitted in the expenses tool within 30 days.</p><p>A card statement line is accepted as proof of payment.</p><h2>Travel</h2><p>Economy class applies to flights under six hours.</p>';
+const DEMO_STORAGE = '<p>This schedule sets the fees clients pay for support services.</p><h2>Support</h2><p>Support is available on working days, 9am to 6pm.</p><p>The support fee is RM 40 per seat a month.</p><h2>Billing</h2><p>Invoices are payable within 30 days.</p><p>A bank transfer reference is accepted as proof of payment.</p><h2>Response times</h2><p>Urgent tickets are answered within six hours.</p>';
 const demoBlocks = (storage = DEMO_STORAGE): Block[] => { const out: Block[] = []; let heading = ''; for (const m of storage.matchAll(/<(p|h2)>([^<]*)<\/\1>/g)) { if (m[1] === 'h2') heading = m[2]; out.push({ tag: m[1], text: m[2], heading, index: m.index ?? 0 }); } return out; };
 const REVIEWERS: Reviewer[] = [{ name: 'Lim Wei', accountId: 'lim', role: 'Legal' }, { name: 'Dana Ong', accountId: 'dana', role: 'HR' }, { name: 'Mei Tan', accountId: 'mei', role: 'CFO' }];
 // A second demo page with one change waiting three weeks, so the report has a late row from another page.
@@ -158,43 +159,43 @@ const DEMO_LEAVE: Proposal[] = [{ id: '2-1', pageId: '2', baseVersion: 3, title:
 const DEMO_SPACE_USUAL: Reviewer[] = REVIEWERS.map((r) => ({ ...r }));
 const DEMO: Data = {
   me: { accountId: 'dana', displayName: 'Dana Ong' },
-  page: { id: '1', title: 'Expense policy', version: 7, storage: DEMO_STORAGE, blocks: demoBlocks() },
+  page: { id: '1', title: 'Service fee schedule', version: 7, storage: DEMO_STORAGE, blocks: demoBlocks(), versionAt: '2026-09-30T09:00:00.000Z' },
   proposals: [
-    { id: '1-3', pageId: '1', baseVersion: 7, title: 'Raise the meal allowance and require itemised receipts', author: 'Priya', authorId: 'priya', reason: 'Meal prices rose; card lines were being claimed without receipts.', revision: 2, held: false, createdAt: '2026-11-10T09:00:00.000Z', revisedAt: '2026-11-12T07:00:00.000Z', merged: null, effectiveDate: '2026-12-01',
-      history: [{ revision: 1, at: '2026-11-10T09:00:00.000Z', changes: [{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 55 per day.' }, { oldText: 'A card statement line is accepted as proof of payment.', newText: 'Any claim above RM 50 needs an itemised receipt.' }] }],
+    { id: '1-3', pageId: '1', baseVersion: 7, title: 'Raise the support fee and require purchase orders', author: 'Priya', authorId: 'priya', reason: 'Support costs rose; large invoices were paid without purchase orders.', revision: 2, held: false, createdAt: '2026-11-10T09:00:00.000Z', revisedAt: '2026-11-12T07:00:00.000Z', merged: null, effectiveDate: '2026-12-01',
+      history: [{ revision: 1, at: '2026-11-10T09:00:00.000Z', changes: [{ oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 55 per seat a month.' }, { oldText: 'A bank transfer reference is accepted as proof of payment.', newText: 'Any invoice above RM 50 needs a purchase order number.' }] }],
       changes: [
-        { oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 60 per day, or RM 90 in Singapore.' },
-        { oldText: 'A card statement line is accepted as proof of payment.', newText: 'Any single claim above RM 50 needs an itemised receipt. A card statement line is not a receipt.' },
+        { oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 60 per seat a month, or RM 90 for premium seats.' },
+        { oldText: 'A bank transfer reference is accepted as proof of payment.', newText: 'Any single invoice above RM 50 needs a purchase order number. A bank reference is not a purchase order.' },
       ],
       // Legal approved revision 1; Priya reworded it; the CFO approved revision 2. Legal's sign-off is for the old wording.
       // Legal has since ticked sentence 1 and suggested a wording for 2; the viewer (HR) has ticked sentence 1.
       reviewers: REVIEWERS, approvals: { lim: { name: 'Lim Wei', revision: 1, at: '2026-11-11T10:00:00.000Z' }, mei: { name: 'Mei Tan', revision: 2, at: '2026-11-12T08:30:00.000Z' } },
-      verdicts: { lim: { revision: 2, sentences: { 0: { verdict: 'ok', at: '2026-11-13T09:00:00.000Z' }, 1: { verdict: 'wording', wording: 'Any single claim above RM 50 needs an itemised receipt; a card statement line is not accepted as a receipt.', at: '2026-11-13T09:05:00.000Z' } } }, mei: { revision: 2, sentences: { 0: { verdict: 'ok', question: 'Does RM 60 include GST?', at: '2026-11-12T08:00:00.000Z' }, 1: { verdict: 'ok', at: '2026-11-12T08:20:00.000Z' } } }, dana: { revision: 2, sentences: { 0: { verdict: 'ok', at: '2026-11-14T09:00:00.000Z' } } } } },
-    { id: '1-4', pageId: '1', baseVersion: 7, title: 'Align travel class with the new budget', author: 'Rovo', authorId: 'rovo', reason: 'Drafted from the budget page', revision: 1, held: true, createdAt: '2026-11-11T12:00:00.000Z', merged: null, effectiveDate: null,
-      changes: [{ oldText: 'Economy class applies to flights under six hours.', newText: 'Economy class applies to flights under eight hours.' }], reviewers: [], approvals: {},
-      clashes: [{ proposalId: '1-6', title: 'Allow premium economy beyond eight hours', sentence: 'Economy class applies to flights under six hours.' }] },
+      verdicts: { lim: { revision: 2, sentences: { 0: { verdict: 'ok', at: '2026-11-13T09:00:00.000Z' }, 1: { verdict: 'wording', wording: 'Any single invoice above RM 50 needs a purchase order number; a bank reference is not accepted as one.', at: '2026-11-13T09:05:00.000Z' } } }, mei: { revision: 2, sentences: { 0: { verdict: 'ok', question: 'Does RM 60 include GST?', at: '2026-11-12T08:00:00.000Z' }, 1: { verdict: 'ok', at: '2026-11-12T08:20:00.000Z' } } }, dana: { revision: 2, sentences: { 0: { verdict: 'ok', at: '2026-11-14T09:00:00.000Z' } } } } },
+    { id: '1-4', pageId: '1', baseVersion: 7, title: 'Align response times with the new budget', author: 'Rovo', authorId: 'rovo', reason: 'Drafted from the budget page', revision: 1, held: true, createdAt: '2026-11-11T12:00:00.000Z', merged: null, effectiveDate: null,
+      changes: [{ oldText: 'Urgent tickets are answered within six hours.', newText: 'Urgent tickets are answered within eight hours.' }], reviewers: [], approvals: {},
+      clashes: [{ proposalId: '1-6', title: 'Premium tickets answered within two hours', sentence: 'Urgent tickets are answered within six hours.' }] },
     // Two approved proposals waiting for their dates. The first publishes as version 8; the second is carried onto 8 and publishes as 9.
-    { id: '1-5', pageId: '1', baseVersion: 7, title: 'Answer disputed claims within 10 days', author: 'Sam Lee', authorId: 'sam', reason: 'Finance asked for a deadline on disputed claims.', revision: 1, held: false, createdAt: '2026-11-08T09:00:00.000Z', merged: null, effectiveDate: '2027-01-01',
-      changes: [{ oldText: 'Claims are submitted in the expenses tool within 30 days.', newText: 'Claims are submitted in the expenses tool within 30 days; a disputed claim is answered within 10 working days.' }],
+    { id: '1-5', pageId: '1', baseVersion: 7, title: 'Answer disputed invoices within 10 days', author: 'Sam Lee', authorId: 'sam', reason: 'Finance asked for a deadline on disputed invoices.', revision: 1, held: false, createdAt: '2026-11-08T09:00:00.000Z', merged: null, effectiveDate: '2027-01-01',
+      changes: [{ oldText: 'Invoices are payable within 30 days.', newText: 'Invoices are payable within 30 days; a disputed invoice is answered within 10 working days.' }],
       reviewers: REVIEWERS, approvals: { lim: { name: 'Lim Wei', revision: 1, at: '2026-11-09T10:00:00.000Z' }, dana: { name: 'Dana Ong', revision: 1, at: '2026-11-09T11:00:00.000Z' }, mei: { name: 'Mei Tan', revision: 1, at: '2026-11-09T14:00:00.000Z' } },
       scheduled: { at: '2027-01-01', since: '2026-11-09T15:00:00.000Z', by: 'Sam Lee', byId: 'sam' } },
-    { id: '1-6', pageId: '1', baseVersion: 7, title: 'Allow premium economy beyond eight hours', author: 'Sam Lee', authorId: 'sam', reason: 'Eight-hour flights are the new budget line.', revision: 1, held: false, createdAt: '2026-11-12T09:00:00.000Z', merged: null, effectiveDate: '2027-02-01',
-      changes: [{ oldText: 'Economy class applies to flights under six hours.', newText: 'Economy class applies to flights under eight hours, and premium economy beyond that.' }],
+    { id: '1-6', pageId: '1', baseVersion: 7, title: 'Premium tickets answered within two hours', author: 'Sam Lee', authorId: 'sam', reason: 'Premium seats pay for a faster answer.', revision: 1, held: false, createdAt: '2026-11-12T09:00:00.000Z', merged: null, effectiveDate: '2027-02-01',
+      changes: [{ oldText: 'Urgent tickets are answered within six hours.', newText: 'Urgent tickets are answered within eight hours, and premium tickets within two.' }],
       reviewers: REVIEWERS, approvals: { lim: { name: 'Lim Wei', revision: 1, at: '2026-11-13T10:00:00.000Z' }, dana: { name: 'Dana Ong', revision: 1, at: '2026-11-13T11:00:00.000Z' }, mei: { name: 'Mei Tan', revision: 1, at: '2026-11-13T14:00:00.000Z' } },
       scheduled: { at: '2027-02-01', since: '2026-11-13T15:00:00.000Z', by: 'Sam Lee', byId: 'sam' },
-      clashes: [{ proposalId: '1-4', title: 'Align travel class with the new budget', sentence: 'Economy class applies to flights under six hours.' }] },
+      clashes: [{ proposalId: '1-4', title: 'Align response times with the new budget', sentence: 'Urgent tickets are answered within six hours.' }] },
   ],
   acks: { lim: { name: 'Lim Wei', version: 7, at: '2026-10-02T09:00:00.000Z' }, sam: { name: 'Sam Lee', version: 6, at: '2026-08-14T09:00:00.000Z' }, dana: { name: 'Dana Ong', version: 6, at: '2026-08-20T09:00:00.000Z' } },
-  decisions: [{ issueKey: 'PAY-512', commentId: 'c4', text: 'Decided: retries use the payout budget; meal claims over RM 60 need a receipt', by: 'Arjun', at: '2026-11-04T10:12:00.000Z' }],
+  decisions: [{ issueKey: 'PAY-512', commentId: 'c4', text: 'Decided: retries use the payout budget; invoices over RM 60 need a purchase order', by: 'Arjun', at: '2026-11-04T10:12:00.000Z' }],
   audience: [{ accountId: 'lim', name: 'Lim Wei' }, { accountId: 'sam', name: 'Sam Lee' }, { accountId: 'dana', name: 'Dana Ong' }, { accountId: 'priya', name: 'Priya' }],
   review: { dueDate: '2027-05-01', by: 'Dana Ong' },
   receipts: [
-    { id: '1-0:0', proposalId: '1-0', version: 4, oldText: 'Staff may claim meals when travelling overnight.', newText: 'Staff may claim meals while travelling for work.', proposedBy: 'Dana Ong', approvedBy: [{ name: 'Mei Tan', role: 'CFO', at: '2026-03-10T09:00:00.000Z', accountId: 'mei' }], mergedBy: 'Dana Ong', mergedById: 'dana', mergedAt: '2026-03-12T09:00:00.000Z', effectiveDate: '2026-04-01', title: 'Day trips count as travel', reason: 'Staff on day trips were paying for their own lunches.' },
-    { id: '1-1:0', proposalId: '1-1', version: 5, oldText: 'Claims are submitted on paper within 60 days.', newText: 'Claims are submitted in the expenses tool within 30 days.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Mei Tan', role: 'CFO', at: '2026-05-30T09:00:00.000Z', accountId: 'mei' }, { name: 'Lim Wei', role: 'Legal', at: '2026-06-01T09:00:00.000Z', accountId: 'lim' }], mergedBy: 'Sam Lee', mergedById: 'sam', mergedAt: '2026-06-02T09:00:00.000Z', effectiveDate: '2026-07-01', title: 'Move claims into the expenses tool', reason: 'Paper claims went missing; the tool keeps the receipt with the claim.' },
-    { id: '1-1:1', proposalId: '1-1', version: 5, oldText: null, newText: 'A card statement line is accepted as proof of payment.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Mei Tan', role: 'CFO', at: '2026-05-30T09:00:00.000Z', accountId: 'mei' }, { name: 'Lim Wei', role: 'Legal', at: '2026-06-01T09:00:00.000Z', accountId: 'lim' }], mergedBy: 'Sam Lee', mergedById: 'sam', mergedAt: '2026-06-02T09:00:00.000Z', effectiveDate: '2026-07-01', title: 'Move claims into the expenses tool', reason: 'Paper claims went missing; the tool keeps the receipt with the claim.' },
-    { id: '1-2:0', proposalId: '1-2', version: 7, oldText: 'Economy class applies to flights under four hours.', newText: 'Economy class applies to flights under six hours.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z', accountId: 'lim' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z', accountId: 'mei' }], mergedBy: 'Sam Lee', mergedById: 'sam', mergedAt: '2026-09-30T09:00:00.000Z', effectiveDate: '2026-10-01', title: 'Six-hour flights in economy', reason: 'The four-hour rule put most regional flights in business class.' },
+    { id: '1-0:0', proposalId: '1-0', version: 4, oldText: 'Support is available on weekdays, 9am to 5pm.', newText: 'Support is available on working days, 9am to 6pm.', proposedBy: 'Dana Ong', approvedBy: [{ name: 'Mei Tan', role: 'CFO', at: '2026-03-10T09:00:00.000Z', accountId: 'mei' }], mergedBy: 'Dana Ong', mergedById: 'dana', mergedAt: '2026-03-12T09:00:00.000Z', effectiveDate: '2026-04-01', title: 'Support on working days', reason: 'Clients asked for help on Saturdays.' },
+    { id: '1-1:0', proposalId: '1-1', version: 5, oldText: 'Invoices are sent on paper and payable within 60 days.', newText: 'Invoices are payable within 30 days.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Mei Tan', role: 'CFO', at: '2026-05-30T09:00:00.000Z', accountId: 'mei' }, { name: 'Lim Wei', role: 'Legal', at: '2026-06-01T09:00:00.000Z', accountId: 'lim' }], mergedBy: 'Sam Lee', mergedById: 'sam', mergedAt: '2026-06-02T09:00:00.000Z', effectiveDate: '2026-07-01', title: 'Move invoices online', reason: 'Paper invoices went missing; online ones keep the payment with the invoice.' },
+    { id: '1-1:1', proposalId: '1-1', version: 5, oldText: null, newText: 'A bank transfer reference is accepted as proof of payment.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Mei Tan', role: 'CFO', at: '2026-05-30T09:00:00.000Z', accountId: 'mei' }, { name: 'Lim Wei', role: 'Legal', at: '2026-06-01T09:00:00.000Z', accountId: 'lim' }], mergedBy: 'Sam Lee', mergedById: 'sam', mergedAt: '2026-06-02T09:00:00.000Z', effectiveDate: '2026-07-01', title: 'Move invoices online', reason: 'Paper invoices went missing; online ones keep the payment with the invoice.' },
+    { id: '1-2:0', proposalId: '1-2', version: 7, oldText: 'Urgent tickets are answered within four hours.', newText: 'Urgent tickets are answered within six hours.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z', accountId: 'lim' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z', accountId: 'mei' }], mergedBy: 'Sam Lee', mergedById: 'sam', mergedAt: '2026-09-30T09:00:00.000Z', effectiveDate: '2026-10-01', title: 'Six-hour urgent response', reason: 'The four-hour promise was missed every week.' },
   ],
-  inForce: { version: 7, approvals: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z', accountId: 'lim' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z', accountId: 'mei' }], effectiveDate: '2026-10-01', title: 'Six-hour flights in economy' },
+  inForce: { version: 7, approvals: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z', accountId: 'lim' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z', accountId: 'mei' }], effectiveDate: '2026-10-01', title: 'Six-hour urgent response' },
   board: 'https://acme.atlassian.net/wiki/apps/policy-review/board', // the link the reviewers' comment carries
   sentenceAcks: { '1-2:0': { lim: { name: 'Lim Wei', at: '2026-10-02T09:00:00.000Z' }, sam: { name: 'Sam Lee', at: '2026-10-03T09:00:00.000Z' } } },
   canEdit: true,
@@ -223,7 +224,7 @@ const DEMO_STATE_KEY = 'policy-review:demo-state';
 const demoProposals = (): Proposal[] => [...DEMO.proposals, ...DEMO_LEAVE];
 // Everything the demo did this session, per link: a reload or an interruption brings it back as it was.
 const demoStateKey = (): string => `${DEMO_STATE_KEY}:${location.search}`;
-function saveDemoState(): void { if (!demo()) return; try { sessionStorage.setItem(demoStateKey(), JSON.stringify({ proposals: DEMO.proposals, leave: DEMO_LEAVE, audience: DEMO.audience, review: DEMO.review, acks: DEMO.acks, audienceLog: DEMO.audienceLog, standing: DEMO.standing, myDelegate: DEMO.myDelegate, sentenceAcks: DEMO.sentenceAcks, usual: DEMO.usual, usualFrom: DEMO.usualFrom, required: DEMO.required, cycle: DEMO.cycle, periodic: DEMO.periodic, reviews: DEMO.reviews, spaceUsual: DEMO_SPACE_USUAL })); } catch { /* storage blocked: the demo forgets on reload */ } }
+function saveDemoState(): void { if (!demo()) return; try { sessionStorage.setItem(demoStateKey(), JSON.stringify({ proposals: DEMO.proposals, leave: DEMO_LEAVE, audience: DEMO.audience, review: DEMO.review, acks: DEMO.acks, audienceLog: DEMO.audienceLog, standing: DEMO.standing, myDelegate: DEMO.myDelegate, sentenceAcks: DEMO.sentenceAcks, usual: DEMO.usual, usualFrom: DEMO.usualFrom, required: DEMO.required, cycle: DEMO.cycle, periodic: DEMO.periodic, reviews: DEMO.reviews, decisionCheck: DEMO.decisionCheck, spaceUsual: DEMO_SPACE_USUAL })); } catch { /* storage blocked: the demo forgets on reload */ } }
 function restoreDemoState(): void {
   try {
     const saved = JSON.parse(sessionStorage.getItem(demoStateKey()) ?? 'null') as (Partial<Data> & { leave: Proposal[]; spaceUsual: Reviewer[] }) | null;
@@ -234,8 +235,8 @@ function restoreDemoState(): void {
 }
 let demoMode = false; // outside Confluence: every page is demo data
 const demo = (): boolean => demoMode;
-// The demo's unpublished draft: the allowance edited in the page editor, and one sentence added under Meals.
-const DEMO_DRAFT_STORAGE = DEMO_STORAGE.replace('The allowance is RM 40 per day.', 'The allowance is RM 60 per day, or RM 90 in Singapore.').replace('</p><h2>Receipts</h2>', '</p><p>Breakfast is not claimable when the hotel includes it.</p><h2>Receipts</h2>');
+// The demo's unpublished draft: the support fee edited in the page editor, and one sentence added under Support.
+const DEMO_DRAFT_STORAGE = DEMO_STORAGE.replace('The support fee is RM 40 per seat a month.', 'The support fee is RM 60 per seat a month, or RM 90 for premium seats.').replace('</p><h2>Billing</h2>', '</p><p>Training sessions are billed at RM 200 an hour.</p><h2>Billing</h2>');
 
 // The proposer's draft, read once per visit to Propose a change; null until read.
 let draft: { changes: Change[]; error?: string } | null = null;
@@ -273,12 +274,12 @@ async function load(): Promise<void> {
     data = DEMO; pageId = '1'; demoMode = true;
     if (params.get('view') === 'popup') { surface = 'popup'; render(); return; }
     // Every other demo link lands on the board; the old modal views are gone.
-    surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, queued: 2, total: 4, audience: 4, toRead: 3, dueDate: '2027-05-01' }, { pageId: '2', title: 'Leave policy', open: 2, total: 3 }, { pageId: '3', title: 'Travel policy', open: 0, total: 0, audience: 12, toRead: 5, dueDate: '2026-12-01' }]; boardMode = { kind: 'proposal', id: '1-3' };
+    surface = 'board'; pagesList = [{ pageId: '1', title: 'Service fee schedule', open: 1, queued: 2, total: 4, audience: 4, toRead: 3, dueDate: '2027-05-01' }, { pageId: '2', title: 'Leave policy', open: 2, total: 3 }, { pageId: '3', title: 'Travel policy', open: 0, total: 0, audience: 12, toRead: 5, dueDate: '2026-12-01' }]; boardMode = { kind: 'proposal', id: '1-3' };
     // ?demo&propose=N opens the propose form on step N; from step 3 on, the earlier steps are filled so they fold.
     const at = Number(params.get('propose'));
     if (at >= 1 && at <= 4) {
       boardMode = { kind: 'propose' }; draft = { changes: demoDraftChanges() }; pageIssues = DEMO_ISSUES;
-      compose = { ...composeState(), step: at, reached: at, ...(at >= 3 ? { title: 'Breakfast and the meal allowance', why: 'Meal prices rose; hotel breakfasts were double-claimed.', effective: '2026-12-01', reviewers: REVIEWERS.filter((r) => r.accountId !== DEMO.me.accountId).map((r) => ({ ...r })) } : {}) };
+      compose = { ...composeState(), step: at, reached: at, ...(at >= 3 ? { title: 'Training fee and the support fee', why: 'Support costs rose; training was given free.', effective: '2026-12-01', reviewers: REVIEWERS.filter((r) => r.accountId !== DEMO.me.accountId).map((r) => ({ ...r })) } : {}) };
     }
     // ?demo&mine opens the open proposal as its author and HR reviewer on a page that moved on, with a clash: the busiest rail.
     // ?demo&mine: the viewer proposed the open change (others decide), the page moved on, one conflict: the proposer's rail.
@@ -286,12 +287,12 @@ async function load(): Promise<void> {
     // ?demo&reader: a reader on the Must read list who cannot edit the page. ?demo&overdue: the due date has passed.
     if (params.has('reader')) { DEMO.me = { accountId: 'sam', displayName: 'Sam Lee' }; DEMO.canEdit = false; }
     if (params.has('overdue')) DEMO.review = { dueDate: '2026-11-01', by: 'Dana Ong' };
-    if (params.has('mine')) { const p = DEMO.proposals[0]; p.authorId = DEMO.me.accountId; p.author = DEMO.me.displayName; p.stale = true; p.baseVersion = 6; delete p.verdicts?.dana; p.clashes = [{ proposalId: '1-5', title: 'Answer disputed claims within 10 days', sentence: 'The allowance is RM 40 per day.' }]; }
+    if (params.has('mine')) { const p = DEMO.proposals[0]; p.authorId = DEMO.me.accountId; p.author = DEMO.me.displayName; p.stale = true; p.baseVersion = 6; delete p.verdicts?.dana; p.clashes = [{ proposalId: '1-5', title: 'Answer disputed invoices within 10 days', sentence: 'The support fee is RM 40 per seat a month.' }]; }
     restoreDemoState();
-    report = waitingReport([{ pageId: '1', title: 'Expense policy', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], new Date().toISOString());
-    calendar = publishCalendar([{ pageId: '1', title: 'Expense policy', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }]);
+    report = waitingReport([{ pageId: '1', title: 'Service fee schedule', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], new Date().toISOString());
+    calendar = publishCalendar([{ pageId: '1', title: 'Service fee schedule', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }]);
     pagesList = pagesList.map((r) => ({ ...r, late: report.filter((x) => x.pageId === r.pageId && x.late).length }));
-    sent = sentBy([{ pageId: '1', title: 'Expense policy', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], DEMO.me.accountId);
+    sent = sentBy([{ pageId: '1', title: 'Service fee schedule', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], DEMO.me.accountId);
     reportMine = report.some(waitsOnMe);
     if (params.has('report')) boardMode = { kind: 'report' };
     // ?demo&page=1&change=1-5: the link a page comment carries.
@@ -299,7 +300,7 @@ async function load(): Promise<void> {
     if (wanted.page && wanted.page !== '1' && pagesList.some((r) => r.pageId === wanted.page)) { pageId = wanted.page; data = demoPage(pagesList.find((r) => r.pageId === pageId)!); const open = data.proposals.find(isOpen); boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' }; }
     if (wanted.change) { if (data.proposals.some((x) => x.id === wanted.change)) boardMode = { kind: 'proposal', id: wanted.change }; else { boardMode = { kind: 'read' }; say('That change is not on this page'); } }
     // ?demo&sentence: a published sentence picked, so its record and its readers show.
-    if (params.has('sentence')) { boardMode = { kind: 'read' }; const b = DEMO.page.blocks.find((x) => x.text.startsWith('Economy class')); if (b) picked = { ...b }; if (window.innerWidth <= 900) setTimeout(() => document.getElementById('receipt-card')?.scrollIntoView({ block: 'start' }), 300); }
+    if (params.has('sentence')) { boardMode = { kind: 'read' }; const b = DEMO.page.blocks.find((x) => x.text.startsWith('Urgent tickets')); if (b) picked = { ...b }; if (window.innerWidth <= 900) setTimeout(() => document.getElementById('receipt-card')?.scrollIntoView({ block: 'start' }), 300); }
     if (params.has('current')) boardMode = { kind: 'read' };
     render(); landOnFirstSentence(); return;
   }
@@ -353,7 +354,7 @@ function landOnFirstSentence(): void {
   render();
 }
 async function openBoard(): Promise<void> {
-  if (demo()) { surface = 'board'; pagesList = [{ pageId: '1', title: 'Expense policy', open: 1, queued: 2, total: 4 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return; }
+  if (demo()) { surface = 'board'; pagesList = [{ pageId: '1', title: 'Service fee schedule', open: 1, queued: 2, total: 4 }]; boardMode = { kind: 'proposal', id: '1-3' }; render(); return; }
   await invoke('openBoard', { pageId });
   const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge);
   const board = data?.board ?? (appPath ? `${appPath}/board` : '/wiki/apps');
@@ -511,7 +512,9 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
   if (boardMode.kind === 'read' && data?.receipts.length) doc.append(el('p', 'doc-note', 'Click a sentence to see who approved it'));
   const byOld = new Map<string, { c: Change; i: number }>();
   const additions = new Map<string, { c: Change; i: number }[]>();
-  changes.forEach((c, i) => { if (c.oldText) byOld.set(c.oldText, { c, i }); else { const k = c.after ?? ''; additions.set(k, [...(additions.get(k) ?? []), { c, i }]); } });
+  // Identical paragraphs: a change marks only the copy it names (occurrence), not every copy.
+  const seenText = new Map<string, number>();
+  changes.forEach((c, i) => { if (c.oldText) byOld.set(`${c.oldText}\u0000${c.occurrence ?? 0}`, { c, i }); else { const k = c.after ?? ''; additions.set(k, [...(additions.get(k) ?? []), { c, i }]); } });
   const tagOf = (b: Block): 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'li' | 'p' => (/^h[1-6]$/.test(b.tag) ? (b.tag as 'h2') : b.tag === 'li' ? 'li' : 'p');
   // On a phone the record card sits under the page, so a tap brings it into view instead of changing nothing on screen.
   const sinceTexts = new Set(boardMode.kind === 'read' ? (sinceLastRead()?.receipts ?? []).map((r) => r.newText) : []);
@@ -547,7 +550,8 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
   const underReview = new Map<string, Proposal>();
   if (boardMode.kind === 'read') for (const p of data?.proposals ?? []) if (isOpen(p) && !p.scheduled) for (const c of p.changes) if (c.oldText && !underReview.has(c.oldText)) underReview.set(c.oldText, p);
   for (const block of page.blocks) {
-    const hit = byOld.get(block.text) ?? byNew.get(block.text);
+    const nth = seenText.get(block.text) ?? 0; seenText.set(block.text, nth + 1);
+    const hit = byOld.get(`${block.text}\u0000${nth}`) ?? byNew.get(block.text);
     if (hit) { doc.append(mark(sentence(block, hit.c.newText || block.text), hit.c, hit.i)); shown.add(hit.i); }
     else {
       doc.append(sentence(block, block.text));
@@ -791,6 +795,26 @@ function receiptCard(): HTMLElement | null {
   card.append(button('Close', () => { picked = null; askOpen = false; render(); }, 'link'));
   return card;
 }
+// A Jira decision newer than the version in force: one quiet line on Current. Opening it goes to the decision; the
+// page owner can start a change with it as the Why, or confirm the page still holds, which clears the line.
+let fromDecision: Decision | null = null; // the decision a new change starts from; consumed by step 1
+function decisionFlag(): HTMLElement | null {
+  const newer = decisionsAfter(data!.decisions ?? [], { version: data!.page.version, versionAt: data!.page.versionAt, check: data!.decisionCheck });
+  const d = newer[0]; if (!d) return null;
+  const line = el('p', 'doc-note decision-flag');
+  const open = el('a', undefined, `Decided in ${d.issueKey} after this version · ${when(d.at)} ›`); open.href = `${siteUrl}/browse/${d.issueKey}${d.commentId ? `?focusedCommentId=${d.commentId}` : ''}`; open.target = '_blank'; open.rel = 'noopener'; open.title = d.text.replace(/^decided:\s*/i, '');
+  line.append(open);
+  if (data!.canEdit !== false) {
+    line.append(document.createTextNode(' · '), button('Propose a change from it', () => { fromDecision = d; boardMode = { kind: 'propose' }; picked = null; draft = null; compose = null; forgetCompose(); render(); }, 'link'));
+    line.append(document.createTextNode(' · '), button('Still correct', async () => {
+      const at = new Date().toISOString();
+      if (demo()) data!.decisionCheck = { version: data!.page.version, at, by: data!.me.displayName };
+      else { const r = (await invoke('decisionStillCorrect', { pageId })) as { decisionCheck?: Data['decisionCheck']; error?: string }; if (r.error) return; data!.decisionCheck = r.decisionCheck ?? null; }
+      say(`Version ${data!.page.version} still correct · recorded`); render();
+    }, 'link'));
+  }
+  return line;
+}
 function boardView(): HTMLElement[] {
   const board = el('div', 'board');
   const nav = el('nav', 'board-nav');
@@ -812,6 +836,8 @@ function boardView(): HTMLElement[] {
   wrap.append(topBar());
   const done = doneLine();
   if (done) wrap.append(done);
+  const flag = boardMode.kind === 'read' ? decisionFlag() : null;
+  if (flag) wrap.append(flag);
   if (integrity.length) wrap.append(el('p', 'doc-note', `${integrity.length} version${integrity.length === 1 ? '' : 's'} published without approval · see the rail`));
   const current = boardMode.kind === 'proposal' ? data.proposals.find((x) => x.id === (boardMode as { id: string }).id) : undefined;
   const strip = current ? progressStrip(current) : null;
@@ -1028,14 +1054,14 @@ async function replaceAll(fromId: string, u: { accountId: string; displayName: s
   if (u.accountId === fromId) return;
   let replaced = 0, skipped = 0, authors: string[] = [];
   if (demo()) {
-    const res = replaceEverywhere([{ pageId: '1', title: 'Expense policy', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], fromId, to, () => true);
+    const res = replaceEverywhere([{ pageId: '1', title: 'Service fee schedule', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], fromId, to, () => true);
     DEMO.proposals = res.pages[0].proposals; DEMO_LEAVE.splice(0, DEMO_LEAVE.length, ...res.pages[1].proposals);
     replaced = res.replaced.length; skipped = res.skipped; authors = [...new Set(res.replaced.map((x) => x.author))];
     // The usual lists follow, so the next change does not bring the person back.
     DEMO_SPACE_USUAL.splice(0, DEMO_SPACE_USUAL.length, ...swapInList(DEMO_SPACE_USUAL, fromId, to));
     data!.usual = swapInList(data!.usual ?? [], fromId, to); spaceUsual = null;
-    report = waitingReport([{ pageId: '1', title: 'Expense policy', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], new Date().toISOString());
-    sent = sentBy([{ pageId: '1', title: 'Expense policy', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], DEMO.me.accountId);
+    report = waitingReport([{ pageId: '1', title: 'Service fee schedule', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], new Date().toISOString());
+    sent = sentBy([{ pageId: '1', title: 'Service fee schedule', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], DEMO.me.accountId);
   } else {
     const res = (await invoke('replaceEverywhere', { pageId, fromId, to })) as { error?: string; replaced?: number; skipped?: number; authors?: string[] };
     if (res.error) { say(res.error); render(); return; }
@@ -1188,7 +1214,7 @@ function exportBlock(): HTMLElement {
 }
 // Channels, two halves. Site half (admin page only): the Slack and Teams webhooks and the Slack signing secret.
 // Person half (board / My focus): link my Slack with the code Slack gave me. Nothing about who-is-who is inferred.
-interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null; suggested?: { slackUserId: string; from: string } | null }
+interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; commentAll?: boolean; inbound: string | null; slackUserId: string | null; suggested?: { slackUserId: string; from: string } | null }
 const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
 const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 // The judges' path: a real sample page with one published change, one waiting, one scheduled and a Must read list.
@@ -1215,6 +1241,7 @@ function channelsAdmin(): HTMLElement {
   const show = (s: ChannelSettings): void => {
     status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.signing ? 'signing secret set' : 'no signing secret'}.`;
     inbound.textContent = s.inbound ? `Interactivity request URL: ${s.inbound}` : '';
+    box.checked = s.commentAll === true;
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const save = linkButton('Save', async () => {
@@ -1233,7 +1260,10 @@ function channelsAdmin(): HTMLElement {
   });
   const disconnect = linkButton('Disconnect all', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
   const row = el('div', 'compose-actions'); row.append(save, disconnect);
-  block.append(status, slack, teams, signing, row, inbound);
+  // Off by default: page comments only where someone must act; every other event stays on the change's record.
+  const every = el('label', 'small'); const box = el('input'); box.type = 'checkbox'; every.append(box, document.createTextNode(' Post every event as a page comment'));
+  box.addEventListener('change', async () => { if (demo()) return; const r = (await invoke('channelSet', { siteUrl, commentAll: box.checked })) as { error?: string }; if (r.error) status.textContent = r.error; });
+  block.append(status, slack, teams, signing, row, every, inbound);
   void refresh();
   return block;
 }
@@ -1573,8 +1603,9 @@ function composeState(): Compose {
     compose = saved
       ? { ...saved, tried: new Set(), ticks: new Set(saved.ticks.filter((i) => i < total)), sendError: '' }
       // Step 3 starts from the page's usual approvers: the ones the last change on it named, minus the proposer.
-      : { step: total ? 2 : 1, reached: total ? 2 : 1, tried: new Set(), ticks: new Set((draft?.changes ?? []).map((_, i) => i)), title: '', why: '', effective: '', reviewers: [...(data!.usual ?? []), ...(data!.required ?? []).filter((q) => !(data!.usual ?? []).some((u) => u.accountId === q.accountId))].filter((r) => r.accountId !== data!.me.accountId).map((r) => ({ ...r })), extra: [], message: `A change to ${data!.page.title} needs your review.`, sendError: '' };
+      : { step: total && !fromDecision ? 2 : 1, reached: total && !fromDecision ? 2 : 1, tried: new Set(), ticks: new Set((draft?.changes ?? []).map((_, i) => i)), title: '', why: fromDecision ? `${fromDecision.issueKey}: “${fromDecision.text.replace(/^decided:\s*/i, '')}”` : '', effective: '', reviewers: [...(data!.usual ?? []), ...(data!.required ?? []).filter((q) => !(data!.usual ?? []).some((u) => u.accountId === q.accountId))].filter((r) => r.accountId !== data!.me.accountId).map((r) => ({ ...r })), extra: [], message: `A change to ${data!.page.title} needs your review.`, sendError: '' };
   }
+  fromDecision = null;
   return compose;
 }
 const tickedChanges = (s: Compose): Change[] => (draft?.changes ?? []).filter((_, i) => s.ticks.has(i));
@@ -1634,7 +1665,7 @@ function proposeRail(): HTMLElement[] {
     if (draft!.changes.length) return [el('p', undefined, `${draft!.changes.length} unpublished change${draft!.changes.length === 1 ? '' : 's'} · marked on the page`)];
     return [el('p', undefined, draft!.error ?? 'No unpublished edits yet'), button('Edit the page', openEditor, 'button')];
   };
-  const whyStep = (): HTMLElement[] => [wrap('Title', text(s.title, 'e.g. Raise the meal allowance', (v) => { s.title = v; })), wrap('Why', text(s.why, 'e.g. Meal prices rose; receipts were missing', (v) => { s.why = v; }))];
+  const whyStep = (): HTMLElement[] => [wrap('Title', text(s.title, 'e.g. Raise the support fee', (v) => { s.title = v; })), wrap('Why', text(s.why, 'e.g. Support costs rose; invoices were late', (v) => { s.why = v; }))];
   const whenWhoStep = (): HTMLElement[] => {
     const effective = el('input'); effective.type = 'date'; effective.value = s.effective;
     const dateNote = el('p', 'small warn-text');

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot, signedSentences, versionInForceAt, swapInList, mergeLists, newProposalId, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic } from '../src/proposals.js';
+import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot, signedSentences, versionInForceAt, swapInList, mergeLists, newProposalId, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, decisionsAfter } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
-import { SAMPLE_PAGE } from '../src/sample.js';
+// The page these tests edit; the judges' sample page is a fee schedule, this fixture keeps the original wording.
+const SAMPLE_PAGE = { storage: ['<p>This policy covers expenses claimed by staff while working away from their usual place of work.</p>', '<h2>Meals</h2>', '<p>Staff may claim meals while travelling for work.</p>', '<p>The allowance is RM 40 per day.</p>', '<h2>Receipts</h2>', '<p>Claims are submitted in the expenses tool within 30 days.</p>', '<p>A card statement line is accepted as proof of payment.</p>', '<h2>Travel</h2>', '<p>Economy class applies to flights under six hours.</p>'].join('') };
 
 const reviewers = [{ name: 'Lim Wei', accountId: 'lim', role: 'Legal' }, { name: 'Dana Ong', accountId: 'dana', role: 'HR' }];
 const base = () => newProposal({ id: 'p1', pageId: '1', baseVersion: 7, title: 'Raise the meal allowance', author: 'Priya', authorId: 'priya', changes: [{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 60 per day, or RM 90 in Singapore.' }], reviewers, effectiveDate: '2026-12-01', at: '2026-11-10T09:00:00.000Z' });
@@ -436,5 +437,16 @@ describe('approval templates and review cycles', () => {
     r = confirmPeriodic(r, { accountId: 'mei', name: 'Mei Tan' }, 't2');
     expect(r.closedAt).toBe('t2');
     expect(() => confirmPeriodic(r, { accountId: 'x', name: 'X' }, 't3')).toThrow('named approver');
+  });
+});
+
+describe('Jira decisions newer than the page', () => {
+  const decisions = [{ issueKey: 'PAY-1', at: '2026-09-01T00:00:00Z' }, { issueKey: 'PAY-2', at: '2026-11-04T10:00:00Z' }];
+  it('flags only decisions after the version in force, newest first', () => {
+    expect(decisionsAfter(decisions, { version: 7, versionAt: '2026-09-30T09:00:00Z', check: null }).map((d) => d.issueKey)).toEqual(['PAY-2']);
+  });
+  it('clears after a Still correct on this version, and comes back for a later decision', () => {
+    expect(decisionsAfter(decisions, { version: 7, versionAt: '2026-09-30T09:00:00Z', check: { version: 7, at: '2026-11-05T00:00:00Z' } })).toEqual([]);
+    expect(decisionsAfter(decisions, { version: 8, versionAt: '2026-09-30T09:00:00Z', check: { version: 7, at: '2026-11-05T00:00:00Z' } }).length).toBe(1);
   });
 });

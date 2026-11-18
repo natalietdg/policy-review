@@ -83,3 +83,17 @@ describe('publishing keeps inline markup', () => {
     expect(blocksOf(storage).map((b) => b.text)).toEqual(['Pay by Friday.']);
   });
 });
+
+describe('identical paragraphs', () => {
+  const page = '<h2>Gold</h2><p>RM 50 per month.</p><h2>Silver</h2><p>RM 50 per month.</p>';
+  it('a draft edit to the second copy records which one, and publishing changes that one only', () => {
+    const changes = diffBlocks(blocksOf(page), blocksOf(page.replace(/RM 50 per month\.<\/p>$/, 'RM 40 per month.</p>')));
+    expect(changes).toEqual([{ oldText: 'RM 50 per month.', newText: 'RM 40 per month.', occurrence: 1 }]);
+    expect(applyChanges(page, changes).storage).toBe('<h2>Gold</h2><p>RM 50 per month.</p><h2>Silver</h2><p>RM 40 per month.</p>');
+  });
+  it('a change that does not say which copy is refused, not guessed', () => {
+    const { conflicts, storage } = applyChanges(page, [{ oldText: 'RM 50 per month.', newText: 'RM 40 per month.' }]);
+    expect(conflicts[0].reason).toBe('ambiguous');
+    expect(storage).toBe(page);
+  });
+});

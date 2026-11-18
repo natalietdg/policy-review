@@ -104,6 +104,7 @@ modules:
       handler: index.handler
     - key: publishDue
       handler: index.publishDue
+      timeoutSeconds: 900 # the hourly jobs stop at 840 s and resume next hour
     - key: sentenceReceipt
       handler: index.sentenceReceipt
     - key: draftProposal

@@ -9,7 +9,7 @@ import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
 import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList, mergeLists, newProposalId, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
-import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
+import { channelSettings, commentAll, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
 const APP_NAME = 'Policy Approvals for Confluence';
@@ -27,6 +27,7 @@ const cycleKey = (pageId) => `cycle:${pageId}`; // { months, next, by, byId, at 
 const periodicKey = (pageId) => `periodic:${pageId}`; // the open periodic review, if any
 const reviewsKey = (pageId) => `reviews:${pageId}`; // closed periodic reviews: the review receipts, append-only
 const CYCLE_PAGES = 'cyclePages';
+const decisionCheckKey = (pageId) => `decisionCheck:${pageId}`; // { version, at, by, byId }: someone confirmed this version against newer Jira decisions
 const usualAtKey = (key) => `usualAt:${key}`; // when a usual list was last set; the newer of page and space wins in step 3
 const snapshotKey = (pageId, dueDate) => `mustReadSnapshot:${pageId}:${dueDate}`; // Must read as of a due date: written once, never rewritten
 const delegateKey = (accountId) => `delegate:${accountId}`; // { accountId, name, until }: who approves in this person's place, on every change, until the date
@@ -86,7 +87,7 @@ async function readPage(pageId, client = api.asUser()) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
   if (!res.ok) throw new Error(`Confluence ${res.status} reading page ${pageId}`);
   const page = await res.json();
-  return { id: page.id, title: page.title, version: page.version?.number ?? 0, storage: page.body?.storage?.value ?? '', status: page.status, spaceId: page.spaceId ?? null };
+  return { id: page.id, title: page.title, version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null, storage: page.body?.storage?.value ?? '', status: page.status, spaceId: page.spaceId ?? null };
 }
 
 // The person's unpublished draft of the page, read with get-draft=true (same scope as the page itself); null when none.
@@ -159,6 +160,9 @@ async function postComment(pageId, value, client = api.asUser()) {
   });
   return res.ok;
 }
+// A comment for an event nobody has to act on: posted only when the site asks for every event on the page.
+// Otherwise the event stays on the change's own record on the board.
+async function postEvent(pageId, value, client = api.asUser()) { return (await commentAll()) ? postComment(pageId, value, client) : false; }
 const mention = (accountId) => `<ac:link><ri:user ri:account-id="${accountId}" /></ac:link>`;
 
 // The receipts, copied onto the page as a content property, so they stay with the page if the app is uninstalled.
@@ -267,10 +271,10 @@ resolver.define('page', async ({ payload }) => {
   const [page, proposals, receipts, me, acks, audience, review, decisions, sentenceAcks, canEdit, pageUsual, audienceLog] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId)), readList(audienceKey(pageId)), storage.get(reviewKey(pageId)), readDecisions(pageId), storage.get(sentenceAcksKey(pageId)), canEditPage(pageId), readList(usualKey(pageId)), readList(audienceLogKey(pageId))]);
   // Usual approvers: this page's last change, or the space's when the page has none or the space list was set later.
   const [spaceUsual, pageAt, spaceAt] = page.spaceId ? await Promise.all([readList(spaceUsualKey(page.spaceId)), storage.get(usualAtKey(usualKey(pageId))), storage.get(usualAtKey(spaceUsualKey(page.spaceId)))]) : [[], null, null];
-  const [requiredOn, cycle, periodic, reviews] = await Promise.all([page.spaceId ? storage.get(requiredKey(page.spaceId)) : null, storage.get(cycleKey(pageId)), storage.get(periodicKey(pageId)), readList(reviewsKey(pageId))]);
+  const [requiredOn, cycle, periodic, reviews, decisionCheck] = await Promise.all([page.spaceId ? storage.get(requiredKey(page.spaceId)) : null, storage.get(cycleKey(pageId)), storage.get(periodicKey(pageId)), readList(reviewsKey(pageId)), storage.get(decisionCheckKey(pageId))]);
   const spaceWins = spaceUsual.length > 0 && (!pageUsual.length || (spaceAt && (!pageAt || spaceAt > pageAt)));
   const [standing, mine, snapshots] = await Promise.all([standingFor(proposals.flatMap((p) => p.reviewers)), storage.get(delegateKey(me.accountId)), queryAll(`mustReadSnapshot:${pageId}:`).then((r) => r.map((x) => x.value), () => [])]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual: spaceWins ? spaceUsual : pageUsual, usualFrom: spaceWins ? 'space' : pageUsual.length ? 'page' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots, required: requiredOn ? spaceUsual : [], cycle: cycle ?? null, periodic: periodic ?? null, reviews };
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual: spaceWins ? spaceUsual : pageUsual, usualFrom: spaceWins ? 'space' : pageUsual.length ? 'page' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots, required: requiredOn ? spaceUsual : [], cycle: cycle ?? null, periodic: periodic ?? null, reviews, decisionCheck: decisionCheck ?? null };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -465,7 +469,7 @@ resolver.define('withdraw', async ({ payload }) => update(payload.pageId, payloa
     await storage.set(SCHEDULED, queue.filter((q) => q.proposalId !== p.id));
     await tellJira(p, page, { state: 'cancelled', version: page.version + 1, at, by: me.displayName }, api.asUser());
   }
-  await postComment(p.pageId, `<p>${mention(me.accountId)} withdrew “${encode(p.title)}”.</p>`);
+  await postEvent(p.pageId, `<p>${mention(me.accountId)} withdrew “${encode(p.title)}”.</p>`);
   await notify(`${await slackPage(p, page.title)} · “${p.title}” withdrawn by ${me.displayName}${p.scheduled ? ` · the publish on ${p.scheduled.at} is cancelled` : ''}`);
   return { proposal: next };
 }));
@@ -517,9 +521,12 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
 async function tellAudience(p, page, merged, client) {
   const audience = await readList(audienceKey(p.pageId));
   const told = notifiedUsers(p).filter((n) => !audience.some((a) => a.accountId === n.accountId));
-  if (!audience.length && !told.length) return [];
+  // People the proposer named to be told always hear; the whole Must read list only when the site posts every event
+  // (the due-date reminders still reach whoever has not read).
+  const heard = [...((await commentAll()) ? audience : []), ...told];
+  if (!heard.length) return audience;
   try {
-    await postComment(p.pageId, `<p>${[...audience, ...told].map((a) => mention(a.accountId)).join(' ')} version ${merged.version} of “${encode(page.title)}” is in force${p.effectiveDate ? ` from ${p.effectiveDate}` : ''}: “${encode(p.title)}” · press “I've read version ${merged.version}” on this page</p>`, client);
+    await postComment(p.pageId, `<p>${heard.map((a) => mention(a.accountId)).join(' ')} version ${merged.version} of “${encode(page.title)}” is in force${p.effectiveDate ? ` from ${p.effectiveDate}` : ''}: “${encode(p.title)}” · press “I've read version ${merged.version}” on this page</p>`, client);
   } catch { /* the merge is done; telling the audience is best effort */ }
   return audience;
 }
@@ -536,7 +543,7 @@ async function discardDraft(pageId, client) {
 }
 async function writeMerge(p, page, by, client) {
   const { storage: body, conflicts } = applyChanges(page.storage, p.changes);
-  if (conflicts.length) return { error: `${conflicts.length} sentence(s) in this change are no longer on the page.`, conflicts };
+  if (conflicts.length) return { error: conflictError(conflicts) ?? `${conflicts.length} sentence(s) in this change are no longer on the page.`, conflicts };
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${p.pageId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -557,7 +564,9 @@ async function writeMerge(p, page, by, client) {
 
 // The page moved since the proposal was written; the same wording is carried onto the current version when every
 // changed sentence is still there. Only a sentence that is gone stops the merge.
-const movedError = (p, page, conflicts) => `The page moved to version ${page.version} since this proposal was written against version ${p.baseVersion}, and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} it changes ${conflicts.length === 1 ? 'is' : 'are'} no longer there. Reword it from your draft.`;
+// A paragraph that now appears twice cannot be placed; the proposer rewords so the app knows which one.
+const conflictError = (conflicts) => { const twice = conflicts.find((c) => c.reason === 'ambiguous'); return twice ? `“${twice.oldText}” appears more than once on the page · reword it from your edits so the app knows which one.` : null; };
+const movedError = (p, page, conflicts) => conflictError(conflicts) ?? `The page moved to version ${page.version} since this proposal was written against version ${p.baseVersion}, and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} it changes ${conflicts.length === 1 ? 'is' : 'are'} no longer there. Reword it from your draft.`;
 resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.proposalId, async (stored) => {
   const { ready } = reviewState(stored);
   if (!ready) return { error: 'Not every approver has approved this wording.' };
@@ -662,6 +671,13 @@ resolver.define('replaceEverywhere', async ({ payload }) => {
   return { replaced: replaced.length, skipped, authors: [...new Set(replaced.map((r) => r.author))] };
 });
 
+// "Still correct" against a Jira decision newer than the version in force: kept per version, so the next publish resets it.
+resolver.define('decisionStillCorrect', async ({ payload }) => {
+  const [me, page] = await Promise.all([currentUser(), readPage(payload.pageId)]);
+  const check = { version: page.version, at: new Date().toISOString(), by: me.displayName, byId: me.accountId };
+  await storage.set(decisionCheckKey(payload.pageId), check);
+  return { decisionCheck: check };
+});
 // A review cycle: every N months the page's approvers confirm its wording still holds. Editors set it; 0 clears it.
 resolver.define('reviewCycle', async ({ payload }) => {
   if (!(await canEditPage(payload.pageId))) return { error: 'Only someone who can edit this page sets the review cycle.' };
@@ -686,20 +702,20 @@ resolver.define('confirmReview', async ({ payload }) => {
 });
 // The hourly job opens a periodic review when a page's cycle comes due: required approvers if the space has them,
 // otherwise the page's usual approvers. One page comment mentions them. Nothing about the wording is proposed.
-export async function startReviews() {
-  for (const pageId of await readList(CYCLE_PAGES)) {
-    try {
+export async function startReviews(deadline = Date.now() + JOB_BUDGET_MS) {
+  await eachResumable('reviews', await readList(CYCLE_PAGES), deadline, async (pageId) => {
+    {
       const cycle = await storage.get(cycleKey(pageId));
-      if (!periodicDue(cycle, today()) || (await storage.get(periodicKey(pageId)))) continue;
+      if (!periodicDue(cycle, today()) || (await storage.get(periodicKey(pageId)))) return;
       const page = await readPage(pageId, api.asApp());
       const required = page.spaceId && (await storage.get(requiredKey(page.spaceId))) ? await readList(spaceUsualKey(page.spaceId)) : [];
       const reviewers = required.length ? required : await readList(usualKey(pageId));
       await storage.set(cycleKey(pageId), { ...cycle, next: addMonths(cycle.next, cycle.months) });
-      if (!reviewers.length) continue;
+      if (!reviewers.length) return;
       await storage.set(periodicKey(pageId), newPeriodicReview({ pageId, version: page.version, reviewers, at: new Date().toISOString() }));
       await postComment(pageId, `<p>${reviewers.map((r) => mention(r.accountId)).join(' ')} periodic review of “${encode(page.title)}” version ${page.version} · press “Still correct” on the board if it still holds${linkTo(await boardLink(pageId), 'Open the board')}</p>`, api.asApp());
-    } catch { /* one page's review failing must not stop the others */ }
-  }
+    }
+  });
 }
 
 // One nudge, by hand, from the report: the pending approvers are mentioned on the page; once a day per change.
@@ -734,11 +750,25 @@ async function remindProposal(p, page, client) {
 // Must read reminders: three days before the due date and on the day, one page comment mentioning whoever has not
 // read the version in force, plus one channel line. Once per page per due date per stage.
 const DAY = 24 * 60 * 60 * 1000;
-export async function remindAudiences() {
-  for (const pageId of await readList(AUDIENCE_PAGES)) {
-    try {
+// The hourly trigger has 900 s (manifest timeoutSeconds); each job stops a minute early and leaves a cursor, so a big
+// site is worked through over several hours instead of being cut off mid-write.
+const JOB_BUDGET_MS = 840 * 1000;
+async function eachResumable(job, ids, deadline, fn) {
+  const key = `job:${job}:after`;
+  const after = await storage.get(key);
+  const start = after ? ids.indexOf(after) + 1 : 0; // a page gone from the list restarts the pass from the top
+  for (let k = start; k < ids.length; k++) {
+    if (Date.now() > deadline) { if (k > 0) await storage.set(key, ids[k - 1]); return false; }
+    try { await fn(ids[k]); } catch { /* one page failing must not stop the others */ }
+  }
+  await storage.delete(key);
+  return true;
+}
+export async function remindAudiences(deadline = Date.now() + JOB_BUDGET_MS) {
+  await eachResumable('audiences', await readList(AUDIENCE_PAGES), deadline, async (pageId) => {
+    {
       const [review, audience, acks] = await Promise.all([storage.get(reviewKey(pageId)), readList(audienceKey(pageId)), storage.get(acksKey(pageId))]);
-      if (!review?.dueDate || !audience.length) continue;
+      if (!review?.dueDate || !audience.length) return;
       // Once the due date is over (UTC), the list and each verdict as of that day are written once; a later edit never touches it.
       if (today() > review.dueDate && !(await storage.get(snapshotKey(pageId, review.dueDate)))) {
         // The version in force when the due date ended, not when the job ran: a publish after midnight does not count.
@@ -749,49 +779,57 @@ export async function remindAudiences() {
       const daysLeft = Math.ceil((Date.parse(review.dueDate) - Date.now()) / DAY);
       // A week past the date, one more mention, and the person who set the date hears it too.
       const stage = daysLeft <= -7 ? 'overdue' : daysLeft <= 0 ? 'due' : daysLeft <= 3 ? 'soon' : null;
-      if (!stage) continue;
+      if (!stage) return;
       const stageKey = `reminded:${pageId}:${review.dueDate}:${stage}`;
-      if (await storage.get(stageKey)) continue;
+      if (await storage.get(stageKey)) return;
       const page = await readPage(pageId, api.asApp());
       const unread = audience.filter((p) => acks?.[p.accountId]?.version !== page.version);
-      if (!unread.length) { await storage.set(stageKey, true); continue; }
+      if (!unread.length) { await storage.set(stageKey, true); return; }
       const dueText = stage === 'due' ? 'today' : stage === 'overdue' ? `overdue since ${review.dueDate}` : review.dueDate;
       const owner = stage === 'overdue' && review.byId ? ` ${mention(review.byId)}` : '';
       await postComment(pageId, `<p>${unread.map((p) => mention(p.accountId)).join(' ')}${owner} “${encode(page.title)}” version ${page.version} · ${stage === 'overdue' ? `${unread.length} still to read · overdue` : `read by ${dueText}`} · press “I've read version ${page.version}” on this page</p>`, api.asApp());
       await notify(`${await siteLink(`/wiki/pages/viewpage.action?pageId=${pageId}`, page.title)} · must read ${stage === 'overdue' ? 'is overdue' : `is due ${dueText}`} · still to read: ${unread.map((p) => p.name).join(', ')}`);
       await storage.set(stageKey, true);
-    } catch { /* one page's reminder failing must not stop the others */ }
-  }
+    }
+  });
 }
 
 // Late approvers: a change waiting seven days gets one page mention of whoever has not answered, then one a week.
 const REMIND_AFTER_DAYS = 7;
-export async function remindApprovers() {
-  for (const { key, value } of await queryAll('proposals:')) {
-    const pageId = key.slice('proposals:'.length);
+export async function remindApprovers(deadline = Date.now() + JOB_BUDGET_MS) {
+  const lists = new Map((await queryAll('proposals:')).map(({ key, value }) => [key.slice('proposals:'.length), value]));
+  await eachResumable('approvers', [...lists.keys()], deadline, async (pageId) => {
+    const value = lists.get(pageId);
     const proposals = Array.isArray(value) ? value : [];
     const now = new Date().toISOString();
     const due = proposals.filter((p) => isOpen(p) && !p.held && !p.scheduled && reviewState(p).pending.length && waitingDays(p, now) >= REMIND_AFTER_DAYS && (!p.remindedAt || waitingDays({ createdAt: p.remindedAt }, now) >= REMIND_AFTER_DAYS));
-    if (!due.length) continue;
+    if (!due.length) return;
     try {
       const page = await readPage(pageId, api.asApp());
       const next = [];
       for (const p of proposals) next.push(due.includes(p) ? await remindProposal(p, page, api.asApp()) : p);
       await writeProposals(pageId, proposals, next);
     } catch { /* one page's reminders failing must not stop the others */ }
-  }
+  });
 }
 
 export async function publishDue() {
-  await remindAudiences();
-  await startReviews();
-  await remindApprovers();
+  const deadline = Date.now() + JOB_BUDGET_MS;
+  // Publishing comes first: a reminder must never starve a change due today.
+  await publishScheduled(deadline);
+  await startReviews(deadline);
+  await remindAudiences(deadline);
+  await remindApprovers(deadline);
+}
+async function publishScheduled(deadline) {
   const queue = await readList(SCHEDULED);
   console.log(`publishDue: ${queue.length} scheduled`);   // the hourly tick leaves a line in the logs, due or not
   const remaining = [];
   // One page at a time, in queue order, with the page re-read before each write: the second due item on a page is
   // carried onto the version the first one just wrote, not refused for it.
   for (const pageId of new Set(queue.map((q) => q.pageId))) {
+    // Out of time: this page's entries wait for the next hour, untouched.
+    if (Date.now() > deadline) { remaining.push(...queue.filter((q) => q.pageId === pageId)); continue; }
     const listed = new Set(queue.filter((q) => q.pageId === pageId).map((q) => q.proposalId));
     const proposals = await readList(proposalsKey(pageId));
     const base = structuredClone(proposals);
@@ -803,7 +841,7 @@ export async function publishDue() {
       const page = await readPage(pageId, api.asApp());
       const { proposal: p, conflicts } = rebaseClean(stored, page);
       const result = conflicts.length
-        ? { error: `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this change edits ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
+        ? { error: conflictError(conflicts) ?? `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this change edits ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
         : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
       if (result.error) {
         await postComment(pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp());
@@ -841,9 +879,10 @@ resolver.define('review', async ({ payload }) => update(payload.pageId, payload.
   let next;
   try { next = review(p, reviewer, index, { verdict: payload.verdict, reason: (payload.reason ?? '').trim(), wording: (payload.wording ?? '').trim() }, new Date().toISOString()); }
   catch (e) { return { error: e.message }; }
+  // A question asks the proposer to act, so it is always a comment; a no or a wording is on the record and in the objection.
   if (['no', 'wording', 'ask'].includes(payload.verdict) && p.authorId && p.authorId !== 'rovo') {
     const said = payload.verdict === 'no' ? `not this${payload.reason ? `: ${encode(payload.reason)}` : ''}` : payload.verdict === 'wording' ? `suggests “${encode(payload.wording ?? '')}”` : `asks: ${encode(payload.reason ?? '')}`;
-    await postComment(p.pageId, `<p>${mention(p.authorId)} ${encode(reviewer.role || reviewer.name)} (${encode(reviewer.name)}) on sentence ${index + 1} of “${encode(p.title)}” · ${said}</p>`);
+    await (payload.verdict === 'ask' ? postComment : postEvent)(p.pageId, `<p>${mention(p.authorId)} ${encode(reviewer.role || reviewer.name)} (${encode(reviewer.name)}) on sentence ${index + 1} of “${encode(p.title)}” · ${said}</p>`);
   }
   const revoked = p.approvals[reviewer.accountId]?.revision === p.revision && !next.approvals[reviewer.accountId];
   if (revoked) await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · “${p.title}” · ${names([reviewer])} took back their approval · waiting on ${names(reviewState(next).pending)}`);
@@ -888,7 +927,7 @@ resolver.define('rebase', async ({ payload }) => update(payload.pageId, payload.
 // genuine receipt; then one change waits for review, one is approved and scheduled, and a Must read list is set.
 resolver.define('seedSample', async ({ payload }) => {
   const me = await currentUser();
-  const create = async (spaceId) => api.asUser().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId, status: 'current', title: `${SAMPLE_PAGE.title} (sample ${new Date().toISOString().slice(0, 10)})`, body: { representation: 'storage', value: SAMPLE_PAGE.storage.replace('while travelling for work', 'when travelling overnight') } }) });
+  const create = async (spaceId) => api.asUser().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId, status: 'current', title: `${SAMPLE_PAGE.title} (sample ${new Date().toISOString().slice(0, 10)})`, body: { representation: 'storage', value: SAMPLE_PAGE.storage.replace('on working days, 9am to 6pm', 'on weekdays, 9am to 5pm') } }) });
   let res = payload?.spaceId ? await create(payload.spaceId) : null;
   if (!res?.ok) {
     // No space named: the spaces of pages this person recently changed, first one they can add a page to (no space scope needed).
@@ -903,15 +942,15 @@ resolver.define('seedSample', async ({ payload }) => {
   const at = new Date().toISOString();
   const later = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
   // 1. A first change, approved and published now: a real version 2 and a real receipt.
-  let first = newProposal({ id: newProposalId(pageId, 0), pageId, baseVersion: 1, title: 'Day trips count as travel', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'Staff may claim meals when travelling overnight.', newText: 'Staff may claim meals while travelling for work.' }], reviewers: meReviewer('Owner'), effectiveDate: null, reason: 'Staff on day trips were paying for their own lunches.', at });
+  let first = newProposal({ id: newProposalId(pageId, 0), pageId, baseVersion: 1, title: 'Support on working days', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'Support is available on weekdays, 9am to 5pm.', newText: 'Support is available on working days, 9am to 6pm.' }], reviewers: meReviewer('Owner'), effectiveDate: null, reason: 'Clients asked for help on Saturdays.', at });
   first = review(first, first.reviewers[0], 0, { verdict: 'ok' }, at);
   first = approve(first, first.reviewers[0], at);
   await writeProposals(pageId, [], [first]);
   const merged = await writeMerge(first, await readPage(pageId), me, api.asUser());
   if (merged.error) return { error: merged.error };
   // 2. Waiting for review, and 3. approved and scheduled a month out.
-  const open = newProposal({ id: newProposalId(pageId, 1), pageId, baseVersion: 2, title: 'Raise the meal allowance', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 60 per day, or RM 90 in Singapore.' }], reviewers: meReviewer('Finance'), effectiveDate: later(14), reason: 'Meal prices rose.', at });
-  let scheduled = newProposal({ id: newProposalId(pageId, 2), pageId, baseVersion: 2, title: 'Eight-hour flights in economy', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'Economy class applies to flights under six hours.', newText: 'Economy class applies to flights under eight hours.' }], reviewers: meReviewer('Finance'), effectiveDate: later(30), reason: 'The travel budget moved.', at });
+  const open = newProposal({ id: newProposalId(pageId, 1), pageId, baseVersion: 2, title: 'Raise the support fee', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 60 per seat a month, or RM 90 for premium seats.' }], reviewers: meReviewer('Finance'), effectiveDate: later(14), reason: 'Support costs rose.', at });
+  let scheduled = newProposal({ id: newProposalId(pageId, 2), pageId, baseVersion: 2, title: 'Premium tickets within two hours', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'Urgent tickets are answered within six hours.', newText: 'Urgent tickets are answered within six hours, and premium tickets within two.' }], reviewers: meReviewer('Finance'), effectiveDate: later(30), reason: 'Premium seats pay for a faster answer.', at });
   scheduled = approve(review(scheduled, scheduled.reviewers[0], 0, { verdict: 'ok' }, at), scheduled.reviewers[0], at);
   scheduled = { ...scheduled, scheduled: { at: scheduled.effectiveDate, since: at, by: me.displayName, byId: me.accountId, tzOffsetMinutes: 0 } };
   await writeProposals(pageId, [first], [merged.proposal, open, scheduled]);
