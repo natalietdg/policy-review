@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot, signedSentences, versionInForceAt, swapInList, mergeLists, newProposalId } from '../src/proposals.js';
+import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot, signedSentences, versionInForceAt, swapInList, mergeLists, newProposalId, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -414,5 +414,27 @@ describe('round eight', () => {
   it('change ids cannot collide and keep the running number second', () => {
     expect(newProposalId('12', 3, 'abc')).toBe('12-4-abc');
     expect(newProposalId('12', 3)).not.toBe(newProposalId('12', 3));
+  });
+});
+
+describe('approval templates and review cycles', () => {
+  it('names the required approvers a change leaves out, never the proposer', () => {
+    const required = [{ accountId: 'lim', name: 'Lim Wei', role: 'Legal' }, { accountId: 'priya', name: 'Priya', role: 'HR' }];
+    expect(missingRequired(required, [{ accountId: 'dana', name: 'Dana Ong', role: 'HR' }], 'priya').map((r) => r.accountId)).toEqual(['lim']);
+    expect(missingRequired(required, required, 'x')).toEqual([]);
+  });
+  it('steps a cycle by calendar months, clamped to the month end', () => {
+    expect(addMonths('2026-01-31', 1)).toBe('2026-02-28');
+    expect(addMonths('2026-11-18', 12)).toBe('2027-11-18');
+    expect(periodicDue({ months: 12, next: '2026-11-18' }, '2026-11-18')).toBe(true);
+    expect(periodicDue({ months: 12, next: '2026-11-19' }, '2026-11-18')).toBe(false);
+  });
+  it('closes a periodic review once every named approver says it is still correct', () => {
+    let r = newPeriodicReview({ pageId: '1', version: 7, reviewers: [{ accountId: 'lim', name: 'Lim Wei', role: 'Legal' }, { accountId: 'mei', name: 'Mei Tan', role: 'CFO' }], at: 't0' });
+    r = confirmPeriodic(r, { accountId: 'lim', name: 'Lim Wei' }, 't1');
+    expect(r.closedAt).toBeNull();
+    r = confirmPeriodic(r, { accountId: 'mei', name: 'Mei Tan' }, 't2');
+    expect(r.closedAt).toBe('t2');
+    expect(() => confirmPeriodic(r, { accountId: 'x', name: 'X' }, 't3')).toThrow('named approver');
   });
 });

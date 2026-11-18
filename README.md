@@ -22,6 +22,9 @@ Built on Forge for Codegeist 2026 (Business Teams). Judges: [JUDGES.md](JUDGES.m
 - **Print** for approvers outside Confluence.
 - **Rovo.** Agent "Policy Approvals" drafts a proposal from an exact sentence; drafts are held until a person edits them, and the agent never merges. `get-sentence-receipt` answers provenance. Both over Rovo MCP too.
 
+- **Required approvers.** On the Usual approvers block an editor can mark the space's list "Required on every change": step 3 adds them, their chips read "Required for this space", and a change without them is refused at send. The register and the evidence pack show required, named and actual approvers per change.
+- **Review cycles.** "Every 3, 6 or 12 months": when a cycle comes due, the hourly job opens a periodic review for the required (or usual) approvers. Each presses "Still correct"; the last one closes it into a review receipt and a "periodic review" row in the register. No wording is proposed.
+
 ## Install
 
 ```
@@ -75,6 +78,8 @@ permissions:
 Every proposal, approval, rewording, merge and scheduled publish posts one line to the Slack and Teams webhooks you pasted. Inbound is one Slack-signed web trigger (`slack-events`) for the Approve button; a request that fails the signature is not read.
 
 ## Slack and Teams
+
+Off until a site admin turns them on by pasting a webhook under Settings → Policy Approvals for Confluence. With no webhook set the app posts nothing and makes no call outside Atlassian; `test/channels.test.js` checks that no outside request is made. The manifest still declares the Slack and Teams addresses and the web trigger behind Slack's Approve button, so Forge's eligibility check (`forge eligibility`) does not list the app as Runs on Atlassian.
 
 
 Out: one line per event to both channels. The Slack post for a proposal carries the changed sentences and an Approve button for that exact revision; a press after a rewording is refused. Slack shows at most five changes; past that the post says how many are missing and sends the reviewer to the board instead of offering the button.

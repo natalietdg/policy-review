@@ -480,3 +480,23 @@ export function mergeLists(base, ours, theirs) {
 }
 // A change id no two writers can share: the page, a running number for people, and a random tail.
 export const newProposalId = (pageId, count, random = Math.random().toString(36).slice(2, 8)) => `${pageId}-${count + 1}-${random}`;
+
+// Required approvers for a space: the people every new change must name. The proposer is never required on their own change.
+export const missingRequired = (required, reviewers, authorId) => (required ?? []).filter((r) => r.accountId !== authorId && !reviewers.some((x) => x.accountId === r.accountId));
+// A review cycle: every N months the page's approvers confirm the wording still holds. No wording is proposed.
+export function addMonths(day, months) {
+  const d = new Date(`${day}T00:00:00Z`);
+  const target = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(d.getUTCDate(), last));
+  return target.toISOString().slice(0, 10);
+}
+export const periodicDue = (cycle, today) => Boolean(cycle?.months && cycle.next && cycle.next <= today);
+export const newPeriodicReview = ({ pageId, version, reviewers, at }) => ({ pageId, version, reviewers: reviewers.map((r) => ({ accountId: r.accountId, name: r.name, role: r.role ?? '' })), confirmations: {}, openedAt: at, closedAt: null });
+// One approver's "Still correct". When every named approver has said it, the review closes and becomes a receipt.
+export function confirmPeriodic(review, reviewer, at) {
+  if (!review.reviewers.some((r) => r.accountId === reviewer.accountId)) throw new Error('Only a named approver confirms this review.');
+  const confirmations = { ...review.confirmations, [reviewer.accountId]: { name: reviewer.name, at } };
+  const done = review.reviewers.every((r) => confirmations[r.accountId]);
+  return { ...review, confirmations, closedAt: done ? at : null };
+}

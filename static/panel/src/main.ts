@@ -2,7 +2,7 @@
 // reviewed; approvals bind to the exact wording; the merge writes the page once, with a receipt and an effective date.
 // Rule for every screen: the context for the next action is already there on arrival.
 import './panel.css';
-import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, replaceEverywhere as replaceEverywhereUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped } from '../../../src/proposals.js';
+import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped } from '../../../src/proposals.js';
 const revise = reviseUntyped as (p: Proposal, changes: Change[], at: string) => Proposal;
 const reviewerForRaw = reviewerForUntyped as (p: Proposal, accountId: string, standing?: Record<string, Delegate>) => { reviewer: Reviewer; delegate: Delegate | null } | null;
 const reviewerFor = (p: Proposal, accountId: string): { reviewer: Reviewer; delegate: Delegate | null } | null => reviewerForRaw(p, accountId, data?.standing ?? {});
@@ -18,6 +18,7 @@ const wordingAt = wordingAtUntyped as (p: Proposal, revision: number) => Change[
 const replaceEverywhere = replaceEverywhereUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[], fromId: string, to: { accountId: string; name: string }, canEdit: (pageId: string) => boolean) => { pages: { pageId: string; title: string; proposals: Proposal[] }[]; replaced: { pageId: string; proposalId: string; author: string }[]; skipped: number };
 const signedCopy = signedCopyUntyped as (a: { pageTitle: string; proposal: Proposal; accountId: string; sha256?: string | null }) => string | null;
 const swapInList = swapInListUntyped as (list: Reviewer[], fromId: string, to: { accountId: string; name: string }) => Reviewer[];
+const addMonthsTo = addMonthsUntyped as (day: string, months: number) => string;
 const signedSentences = signedSentencesUntyped as (p: Proposal, accountId: string) => string | null;
 // The viewer's own live changes across pages; `stuck` says why one can never publish.
 interface SentRow { pageId: string; pageTitle: string; proposalId: string; title: string; state: string; stuck: string | null; publishesAt: string | null; since: string }
@@ -48,12 +49,14 @@ interface Clash { proposalId: string; title: string; sentence: string; kept?: st
 // The page's publish queue, in the order the app will write it.
 interface QueueItem { proposalId: string; title: string; effectiveDate: string; position: number }
 interface Approval { name: string; revision: number; at: string; via?: string; byId?: string; for?: string }
-interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; withdrawn?: { at: string; by: string; byId: string } | null }
+interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; withdrawn?: { at: string; by: string; byId: string } | null; required?: Reviewer[] }
 interface Signoff { name: string; role: string; at: string; via?: string; accountId?: string; for?: string }
 interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; approvedBy: Signoff[]; mergedBy: string; mergedById?: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string; reviewedBy?: { name: string; role: string; at: string }[]; revision?: number }
 // One edit to the Must read list or its date, as the backend logs it.
 // Must read as of a due date, written once by the hourly job; the register keeps every row of it.
 interface MustReadSnapshot { dueDate: string; version: number; takenAt: string; people: { accountId: string; name: string; state: string; readVersion: number | null; readAt: string | null }[] }
+// A periodic review: the named approvers confirm the page's wording still holds; closed, it is a review receipt.
+interface PeriodicReview { pageId: string; version: number; reviewers: Reviewer[]; confirmations: Record<string, { name: string; at: string }>; openedAt: string; closedAt: string | null }
 interface AudienceLogEntry { at: string; by: string; byId: string; added: string[]; removed: string[]; dueDate?: string }
 interface Page { id: string; title: string; version: number; storage: string; blocks: Block[] }
 interface Ack { name: string; version: number; at: string; history?: { version: number; at: string }[] }
@@ -61,7 +64,7 @@ interface Person { accountId: string; name: string }
 interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
 // The version in force and the sign-offs that put it there; null when the page has no merge on record.
 interface InForce { version: number; approvals: Signoff[]; effectiveDate: string | null; title: string }
-interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[] }
+interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[] }
 // A page version written outside a proposal: no receipt, no sign-offs, so the board says so.
 interface Outside { version: number; by: string; at: string; message?: string }
 type Notify = { type: 'issue'; key: string } | { type: 'user'; accountId: string; name: string }
@@ -198,6 +201,10 @@ const DEMO: Data = {
   usual: REVIEWERS.map((r) => ({ ...r })), usualFrom: 'page', standing: {}, myDelegate: null,
   // Farah was on the list at the 15 October due date and removed after; her row in that snapshot stays.
   audienceLog: [{ at: '2026-10-05T09:00:00.000Z', by: 'Dana Ong', byId: 'dana', added: ['Lim Wei', 'Sam Lee', 'Dana Ong', 'Priya', 'Farah Lim'], removed: [], dueDate: '2026-10-15' }, { at: '2026-10-20T09:00:00.000Z', by: 'Dana Ong', byId: 'dana', added: [], removed: ['Farah Lim'], dueDate: '2027-05-01' }],
+  // A yearly review cycle: last year's review closed, this year's is open and the CFO has confirmed.
+  cycle: { months: 12, next: '2027-11-18', by: 'Dana Ong' },
+  periodic: { pageId: '1', version: 7, reviewers: REVIEWERS.map((r) => ({ ...r })), confirmations: { mei: { name: 'Mei Tan', at: '2026-11-18T08:00:00.000Z' } }, openedAt: '2026-11-18T01:00:00.000Z', closedAt: null },
+  reviews: [{ pageId: '1', version: 5, reviewers: REVIEWERS.slice(0, 1).map((r) => ({ ...r })), confirmations: { lim: { name: 'Lim Wei', at: '2025-11-20T09:00:00.000Z' } }, openedAt: '2025-11-18T01:00:00.000Z', closedAt: '2025-11-20T09:00:00.000Z' }],
   mustReadSnapshots: [{ dueDate: '2026-10-15', version: 7, takenAt: '2026-10-16T00:05:00.000Z', people: [{ accountId: 'lim', name: 'Lim Wei', state: 'read on time', readVersion: 7, readAt: '2026-10-02T09:00:00.000Z' }, { accountId: 'sam', name: 'Sam Lee', state: 'not read', readVersion: 6, readAt: null }, { accountId: 'dana', name: 'Dana Ong', state: 'not read', readVersion: 6, readAt: null }, { accountId: 'priya', name: 'Priya', state: 'not read', readVersion: null, readAt: null }, { accountId: 'farah', name: 'Farah Lim', state: 'not read', readVersion: null, readAt: null }] }],
 };
 // The other demo pages as the register reads them: their changes, no receipts or reads on record.
@@ -207,7 +214,7 @@ const demoPages = new Map<string, Data>();
 const demoPage = (row: { pageId: string; title: string }): Data => {
   const known = demoPages.get(row.pageId); if (known) return known;
   const storage = row.pageId === '2' ? DEMO_LEAVE_STORAGE : '<p>Travel is booked through the travel desk.</p>';
-  const d: Data = { ...DEMO, page: { id: row.pageId, title: row.title, version: row.pageId === '2' ? 3 : 1, storage, blocks: demoBlocks(storage) }, proposals: row.pageId === '2' ? DEMO_LEAVE : [], receipts: [], acks: {}, audience: [], review: null, decisions: [], inForce: null, sentenceAcks: {}, audienceLog: [], mustReadSnapshots: [], usual: DEMO.usual, usualFrom: DEMO.usualFrom };
+  const d: Data = { ...DEMO, page: { id: row.pageId, title: row.title, version: row.pageId === '2' ? 3 : 1, storage, blocks: demoBlocks(storage) }, proposals: row.pageId === '2' ? DEMO_LEAVE : [], receipts: [], acks: {}, audience: [], review: null, decisions: [], inForce: null, sentenceAcks: {}, audienceLog: [], mustReadSnapshots: [], usual: DEMO.usual, usualFrom: DEMO.usualFrom, cycle: null, periodic: null, reviews: [] };
   demoPages.set(row.pageId, d); return d;
 };
 const DEMO_ISSUES = ['PAY-512']; // the key the pinned decision came from, so it shows as already covered
@@ -216,7 +223,7 @@ const DEMO_STATE_KEY = 'policy-review:demo-state';
 const demoProposals = (): Proposal[] => [...DEMO.proposals, ...DEMO_LEAVE];
 // Everything the demo did this session, per link: a reload or an interruption brings it back as it was.
 const demoStateKey = (): string => `${DEMO_STATE_KEY}:${location.search}`;
-function saveDemoState(): void { if (!demo()) return; try { sessionStorage.setItem(demoStateKey(), JSON.stringify({ proposals: DEMO.proposals, leave: DEMO_LEAVE, audience: DEMO.audience, review: DEMO.review, acks: DEMO.acks, audienceLog: DEMO.audienceLog, standing: DEMO.standing, myDelegate: DEMO.myDelegate, sentenceAcks: DEMO.sentenceAcks, usual: DEMO.usual, usualFrom: DEMO.usualFrom, spaceUsual: DEMO_SPACE_USUAL })); } catch { /* storage blocked: the demo forgets on reload */ } }
+function saveDemoState(): void { if (!demo()) return; try { sessionStorage.setItem(demoStateKey(), JSON.stringify({ proposals: DEMO.proposals, leave: DEMO_LEAVE, audience: DEMO.audience, review: DEMO.review, acks: DEMO.acks, audienceLog: DEMO.audienceLog, standing: DEMO.standing, myDelegate: DEMO.myDelegate, sentenceAcks: DEMO.sentenceAcks, usual: DEMO.usual, usualFrom: DEMO.usualFrom, required: DEMO.required, cycle: DEMO.cycle, periodic: DEMO.periodic, reviews: DEMO.reviews, spaceUsual: DEMO_SPACE_USUAL })); } catch { /* storage blocked: the demo forgets on reload */ } }
 function restoreDemoState(): void {
   try {
     const saved = JSON.parse(sessionStorage.getItem(demoStateKey()) ?? 'null') as (Partial<Data> & { leave: Proposal[]; spaceUsual: Reviewer[] }) | null;
@@ -826,7 +833,7 @@ function boardView(): HTMLElement[] {
   } else if (boardMode.kind === 'propose') {
     rail.append(...proposeRail());
   } else {
-    rail.append(readReceipts(), decisionsBlock(), audienceBlock(), usualBlock(), exportBlock(), channelsMine());
+    rail.append(readReceipts(), decisionsBlock(), audienceBlock(), periodicBlock(), usualBlock(), exportBlock(), channelsMine());
   }
   board.append(rail);
   return [board];
@@ -928,21 +935,55 @@ function audienceBlock(): HTMLElement {
   block.append(dueRow);
   return block;
 }
+// Review cycle: every N months the page's approvers confirm the wording still holds. Nothing about the wording is
+// proposed; each "Still correct" is recorded, and the last one closes the review into a receipt.
+function periodicBlock(): HTMLElement {
+  const block = el('div', 'rail-block');
+  const c = data!.cycle; const open = data!.periodic;
+  block.append(el('p', 'label', c ? `Review cycle · every ${c.months} months` : 'Review cycle'));
+  const note = el('p', 'small error');
+  if (open) {
+    block.append(el('p', undefined, `Periodic review · version ${open.version}`));
+    for (const r of open.reviewers) { const done = open.confirmations[r.accountId]; block.append(relatedRow([el('span', 'key', r.name), ' ', done ? lozenge('Still correct', 'decided') : lozenge('Waiting', 'open')], roleOf(r), done ? when(done.at) : undefined)); }
+    if (open.reviewers.some((r) => r.accountId === data!.me.accountId) && !open.confirmations[data!.me.accountId]) block.append(button('Still correct', async () => {
+      const me = data!.me; const at = new Date().toISOString();
+      if (demo()) { open.confirmations[me.accountId] = { name: me.displayName, at }; if (open.reviewers.every((r) => open.confirmations[r.accountId])) { open.closedAt = at; data!.reviews = [...(data!.reviews ?? []), open]; data!.periodic = null; } }
+      else { const res = (await invoke('confirmReview', { pageId })) as { error?: string }; if (res.error) { note.textContent = res.error; return; } await reload(); }
+      say(data!.periodic ? 'Still correct · recorded' : 'Still correct · review closed and recorded'); render();
+    }, 'button primary'));
+  } else if (c) block.append(el('p', 'small', `Next review ${longDate(c.next)}`));
+  const last = (data!.reviews ?? []).slice(-1)[0];
+  if (last?.closedAt) block.append(el('p', 'small ok', `Last confirmed ${when(last.closedAt)} · version ${last.version}`));
+  if (data!.canEdit !== false) {
+    const pick = el('select'); for (const m of [0, 3, 6, 12]) { const o = el('option', undefined, m ? `Every ${m} months` : 'No cycle'); o.value = String(m); o.selected = (c?.months ?? 0) === m; pick.append(o); }
+    pick.setAttribute('aria-label', 'Review cycle');
+    pick.addEventListener('change', async () => {
+      const months = Number(pick.value);
+      if (demo()) data!.cycle = months ? { months, next: addMonthsTo(new Date().toISOString().slice(0, 10), months), by: data!.me.displayName } : null;
+      else { const res = (await invoke('reviewCycle', { pageId, months })) as { error?: string; cycle?: Data['cycle'] }; if (res.error) { note.textContent = res.error; return; } data!.cycle = res.cycle ?? null; }
+      say(months ? `Review every ${months} months · next ${longDate(data!.cycle!.next)}` : 'Review cycle off'); render();
+    });
+    block.append(pick);
+  }
+  block.append(note);
+  return block;
+}
 // The space's usual approvers: who a new change in the space starts with. An editor sets the list here, and swaps a
 // person who left on every open change at once.
-let spaceUsual: { pageId: string; usual: Reviewer[]; canEdit: boolean } | null = null; // read once per page
+let spaceUsual: { pageId: string; usual: Reviewer[]; canEdit: boolean; required: boolean } | null = null; // read once per page
+let requiredDraft: boolean | null = null; // the Required toggle being edited, until Save
 let usualDraft: Reviewer[] | null = null; // the list being edited, until Save
 function usualBlock(): HTMLElement {
   const block = el('div', 'rail-block usual');
   block.append(el('p', 'label', 'Usual approvers'));
   if (!spaceUsual || spaceUsual.pageId !== pageId) {
     usualDraft = null;
-    if (demo()) spaceUsual = { pageId, usual: DEMO_SPACE_USUAL.map((r) => ({ ...r })), canEdit: data!.canEdit !== false };
-    else { block.append(el('p', 'small muted', 'Reading…')); const at = pageId; void (invoke('spaceUsual', { pageId: at }) as Promise<{ usual?: Reviewer[]; canEdit?: boolean }>).then((r) => { spaceUsual = { pageId: at, usual: r.usual ?? [], canEdit: r.canEdit === true }; render(); }, () => { spaceUsual = { pageId: at, usual: [], canEdit: false }; render(); }); return block; }
+    if (demo()) spaceUsual = { pageId, usual: DEMO_SPACE_USUAL.map((r) => ({ ...r })), canEdit: data!.canEdit !== false, required: (data!.required ?? []).length > 0 };
+    else { block.append(el('p', 'small muted', 'Reading…')); const at = pageId; void (invoke('spaceUsual', { pageId: at }) as Promise<{ usual?: Reviewer[]; canEdit?: boolean; required?: boolean }>).then((r) => { spaceUsual = { pageId: at, usual: r.usual ?? [], canEdit: r.canEdit === true, required: r.required === true }; render(); }, () => { spaceUsual = { pageId: at, usual: [], canEdit: false, required: false }; render(); }); return block; }
   }
   const saved = spaceUsual.usual;
   if (!spaceUsual.canEdit) {
-    block.append(el('p', 'small', saved.length ? saved.map(reviewerLine).join(', ') : 'None set for this space'), el('p', 'small muted', 'Set by whoever can edit this page'));
+    block.append(el('p', 'small', saved.length ? saved.map(reviewerLine).join(', ') : 'None set for this space'), ...(spaceUsual.required ? [el('p', 'small', 'Required on every change')] : []), el('p', 'small muted', 'Set by whoever can edit this page'));
     return block;
   }
   const list = usualDraft ?? saved;
@@ -957,14 +998,19 @@ function usualBlock(): HTMLElement {
   if (!list.length) chips.append(el('span', 'small', 'None set for this space'));
   block.append(el('p', 'small muted', 'New changes in this space start here'), chips);
   block.append(peoplePicker('Add an approver', 'Who approves by default', (u) => { if (list.some((x) => x.accountId === u.accountId)) { note.textContent = `${u.displayName} is already on the list`; return; } usualDraft = [...list.map((x) => ({ ...x })), { accountId: u.accountId, name: u.displayName, role: '' }]; render(); }));
-  const saveRow = el('div', 'compose-actions'); saveRow.style.display = usualDraft ? '' : 'none';
+  // An approval template: the list can be required on every change in the space, refused at send without them.
+  const requiredBox = el('label', 'small required-toggle'); const req = el('input'); req.type = 'checkbox'; req.checked = requiredDraft ?? spaceUsual.required; req.addEventListener('change', () => { requiredDraft = req.checked; saveRow.style.display = ''; }); requiredBox.append(req, document.createTextNode(' Required on every change'));
+  block.append(requiredBox);
+  const saveRow = el('div', 'compose-actions'); saveRow.style.display = usualDraft || requiredDraft !== null ? '' : 'none';
   saveRow.append(button('Save usual approvers', async () => {
     const next = (usualDraft ?? saved).map((r) => ({ ...r, role: r.role.trim() }));
-    if (!demo()) { const res = (await invoke('setSpaceUsual', { pageId, usual: next })) as { error?: string; usual?: Reviewer[] }; if (res.error) { note.textContent = res.error; return; } }
+    const required = (requiredDraft ?? spaceUsual!.required) && next.length > 0;
+    if (!demo()) { const res = (await invoke('setSpaceUsual', { pageId, usual: next, required })) as { error?: string; usual?: Reviewer[] }; if (res.error) { note.textContent = res.error; return; } }
     if (demo()) DEMO_SPACE_USUAL.splice(0, DEMO_SPACE_USUAL.length, ...next);
     data!.usual = next.map((r) => ({ ...r })); data!.usualFrom = 'space'; // the newer list wins in step 3
-    spaceUsual = { ...spaceUsual!, usual: next }; usualDraft = null; say(`Usual approvers saved · ${next.length ? next.map(roleOf).join(', ') : 'none'}`); render();
-  }, 'button primary'), button('Cancel', () => { usualDraft = null; render(); }, 'link'));
+    data!.required = required ? next.map((r) => ({ ...r })) : [];
+    spaceUsual = { ...spaceUsual!, usual: next, required }; usualDraft = null; requiredDraft = null; say(`Usual approvers saved · ${next.length ? next.map(roleOf).join(', ') : 'none'}${required ? ' · required' : ''}`); render();
+  }, 'button primary'), button('Cancel', () => { usualDraft = null; requiredDraft = null; render(); }, 'link'));
   block.append(saveRow, note);
   // Someone left: every open, unscheduled change that names them gets the new person in the same role.
   const seen = new Map<string, string>();
@@ -1042,6 +1088,9 @@ function registerRows(d: Data, outside: Outside[]): string[][] {
   for (const snap of d.mustReadSnapshots ?? []) for (const p of snap.people) rows.push(['must read at due date', title, String(snap.version), '', '', '', '', '', '', '', '', '', '', snap.dueDate, `${p.name} (${p.accountId})`, p.readVersion === null ? 'never' : String(p.readVersion), p.readAt ?? '', snap.dueDate, p.state]);
   for (const e of d.audienceLog ?? []) rows.push(['must read changed', title, String(d.page.version), '', '', '', [e.added.length ? `added ${e.added.join(', ')}` : '', e.removed.length ? `removed ${e.removed.join(', ')}` : '', e.dueDate ? `due date ${e.dueDate}` : ''].filter(Boolean).join(' · '), '', '', '', '', '', '', e.dueDate && e.dueDate !== 'cleared' ? e.dueDate : '', `${e.by} (${e.byId})`, '', '', e.at, '']);
   if (d.review) rows.push(['review due', title, String(d.page.version), '', '', '', '', '', '', '', '', '', '', d.review.dueDate, d.review.by, '', '', '', '']);
+  // Required approvers next to the ones who approved, per change; and each periodic review, per approver.
+  rows.push(...evidenceRows(d, []).filter((r) => r[0] === 'approvers'));
+  for (const rv of [...(d.reviews ?? []), ...(d.periodic ? [d.periodic] : [])]) for (const r of rv.reviewers) { const c = rv.confirmations[r.accountId]; rows.push(['periodic review', title, String(rv.version), '', '', 'Periodic review', rv.closedAt ? `closed ${rv.closedAt}` : `opened ${rv.openedAt}`, '', '', '', c ? `${c.name} (${roleOf(r)}, ${r.accountId})` : '', '', '', '', `${r.name} (${r.accountId})`, '', '', c?.at ?? rv.openedAt, c ? 'still correct' : 'waiting']); }
   // A due date sits in its own column, not under "effective".
   for (const row of rows) { row.length = REGISTER_HEAD.length - 1; row.push(''); if (['must read', 'must read at due date', 'must read changed', 'review due'].includes(row[0])) { row[REGISTER_HEAD.length - 1] = row[13]; row[13] = ''; } }
   return rows;
@@ -1098,10 +1147,11 @@ function evidenceRows(d: Data, outside: Outside[]): string[][] {
   for (const p of d.proposals) {
     if (p.held) continue;
     const { approved } = reviewState(p);
-    const required = p.reviewers.map((r) => `${roleOf(r)} (${r.name}, ${r.accountId})`).join('; ');
+    const named = p.reviewers.map((r) => `${roleOf(r)} (${r.name}, ${r.accountId})`).join('; ');
+    const required = (p.required ?? []).map((r) => `${roleOf(r)} (${r.name}, ${r.accountId})`).join('; ');
     const actual = approved.map((r) => `${roleOf(r)} (${p.approvals[r.accountId].name}, ${p.approvals[r.accountId].byId ?? r.accountId})`).join('; ');
     const missing = p.reviewers.filter((r) => !approved.includes(r)).map(roleOf);
-    rows.push(pad(['approvers', title, String(p.merged?.version ?? p.baseVersion), p.id, String(p.revision), p.title, `required: ${required || 'none'}`, '', '', p.author, actual || 'none', '', '', p.effectiveDate ?? '', '', '', '', p.merged?.at ?? p.revisedAt ?? p.createdAt, missing.length ? `missing ${andList(missing)}` : 'all required approved']));
+    rows.push(pad(['approvers', title, String(p.merged?.version ?? p.baseVersion), p.id, String(p.revision), p.title, `${required ? `required by the space: ${required} · ` : ''}named: ${named || 'none'}`, '', '', p.author, actual || 'none', '', '', p.effectiveDate ?? '', '', '', '', p.merged?.at ?? p.revisedAt ?? p.createdAt, missing.length ? `missing ${andList(missing)}` : 'all required approved']));
   }
   return rows;
 }
@@ -1110,9 +1160,9 @@ function evidenceRows(d: Data, outside: Outside[]): string[][] {
 async function downloadEvidencePack(): Promise<void> {
   const rows: string[][] = [];
   for (const row of pagesList) {
-    if (demo()) { const d = row.pageId === '1' ? DEMO : demoPage(row); rows.push(...registerRows(d, []), ...evidenceRows(d, [])); continue; }
+    if (demo()) { const d = row.pageId === '1' ? DEMO : demoPage(row); rows.push(...registerRows(d, []), ...evidenceRows(d, []).filter((r) => r[0] === 'page version')); continue; }
     const [d, outside] = await Promise.all([invoke('page', { pageId: row.pageId }) as Promise<Data>, invoke('integrity', { pageId: row.pageId }).then((r) => (r as { outside?: Outside[] }).outside ?? [], () => [] as Outside[])]);
-    rows.push(...registerRows(d, outside), ...evidenceRows(d, outside));
+    rows.push(...registerRows(d, outside), ...evidenceRows(d, outside).filter((r) => r[0] === 'page version'));
   }
   const kept = rows.filter(inRange);
   const q = (v: unknown): string => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -1523,7 +1573,7 @@ function composeState(): Compose {
     compose = saved
       ? { ...saved, tried: new Set(), ticks: new Set(saved.ticks.filter((i) => i < total)), sendError: '' }
       // Step 3 starts from the page's usual approvers: the ones the last change on it named, minus the proposer.
-      : { step: total ? 2 : 1, reached: total ? 2 : 1, tried: new Set(), ticks: new Set((draft?.changes ?? []).map((_, i) => i)), title: '', why: '', effective: '', reviewers: (data!.usual ?? []).filter((r) => r.accountId !== data!.me.accountId).map((r) => ({ ...r })), extra: [], message: `A change to ${data!.page.title} needs your review.`, sendError: '' };
+      : { step: total ? 2 : 1, reached: total ? 2 : 1, tried: new Set(), ticks: new Set((draft?.changes ?? []).map((_, i) => i)), title: '', why: '', effective: '', reviewers: [...(data!.usual ?? []), ...(data!.required ?? []).filter((q) => !(data!.usual ?? []).some((u) => u.accountId === q.accountId))].filter((r) => r.accountId !== data!.me.accountId).map((r) => ({ ...r })), extra: [], message: `A change to ${data!.page.title} needs your review.`, sendError: '' };
   }
   return compose;
 }
@@ -1534,11 +1584,15 @@ function stepMissing(s: Compose, step: number): string {
   if (step === 1) return s.ticks.size ? '' : 'Tick at least one change';
   if (step === 2) return s.title.trim() ? '' : 'Give it a title';
   if (step === 3) {
+    const missing = requiredFor(s);
+    if (missing.length) return `Required: ${andList(missing.map(roleOf))}`;
     if (!s.reviewers.length) return 'Add at least one approver';
     if (ownAndOthers(s)) return 'Approvers: only you, or only other people';
   }
   return '';
 }
+// Required approvers this change still leaves out; the proposer is never required on their own change.
+const requiredFor = (s: Compose): Reviewer[] => (data!.required ?? []).filter((r) => r.accountId !== data!.me.accountId && !s.reviewers.some((x) => x.accountId === r.accountId));
 const firstIncomplete = (s: Compose): number => [1, 2, 3].find((n) => stepMissing(s, n)) ?? 0;
 const reviewerLine = (r: Reviewer): string => (r.role.trim() ? `${r.role.trim()} (${r.name})` : r.name);
 const changeCount = (n: number): string => `${n} sentence${n === 1 ? '' : 's'}`;
@@ -1590,7 +1644,7 @@ function proposeRail(): HTMLElement[] {
     const chosen = el('div', 'reviewers');
     const usualNote = el('p', 'small muted');
     const usual = (data!.usual ?? []).filter((r) => r.accountId !== data!.me.accountId);
-    const drawChosen = (): void => { usualNote.textContent = usual.length && usual.every((u) => s.reviewers.some((r) => r.accountId === u.accountId)) ? `Usual approvers for this ${data!.usualFrom === 'space' ? 'space' : 'page'} · change them here` : ''; saveCompose(); chosen.replaceChildren(); for (const r of s.reviewers) { const chip = el('span', 'chip'); const role = el('input', 'role'); role.value = r.role; role.placeholder = 'Approves as (Legal, HR, CFO)'; role.addEventListener('input', () => { r.role = role.value; saveCompose(); }); chip.append(document.createTextNode(`${r.name} · `), role, button('×', () => { s.reviewers.splice(s.reviewers.indexOf(r), 1); drawChosen(); live(); }, 'link')); chosen.append(chip); } if (!s.reviewers.length) chosen.append(el('span', 'small', 'No reviewers yet')); };
+    const drawChosen = (): void => { usualNote.textContent = usual.length && usual.every((u) => s.reviewers.some((r) => r.accountId === u.accountId)) ? `Usual approvers for this ${data!.usualFrom === 'space' ? 'space' : 'page'} · change them here` : ''; saveCompose(); chosen.replaceChildren(); for (const r of s.reviewers) { const chip = el('span', 'chip'); const role = el('input', 'role'); role.value = r.role; role.placeholder = 'Approves as (Legal, HR, CFO)'; role.addEventListener('input', () => { r.role = role.value; saveCompose(); }); const isRequired = (data!.required ?? []).some((q) => q.accountId === r.accountId); chip.append(document.createTextNode(`${r.name} · `), role, isRequired ? el('span', 'small muted', 'Required for this space') : button('×', () => { s.reviewers.splice(s.reviewers.indexOf(r), 1); drawChosen(); live(); }, 'link')); chosen.append(chip); } if (!s.reviewers.length) chosen.append(el('span', 'small', 'No reviewers yet')); };
     drawChosen();
     const search = el('input'); search.placeholder = 'Add an approver by name';
     const results = el('div', 'results');

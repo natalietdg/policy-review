@@ -8,7 +8,8 @@ vi.mock('@forge/api', () => ({
   storage: { getSecret: async (k) => secrets[k], setSecret: async (k, v) => { secrets[k] = v; }, get: async (k) => plain[k] ?? null, set: async (k, v) => { plain[k] = v; }, delete: async (k) => { delete plain[k]; } },
   webTrigger: { getUrl: async () => 'https://trigger.example/x' },
 }));
-const { parseForm, toMarkdown, verifySlack, siteLink } = await import('../src/channels.js');
+const { parseForm, toMarkdown, verifySlack, siteLink, notify } = await import('../src/channels.js');
+const api = (await import('@forge/api')).default;
 
 const signed = (body, secret = 'test-signing-secret', ts = Math.floor(Date.now() / 1000)) => ({
   body, headers: { 'X-Slack-Request-Timestamp': [String(ts)], 'X-Slack-Signature': ['v0=' + createHmac('sha256', secret).update(`v0:${ts}:${body}`).digest('hex')] },
@@ -58,5 +59,13 @@ describe('pairing codes', () => {
     await rememberHome('https://x.atlassian.net/jira/apps/a/b');
     await rememberHome('https://x.atlassian.net/jira/apps/a/b');
     expect(await homeUrl()).toBe('https://x.atlassian.net/jira/apps/a/b');
+  });
+});
+
+describe('channels off by default', () => {
+  it('posts nothing and makes no outside call while no webhook is set', async () => {
+    api.fetch.mockClear();
+    expect(await notify('A change to the page', { blocks: [] })).toEqual({});
+    expect(api.fetch).not.toHaveBeenCalled();
   });
 });

@@ -7,7 +7,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList, mergeLists, newProposalId } from './proposals.js';
+import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList, mergeLists, newProposalId, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -22,6 +22,11 @@ const reviewKey = (pageId) => `review:${pageId}`; // { dueDate } the owner sets;
 const audienceLogKey = (pageId) => `audienceLog:${pageId}`; // [{ at, by, byId, added, removed, dueDate }]: every edit to Must read, append-only
 const usualKey = (pageId) => `usual:${pageId}`; // the approvers the last change on this page named; step 3 starts from them
 const spaceUsualKey = (spaceId) => `usual:space:${spaceId}`; // the same for the space, for a page with no change yet
+const requiredKey = (spaceId) => `requiredOn:space:${spaceId}`; // true: the space's usual approvers are required on every change
+const cycleKey = (pageId) => `cycle:${pageId}`; // { months, next, by, byId, at }: the page's review cycle
+const periodicKey = (pageId) => `periodic:${pageId}`; // the open periodic review, if any
+const reviewsKey = (pageId) => `reviews:${pageId}`; // closed periodic reviews: the review receipts, append-only
+const CYCLE_PAGES = 'cyclePages';
 const usualAtKey = (key) => `usualAt:${key}`; // when a usual list was last set; the newer of page and space wins in step 3
 const snapshotKey = (pageId, dueDate) => `mustReadSnapshot:${pageId}:${dueDate}`; // Must read as of a due date: written once, never rewritten
 const delegateKey = (accountId) => `delegate:${accountId}`; // { accountId, name, until }: who approves in this person's place, on every change, until the date
@@ -262,9 +267,10 @@ resolver.define('page', async ({ payload }) => {
   const [page, proposals, receipts, me, acks, audience, review, decisions, sentenceAcks, canEdit, pageUsual, audienceLog] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId)), readList(audienceKey(pageId)), storage.get(reviewKey(pageId)), readDecisions(pageId), storage.get(sentenceAcksKey(pageId)), canEditPage(pageId), readList(usualKey(pageId)), readList(audienceLogKey(pageId))]);
   // Usual approvers: this page's last change, or the space's when the page has none or the space list was set later.
   const [spaceUsual, pageAt, spaceAt] = page.spaceId ? await Promise.all([readList(spaceUsualKey(page.spaceId)), storage.get(usualAtKey(usualKey(pageId))), storage.get(usualAtKey(spaceUsualKey(page.spaceId)))]) : [[], null, null];
+  const [requiredOn, cycle, periodic, reviews] = await Promise.all([page.spaceId ? storage.get(requiredKey(page.spaceId)) : null, storage.get(cycleKey(pageId)), storage.get(periodicKey(pageId)), readList(reviewsKey(pageId))]);
   const spaceWins = spaceUsual.length > 0 && (!pageUsual.length || (spaceAt && (!pageAt || spaceAt > pageAt)));
   const [standing, mine, snapshots] = await Promise.all([standingFor(proposals.flatMap((p) => p.reviewers)), storage.get(delegateKey(me.accountId)), queryAll(`mustReadSnapshot:${pageId}:`).then((r) => r.map((x) => x.value), () => [])]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual: spaceWins ? spaceUsual : pageUsual, usualFrom: spaceWins ? 'space' : pageUsual.length ? 'page' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots };
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual: spaceWins ? spaceUsual : pageUsual, usualFrom: spaceWins ? 'space' : pageUsual.length ? 'page' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots, required: requiredOn ? spaceUsual : [], cycle: cycle ?? null, periodic: periodic ?? null, reviews };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -330,10 +336,14 @@ resolver.define('propose', async ({ payload }) => {
   const [page, me, proposals] = await Promise.all([readPage(pageId), currentUser(), readList(proposalsKey(pageId))]);
   // A proposer may review their own change only when nobody else is named: a one-person team, not a shortcut past others.
   if (reviewers.length > 1 && reviewers.some((r) => r.accountId === me.accountId)) return { error: 'You are an approver on your own change. Either approve it alone, or name only other people.' };
+  // A space with required approvers refuses a change that leaves any of them out.
+  const required = page.spaceId && (await storage.get(requiredKey(page.spaceId))) ? await readList(spaceUsualKey(page.spaceId)) : [];
+  const missing = missingRequired(required, reviewers, me.accountId);
+  if (missing.length) return { error: `Required for this space: ${missing.map(who).join(', ')}.` };
   // Picking approvers for a held AI draft keeps its slot: the id and the Rovo origin stay on the record.
   const adopted = payload.adoptId ? proposals.find((p) => p.id === payload.adoptId && p.held && !p.merged) : null;
   const base = structuredClone(proposals);
-  const created = { ...newProposal({ id: adopted ? adopted.id : newProposalId(pageId, proposals.length), pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, notify: notifyList, at: new Date().toISOString() }), ...(adopted ? { draftedBy: adopted.author } : {}) };
+  const created = { ...newProposal({ id: adopted ? adopted.id : newProposalId(pageId, proposals.length), pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, notify: notifyList, at: new Date().toISOString() }), ...(required.length ? { required: required.map((r) => ({ accountId: r.accountId, name: r.name, role: r.role ?? '' })) } : {}), ...(adopted ? { draftedBy: adopted.author } : {}) };
   // A sentence another live proposal also changes is a clash, said now on both proposals rather than found at publish.
   const list = withClashes(adopted ? proposals.map((p) => (p.id === adopted.id ? created : p)) : [...proposals, created], created.id);
   const proposal = list.find((p) => p.id === created.id);
@@ -623,8 +633,8 @@ resolver.define('replaceApprover', async ({ payload }) => update(payload.pageId,
 resolver.define('spaceUsual', async ({ payload }) => {
   const page = await readPage(payload.pageId);
   if (!page.spaceId) return { usual: [], canEdit: false };
-  const [usual, canEdit] = await Promise.all([readList(spaceUsualKey(page.spaceId)), canEditPage(payload.pageId)]);
-  return { usual, canEdit };
+  const [usual, canEdit, required] = await Promise.all([readList(spaceUsualKey(page.spaceId)), canEditPage(payload.pageId), storage.get(requiredKey(page.spaceId))]);
+  return { usual, canEdit, required: Boolean(required) };
 });
 resolver.define('setSpaceUsual', async ({ payload }) => {
   if (!(await canEditPage(payload.pageId))) return { error: 'Only someone who can edit this page sets the usual approvers.' };
@@ -633,7 +643,8 @@ resolver.define('setSpaceUsual', async ({ payload }) => {
   const usual = (payload.usual ?? []).filter((r) => r?.accountId).map((r) => ({ accountId: r.accountId, name: r.name ?? '', role: r.role ?? '' }));
   await storage.set(spaceUsualKey(page.spaceId), usual);
   await storage.set(usualAtKey(spaceUsualKey(page.spaceId)), new Date().toISOString());
-  return { usual };
+  if (typeof payload.required === 'boolean') await storage.set(requiredKey(page.spaceId), payload.required && usual.length > 0);
+  return { usual, required: Boolean(payload.required && usual.length) };
 });
 // A departed approver, swapped on every open, unscheduled change on the board; each page is gated by its own edit right.
 resolver.define('replaceEverywhere', async ({ payload }) => {
@@ -650,6 +661,46 @@ resolver.define('replaceEverywhere', async ({ payload }) => {
   for (const r of replaced) await postComment(r.pageId, `<p>${mention(to.accountId)} you are now the ${encode(r.role || 'approver')} on “${encode(r.title)}” · please review it${linkTo(await boardLink(r.pageId, r.proposalId), 'Open the change')}</p>`);
   return { replaced: replaced.length, skipped, authors: [...new Set(replaced.map((r) => r.author))] };
 });
+
+// A review cycle: every N months the page's approvers confirm its wording still holds. Editors set it; 0 clears it.
+resolver.define('reviewCycle', async ({ payload }) => {
+  if (!(await canEditPage(payload.pageId))) return { error: 'Only someone who can edit this page sets the review cycle.' };
+  const months = Number(payload.months) || 0;
+  if (!months) { await storage.delete(cycleKey(payload.pageId)); return { cycle: null }; }
+  const me = await currentUser();
+  const at = new Date().toISOString();
+  const cycle = { months, next: addMonths(at.slice(0, 10), months), by: me.displayName, byId: me.accountId, at };
+  await storage.set(cycleKey(payload.pageId), cycle);
+  const pages = await readList(CYCLE_PAGES); if (!pages.includes(payload.pageId)) await storage.set(CYCLE_PAGES, [...pages, payload.pageId]);
+  return { cycle };
+});
+// One approver's "Still correct" on the open periodic review; the last one closes it into a review receipt.
+resolver.define('confirmReview', async ({ payload }) => {
+  const [open, me] = await Promise.all([storage.get(periodicKey(payload.pageId)), currentUser()]);
+  if (!open || open.closedAt) return { error: 'No periodic review is open on this page.' };
+  let next;
+  try { next = confirmPeriodic(open, { accountId: me.accountId, name: me.displayName }, new Date().toISOString()); } catch (e) { return { error: e.message }; }
+  if (next.closedAt) { await storage.set(reviewsKey(payload.pageId), [...(await readList(reviewsKey(payload.pageId))), next]); await storage.delete(periodicKey(payload.pageId)); }
+  else await storage.set(periodicKey(payload.pageId), next);
+  return { periodic: next.closedAt ? null : next, closed: Boolean(next.closedAt) };
+});
+// The hourly job opens a periodic review when a page's cycle comes due: required approvers if the space has them,
+// otherwise the page's usual approvers. One page comment mentions them. Nothing about the wording is proposed.
+export async function startReviews() {
+  for (const pageId of await readList(CYCLE_PAGES)) {
+    try {
+      const cycle = await storage.get(cycleKey(pageId));
+      if (!periodicDue(cycle, today()) || (await storage.get(periodicKey(pageId)))) continue;
+      const page = await readPage(pageId, api.asApp());
+      const required = page.spaceId && (await storage.get(requiredKey(page.spaceId))) ? await readList(spaceUsualKey(page.spaceId)) : [];
+      const reviewers = required.length ? required : await readList(usualKey(pageId));
+      await storage.set(cycleKey(pageId), { ...cycle, next: addMonths(cycle.next, cycle.months) });
+      if (!reviewers.length) continue;
+      await storage.set(periodicKey(pageId), newPeriodicReview({ pageId, version: page.version, reviewers, at: new Date().toISOString() }));
+      await postComment(pageId, `<p>${reviewers.map((r) => mention(r.accountId)).join(' ')} periodic review of “${encode(page.title)}” version ${page.version} · press “Still correct” on the board if it still holds${linkTo(await boardLink(pageId), 'Open the board')}</p>`, api.asApp());
+    } catch { /* one page's review failing must not stop the others */ }
+  }
+}
 
 // One nudge, by hand, from the report: the pending approvers are mentioned on the page; once a day per change.
 resolver.define('remind', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
@@ -733,6 +784,7 @@ export async function remindApprovers() {
 
 export async function publishDue() {
   await remindAudiences();
+  await startReviews();
   await remindApprovers();
   const queue = await readList(SCHEDULED);
   console.log(`publishDue: ${queue.length} scheduled`);   // the hourly tick leaves a line in the logs, due or not
