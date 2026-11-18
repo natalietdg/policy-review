@@ -178,7 +178,7 @@ describe('per-sentence review', () => {
   it('collects the no reasons and suggested wordings as the objection text', () => {
     let p = review(two, lim, 0, { verdict: 'no', reason: 'too absolute' }, 't1');
     p = review(p, lim, 1, { verdict: 'wording', wording: 'Beta newer.' }, 't2');
-    expect(objectionText(p, 'lim')).toBe('sentence 1: too absolute; sentence 2: suggested “Beta newer.”');
+    expect(objectionText(p, 'lim')).toBe('“Alpha new.”: too absolute; “Beta new.”: suggested “Beta newer.”');
   });
   it('carries a verdict across a reword only for the sentence that reads the same', () => {
     let p = review(two, lim, 0, { verdict: 'ok' }, 't1');
@@ -250,7 +250,7 @@ describe('objection notes', () => {
     let p = review(two, reviewers[0], 0, { verdict: 'no', reason: 'too absolute' }, 't1');
     p = review(p, reviewers[0], 1, { verdict: 'wording', wording: 'Beta newer; beta best.' }, 't2');
     expect(objectionNotes(p, 'lim')).toEqual([{ index: 0, verdict: 'no', text: 'too absolute' }, { index: 1, verdict: 'wording', text: 'suggested “Beta newer; beta best.”' }]);
-    expect(objectionText(p, 'lim')).toBe('sentence 1: too absolute; sentence 2: suggested “Beta newer; beta best.”');
+    expect(objectionText(p, 'lim')).toBe('“Alpha two.”: too absolute; “Beta two.”: suggested “Beta newer; beta best.”');
   });
 });
 

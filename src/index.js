@@ -307,7 +307,8 @@ resolver.define('propose', async ({ payload }) => {
   const proposal = list.find((p) => p.id === created.id);
   await storage.set(proposalsKey(pageId), list);
   // The approvers named this time are the page's usual approvers next time: step 3 starts from them.
-  if (reviewers.length) { const usual = reviewers.map((r) => ({ accountId: r.accountId, name: r.name, role: r.role ?? '' })); await storage.set(usualKey(pageId), usual); if (page.spaceId) await storage.set(spaceUsualKey(page.spaceId), usual); }
+  // The page remembers its last approvers; the space default is set once, by the first change in it, and never overwritten by a later one.
+  if (reviewers.length) { const usual = reviewers.map((r) => ({ accountId: r.accountId, name: r.name, role: r.role ?? '' })); await storage.set(usualKey(pageId), usual); if (page.spaceId && !(await readList(spaceUsualKey(page.spaceId))).length) await storage.set(spaceUsualKey(page.spaceId), usual); }
   // Reviewers are told once, in the proposer's words, by a footer comment on the page that mentions each of them.
   // The why rides with it: "what changed and why" is answered where the approver first meets the change.
   let notified = false;
@@ -358,10 +359,13 @@ resolver.define('reviewDue', async ({ payload }) => {
 // Read receipts: a person says they read the version in force; stored per person with the version, so a later
 // version shows who last read an older one. Nothing is inferred from page views.
 resolver.define('ack', async ({ payload }) => {
-  const { pageId, version } = payload;
-  const me = await currentUser();
+  const { pageId } = payload;
+  // The version read is the page's own, never the client's; an earlier read is kept, not overwritten.
+  const [me, page] = await Promise.all([currentUser(), readPage(pageId)]);
   const acks = (await storage.get(acksKey(pageId))) ?? {};
-  acks[me.accountId] = { name: me.displayName, version, at: new Date().toISOString() };
+  const before = acks[me.accountId];
+  const history = before ? [...(before.history ?? []), { version: before.version, at: before.at }] : [];
+  acks[me.accountId] = { name: me.displayName, version: page.version, at: new Date().toISOString(), history: history.filter((h) => h.version !== page.version) };
   await storage.set(acksKey(pageId), acks);
   return { acks };
 });

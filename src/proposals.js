@@ -174,7 +174,8 @@ export const allOk = (proposal, accountId) => { const p = reviewProgress(proposa
 export const objectionNotes = (proposal, accountId) => Object.entries(reviewProgress(proposal, accountId).sentences)
   .filter(([, v]) => v.verdict === 'no' || v.verdict === 'wording')
   .map(([i, v]) => ({ index: Number(i), verdict: v.verdict, text: v.verdict === 'no' ? v.reason ?? 'not this' : `suggested “${v.wording}”` }));
-export const objectionText = (proposal, accountId) => objectionNotes(proposal, accountId).map((n) => `sentence ${n.index + 1}: ${n.text}`).join('; ');
+// Each note quotes the sentence it is about, so the objection reads on its own in a comment or the register.
+export const objectionText = (proposal, accountId) => objectionNotes(proposal, accountId).map((n) => `“${proposal.changes[n.index]?.newText ?? `sentence ${n.index + 1}`}”: ${n.text}`).join('; ');
 
 // Approving withdraws your own objection: the two are answers to the same question about this wording.
 // A delegate's press is recorded under the reviewer's slot, in the delegate's name, "for" the reviewer.
