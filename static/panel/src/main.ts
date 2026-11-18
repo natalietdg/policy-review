@@ -65,7 +65,7 @@ interface Person { accountId: string; name: string }
 interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
 // The version in force and the sign-offs that put it there; null when the page has no merge on record.
 interface InForce { version: number; approvals: Signoff[]; effectiveDate: string | null; title: string }
-interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null }
+interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null; receiptsCheck?: { state: 'match' | 'mismatch' | 'missing' | 'unknown'; differing: string[] } | null }
 // A page version written outside a proposal: no receipt, no sign-offs, so the board says so.
 interface Outside { version: number; by: string; at: string; message?: string }
 type Notify = { type: 'issue'; key: string } | { type: 'user'; accountId: string; name: string }
@@ -196,6 +196,7 @@ const DEMO: Data = {
     { id: '1-2:0', proposalId: '1-2', version: 7, oldText: 'Urgent tickets are answered within four hours.', newText: 'Urgent tickets are answered within six hours.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z', accountId: 'lim' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z', accountId: 'mei' }], mergedBy: 'Sam Lee', mergedById: 'sam', mergedAt: '2026-09-30T09:00:00.000Z', effectiveDate: '2026-10-01', title: 'Six-hour urgent response', reason: 'The four-hour promise was missed every week.' },
   ],
   inForce: { version: 7, approvals: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z', accountId: 'lim' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z', accountId: 'mei' }], effectiveDate: '2026-10-01', title: 'Six-hour urgent response' },
+  receiptsCheck: { state: 'match', differing: [] },
   board: 'https://acme.atlassian.net/wiki/apps/policy-review/board', // the link the reviewers' comment carries
   sentenceAcks: { '1-2:0': { lim: { name: 'Lim Wei', at: '2026-10-02T09:00:00.000Z' }, sam: { name: 'Sam Lee', at: '2026-10-03T09:00:00.000Z' } } },
   canEdit: true,
@@ -258,6 +259,7 @@ async function loadSideFacts(): Promise<void> {
     data.inForce === undefined ? invoke('inForce', { pageId }).then((r) => (r as { inForce?: InForce | null }).inForce ?? null, () => null) : Promise.resolve(data.inForce),
   ]);
   integrity = [...outside].sort((a, b) => b.version - a.version);
+  data.receiptsCheck = await invoke('receiptsProperty', { pageId }).then((x) => x as Data['receiptsCheck'], () => null);
   draftStatus = status && typeof status.stale === 'boolean' ? { stale: status.stale, basedOnVersion: status.basedOnVersion ?? 0, changes: status.changes ?? 0 } : null;
   data.inForce = inForce;
 }
@@ -869,6 +871,8 @@ function boardView(): HTMLElement[] {
 const queueOf = (): QueueItem[] => (demo() ? queueFor(data!.proposals) : data!.queue ?? []);
 // Versions written past the proposals, newest first: the page changed with no sign-off and no receipt.
 function integrityBanner(): HTMLElement | null {
+  // The receipts copy on the page was edited around the app: said in the rail, listed in the register.
+  if (data?.receiptsCheck?.state === 'mismatch' && !integrity.length) { const box = el('div', 'rail-block warn'); box.append(el('p', 'label', 'Receipts on the page edited'), el('p', 'small', `${data.receiptsCheck.differing.length} differ from the app’s record`), button('Audit register', downloadRegister, 'link')); return box; }
   if (!integrity.length) return null;
   const box = el('div', 'rail-block warn');
   box.append(el('p', 'label', 'Published without approval'));
@@ -1114,6 +1118,7 @@ function registerRows(d: Data, outside: Outside[]): string[][] {
   for (const snap of d.mustReadSnapshots ?? []) for (const p of snap.people) rows.push(['must read at due date', title, String(snap.version), '', '', '', '', '', '', '', '', '', '', snap.dueDate, `${p.name} (${p.accountId})`, p.readVersion === null ? 'never' : String(p.readVersion), p.readAt ?? '', snap.dueDate, p.state]);
   for (const e of d.audienceLog ?? []) rows.push(['must read changed', title, String(d.page.version), '', '', '', [e.added.length ? `added ${e.added.join(', ')}` : '', e.removed.length ? `removed ${e.removed.join(', ')}` : '', e.dueDate ? `due date ${e.dueDate}` : ''].filter(Boolean).join(' · '), '', '', '', '', '', '', e.dueDate && e.dueDate !== 'cleared' ? e.dueDate : '', `${e.by} (${e.byId})`, '', '', e.at, '']);
   if (d.review) rows.push(['review due', title, String(d.page.version), '', '', '', '', '', '', '', '', '', '', d.review.dueDate, d.review.by, '', '', '', '']);
+  if (d.receiptsCheck) rows.push(['receipts property', title, String(d.page.version), '', '', '', d.receiptsCheck.state === 'match' ? 'the copy on the page matches the app record' : d.receiptsCheck.state === 'mismatch' ? `the copy on the page differs from the app record: ${d.receiptsCheck.differing.join(', ')}` : 'no copy on the page', '', '', '', '', '', '', '', '', '', '', '', d.receiptsCheck.state]);
   // Required approvers next to the ones who approved, per change; and each periodic review, per approver.
   rows.push(...evidenceRows(d, []).filter((r) => r[0] === 'approvers'));
   for (const rv of [...(d.reviews ?? []), ...(d.periodic ? [d.periodic] : [])]) for (const r of rv.reviewers) { const c = rv.confirmations[r.accountId]; rows.push(['periodic review', title, String(rv.version), '', '', 'Periodic review', rv.closedAt ? `closed ${rv.closedAt}` : `opened ${rv.openedAt}`, '', '', '', c ? `${c.name} (${roleOf(r)}, ${r.accountId})` : '', '', '', '', `${r.name} (${r.accountId})`, '', '', c?.at ?? rv.openedAt, c ? 'still correct' : 'waiting']); }
@@ -1170,14 +1175,29 @@ function evidenceRows(d: Data, outside: Outside[]): string[][] {
   const published = new Map<number, Receipt>(); for (const r of d.receipts) if (!published.has(r.version)) published.set(r.version, r);
   for (const [v, r] of published) rows.push(pad(['page version', title, String(v), r.proposalId, r.revision ? String(r.revision) : '', r.title ?? '', 'published by the app', '', '', r.proposedBy, r.approvedBy.map((a) => `${a.name} (${a.role}, ${a.accountId ?? ''})`).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']));
   for (const o of outside) rows.push(pad(['page version', title, String(o.version), '', '', o.message ?? '', 'published without approval', '', '', '', '', o.by, o.at, '', '', '', '', o.at, 'outside the app']));
+  // Every version up to the one in force has a row; one with neither a receipt nor an outside record says so.
+  for (let v = 1; v <= d.page.version; v++) if (!published.has(v) && !outside.some((o) => o.version === v)) rows.push(pad(['page version', title, String(v), '', '', '', 'no receipt on record (before tracking, or history not read)', '', '', '', '', '', '', '', '', '', '', '', 'no receipt']));
+  rows.sort((a, b) => (a[0] === 'page version' && b[0] === 'page version' ? Number(a[2]) - Number(b[2]) : 0));
+  // Published changes whose change record is gone: what the receipt proves, and that the required list is not on record.
+  const live = new Set(d.proposals.map((p) => p.id));
+  for (const [id, rs] of Object.entries(d.receipts.reduce<Record<string, Receipt[]>>((m, r) => ((m[r.proposalId] ??= []).push(r), m), {}))) {
+    if (live.has(id)) continue;
+    const r = rs[0];
+    rows.push(pad(['approvers', title, String(r.version), id, r.revision ? String(r.revision) : '', r.title ?? '', 'required: not on record (published before required approvers were kept)', '', '', r.proposedBy, r.approvedBy.map((a) => `${a.role} (${a.name}, ${a.accountId ?? ''})`).join('; ') || 'none', '', r.mergedAt, r.effectiveDate ?? '', '', '', '', r.mergedAt, 'published · required not on record']));
+  }
+  // A Jira decision newer than the version in force, the same flag Current shows.
+  for (const dec of decisionsAfter(d.decisions ?? [], { version: d.page.version, versionAt: d.page.versionAt, check: d.decisionCheck })) rows.push(pad(['decision after version', title, String(d.page.version), '', '', dec.issueKey, dec.text.replace(/^decided:\s*/i, ''), '', '', '', '', '', '', '', dec.by, '', '', dec.at, 'not yet reviewed against the page']));
   for (const p of d.proposals) {
     if (p.held) continue;
     const { approved } = reviewState(p);
     const named = p.reviewers.map((r) => `${roleOf(r)} (${r.name}, ${r.accountId})`).join('; ');
     const required = (p.required ?? []).map((r) => `${roleOf(r)} (${r.name}, ${r.accountId})`).join('; ');
     const actual = approved.map((r) => `${roleOf(r)} (${p.approvals[r.accountId].name}, ${p.approvals[r.accountId].byId ?? r.accountId})`).join('; ');
-    const missing = p.reviewers.filter((r) => !approved.includes(r)).map(roleOf);
-    rows.push(pad(['approvers', title, String(p.merged?.version ?? p.baseVersion), p.id, String(p.revision), p.title, `${required ? `required by the space: ${required} · ` : ''}named: ${named || 'none'}`, '', '', p.author, actual || 'none', '', '', p.effectiveDate ?? '', '', '', '', p.merged?.at ?? p.revisedAt ?? p.createdAt, missing.length ? `missing ${andList(missing)}` : 'all required approved']));
+    // Checked against the space's required approvers when the change carries them; otherwise against everyone named.
+    const against = p.required?.length ? p.required : p.reviewers;
+    const missing = against.filter((r) => !approved.some((x) => x.accountId === r.accountId)).map(roleOf);
+    const verdict = missing.length ? `missing ${p.required?.length ? 'required ' : ''}${andList(missing)}` : p.required?.length ? 'all required approved' : 'no space requirement · all named approved';
+    rows.push(pad(['approvers', title, String(p.merged?.version ?? p.baseVersion), p.id, String(p.revision), p.title, `${required ? `required by the space: ${required} · ` : ''}named: ${named || 'none'}`, '', '', p.author, actual || 'none', '', '', p.effectiveDate ?? '', '', '', '', p.merged?.at ?? p.revisedAt ?? p.createdAt, verdict]));
   }
   return rows;
 }
@@ -1186,17 +1206,20 @@ function evidenceRows(d: Data, outside: Outside[]): string[][] {
 async function downloadEvidencePack(): Promise<void> {
   const rows: string[][] = [];
   for (const row of pagesList) {
-    if (demo()) { const d = row.pageId === '1' ? DEMO : demoPage(row); rows.push(...registerRows(d, []), ...evidenceRows(d, []).filter((r) => r[0] === 'page version')); continue; }
+    if (demo()) { const d = row.pageId === '1' ? DEMO : demoPage(row); rows.push(...registerRows(d, []), ...evidenceRows(d, []).filter((r) => r[0] !== 'approvers')); continue; }
     const [d, outside] = await Promise.all([invoke('page', { pageId: row.pageId }) as Promise<Data>, invoke('integrity', { pageId: row.pageId }).then((r) => (r as { outside?: Outside[] }).outside ?? [], () => [] as Outside[])]);
-    rows.push(...registerRows(d, outside), ...evidenceRows(d, outside).filter((r) => r[0] === 'page version'));
+    rows.push(...registerRows({ ...d, receiptsCheck: await invoke('receiptsProperty', { pageId: row.pageId }).then((x) => x as Data['receiptsCheck'], () => null) }, outside), ...evidenceRows(d, outside).filter((r) => r[0] !== 'approvers'));
   }
-  const kept = rows.filter(inRange);
+  const kept = rows.filter((row) => inRange(row) || (row[0] === 'page version' && !row[AT]));
   const q = (v: unknown): string => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const body = [REGISTER_HEAD, ...kept].map((r) => r.map(q).join(',')).join('\n');
   const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const counts = new Map<string, number>(); for (const r of kept) counts.set(r[0], (counts.get(r[0]) ?? 0) + 1);
   const r = range();
-  const cover = `# Evidence pack · ${pagesList.length} page${pagesList.length === 1 ? '' : 's'} · period ${r.from || 'start'} to ${r.to || 'today'} · generated ${new Date().toISOString()} by ${data!.me.displayName} (${data!.me.accountId}) · ${kept.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · SHA-256 of the lines below: ${sha}`;
+  // What a dated file leaves out, said on its cover so a reader does not mistake a period file for everything.
+  const today = new Date().toISOString().slice(0, 10);
+  const excluded = !r.from && !r.to ? 'nothing excluded' : `excluded: rows dated outside the period; undated current state${inPeriod(today) ? '' : ', including today’s live Must read (Must read at each due date in the period is kept)'}`;
+  const cover = `# Evidence pack · ${pagesList.length} page${pagesList.length === 1 ? '' : 's'} · period ${r.from || 'start'} to ${r.to || 'today'} · generated ${new Date().toISOString()} by ${data!.me.displayName} (${data!.me.accountId}) · ${kept.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${excluded} · SHA-256 of the lines below: ${sha}`;
   downloadText(`evidence-pack-${periodName()}.csv`, `${cover}\n${body}`);
 }
 function exportBlock(): HTMLElement {
@@ -1778,7 +1801,7 @@ function proposeRail(): HTMLElement[] {
     const notify: Notify[] = [...pageIssues.map((key): Notify => ({ type: 'issue', key })), ...s.extra];
     const payload = { title: s.title.trim(), changes: list, reviewers: s.reviewers.map((r) => ({ ...r, role: r.role.trim() })), effectiveDate: s.effective || null, reason: s.why.trim(), message: s.message.trim(), notify, ...(s.adoptId ? { adoptId: s.adoptId } : {}) };
     const sentLine = `Sent to ${andList(payload.reviewers.map(roleOf))}`;
-    if (demo()) { const id = s.adoptId ?? `1-${data!.proposals.length + 3}`; const fresh = { id, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload }; data!.proposals = withClashes(s.adoptId ? data!.proposals.map((x) => (x.id === id ? fresh : x)) : [...data!.proposals, fresh], id); data!.usual = payload.reviewers.map((r) => ({ ...r })); data!.usualFrom = 'page'; boardMode = { kind: 'proposal', id }; draft = null; forgetCompose(); say(`${sentLine} · they are told on the page`); refreshPageRow(); render(); return; }
+    if (demo()) { const id = s.adoptId ?? `1-${data!.proposals.length + 3}`; const fresh = { id, pageId: '1', baseVersion: page.version, author: data!.me.displayName, authorId: data!.me.accountId, revision: 1, approvals: {}, held: false, createdAt: new Date().toISOString(), merged: null, scheduled: null, ...payload, ...((data!.required ?? []).length ? { required: data!.required!.filter((r) => r.accountId !== data!.me.accountId) } : {}) }; data!.proposals = withClashes(s.adoptId ? data!.proposals.map((x) => (x.id === id ? fresh : x)) : [...data!.proposals, fresh], id); data!.usual = payload.reviewers.map((r) => ({ ...r })); data!.usualFrom = 'page'; boardMode = { kind: 'proposal', id }; draft = null; forgetCompose(); say(`${sentLine} · they are told on the page`); refreshPageRow(); render(); return; }
     const result = (await invoke('propose', { pageId, ...payload })) as { error?: string; notified?: boolean; proposal?: Proposal };
     if (result.error) { s.sendError = result.error; err.textContent = result.error; return; }
     draft = null; forgetCompose(); await reload();

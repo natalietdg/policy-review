@@ -507,3 +507,13 @@ export function decisionsAfter(decisions, { version, versionAt, check }) {
   if (!since) return [];
   return (decisions ?? []).filter((d) => d.at > since).sort((a, b) => (a.at < b.at ? 1 : -1));
 }
+// The receipts copied onto the page as a content property can be edited by anyone who can edit the page; the app's
+// own copy cannot. Compared per receipt id on what a receipt proves: the sentence, the version and who approved it.
+export function compareReceipts(stored, onPage) {
+  if (!Array.isArray(onPage)) return { state: 'missing', differing: [] };
+  const key = (r) => JSON.stringify([r.id, r.version, r.newText, r.oldText ?? null, (r.approvedBy ?? []).map((a) => [a.name, a.role, a.at, a.accountId ?? null])]);
+  const theirs = new Map(onPage.map((r) => [r.id, key(r)]));
+  const ours = new Map(stored.map((r) => [r.id, key(r)]));
+  const differing = [...new Set([...ours.keys(), ...theirs.keys()])].filter((id) => ours.get(id) !== theirs.get(id));
+  return { state: differing.length ? 'mismatch' : 'match', differing };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot, signedSentences, versionInForceAt, swapInList, mergeLists, newProposalId, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, decisionsAfter } from '../src/proposals.js';
+import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot, signedSentences, versionInForceAt, swapInList, mergeLists, newProposalId, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, decisionsAfter, compareReceipts } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 // The page these tests edit; the judges' sample page is a fee schedule, this fixture keeps the original wording.
 const SAMPLE_PAGE = { storage: ['<p>This policy covers expenses claimed by staff while working away from their usual place of work.</p>', '<h2>Meals</h2>', '<p>Staff may claim meals while travelling for work.</p>', '<p>The allowance is RM 40 per day.</p>', '<h2>Receipts</h2>', '<p>Claims are submitted in the expenses tool within 30 days.</p>', '<p>A card statement line is accepted as proof of payment.</p>', '<h2>Travel</h2>', '<p>Economy class applies to flights under six hours.</p>'].join('') };
@@ -448,5 +448,15 @@ describe('Jira decisions newer than the page', () => {
   it('clears after a Still correct on this version, and comes back for a later decision', () => {
     expect(decisionsAfter(decisions, { version: 7, versionAt: '2026-09-30T09:00:00Z', check: { version: 7, at: '2026-11-05T00:00:00Z' } })).toEqual([]);
     expect(decisionsAfter(decisions, { version: 8, versionAt: '2026-09-30T09:00:00Z', check: { version: 7, at: '2026-11-05T00:00:00Z' } }).length).toBe(1);
+  });
+});
+
+describe('receipts property integrity', () => {
+  const r = { id: 'p1:0', version: 8, newText: 'A', oldText: 'B', approvedBy: [{ name: 'Lim Wei', role: 'Legal', at: 't', accountId: 'lim' }] };
+  it('matches an untouched copy and flags an edited, added or missing one', () => {
+    expect(compareReceipts([r], [r])).toEqual({ state: 'match', differing: [] });
+    expect(compareReceipts([r], [{ ...r, approvedBy: [] }])).toEqual({ state: 'mismatch', differing: ['p1:0'] });
+    expect(compareReceipts([r], [r, { ...r, id: 'x:0' }]).differing).toEqual(['x:0']);
+    expect(compareReceipts([r], null).state).toBe('missing');
   });
 });

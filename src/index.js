@@ -7,7 +7,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList, mergeLists, newProposalId, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic } from './proposals.js';
+import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList, mergeLists, newProposalId, compareReceipts, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { channelSettings, commentAll, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -290,6 +290,15 @@ resolver.define('draftStatus', async ({ payload }) => {
 resolver.define('pageIssues', async ({ payload }) => ({ keys: issueKeysOn((await readPage(payload.pageId)).storage) }));
 
 // Versions in the page history that no merge produced: edited around the app, so the register can show them.
+// The receipts property on the page against the app's own copy: a page editor can rewrite the property through the
+// REST API (it needs only edit permission on the page), so the register says whether the two still agree.
+resolver.define('receiptsProperty', async ({ payload }) => {
+  const [stored, res] = await Promise.all([readList(receiptsKey(payload.pageId)), api.asUser().requestConfluence(route`/wiki/api/v2/pages/${payload.pageId}/properties?key=${RECEIPTS_PROPERTY}`)]);
+  if (!res.ok) return { state: 'unknown', differing: [] };
+  const prop = ((await res.json()).results ?? [])[0];
+  if (!prop) return stored.length ? { state: 'missing', differing: [] } : { state: 'match', differing: [] };
+  return compareReceipts(stored, prop.value?.receipts ?? null);
+});
 resolver.define('integrity', async ({ payload }) => {
   const { pageId } = payload;
   const [versions, receipts, proposals] = await Promise.all([pageVersions(pageId), readList(receiptsKey(pageId)), readList(proposalsKey(pageId))]);
