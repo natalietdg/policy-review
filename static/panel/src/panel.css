@@ -595,3 +595,8 @@ body.popup .small p { margin: 0; }
 /* Keyboard focus, everywhere: a visible ring on whatever Tab lands on. */
 :focus-visible { outline: 2px solid var(--ds-border-focused, var(--brand)); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Phones: every link and menu in the page, the rail and the report is a thumb target (the e2e cross check holds this). */
+@media (max-width: 900px) {
+  .doc-wrap a, .rail a, table.report a, .comment-preview a, .decision-flag a { display: inline-flex; align-items: center; min-height: 32px; }
+  .rail select { min-height: 32px; }
+}
