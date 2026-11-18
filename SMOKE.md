@@ -86,3 +86,8 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 82. Report: the Amount column shows "RM 40 → RM 60" style values and sorts on a header click; "Sent by you · N" lists your live changes across pages and flags "Can't publish" when you sit in a pending approver slot or an objection stands.
 83. Download signed copy on an approval saves a .txt with page, change, wording, the exact sentences, approver, role, account id and time; the earlier-wording fold shows the signed text struck and a "Now" line with additions marked.
 84. Current: a sentence an open change edits reads "change under review ›" under it and the click opens that change.
+85. Must read snapshot (live): publish a new version just after midnight UTC on the day after a due date; the next hourly snapshot carries the version in force when the due date ended, and anyone who read it by then is "read on time".
+86. Usual approvers (live): save the space list on a page that already had a change; step 3 on that page starts from the space list ("Usual approvers for this space"); send a change and the page list wins again. "Replace someone everywhere" also swaps the person on every page and space usual list (check step 3 on another page).
+87. Re-reading the same version (live): press "I've read version N" twice; the register keeps both reads.
+88. Replace everywhere toast (live) names the proposers of the changed changes when three or fewer; Remove from Must read asks "Remove <name> from Must read?" first.
+89. Signed copy (live, published change): "Published as: page version N"; the SHA-256 line matches `printf '%s' "<sentences joined by newline>" | shasum -a 256`.

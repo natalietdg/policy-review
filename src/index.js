@@ -7,7 +7,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot } from './proposals.js';
+import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -21,6 +21,7 @@ const reviewKey = (pageId) => `review:${pageId}`; // { dueDate } the owner sets;
 const audienceLogKey = (pageId) => `audienceLog:${pageId}`; // [{ at, by, byId, added, removed, dueDate }]: every edit to Must read, append-only
 const usualKey = (pageId) => `usual:${pageId}`; // the approvers the last change on this page named; step 3 starts from them
 const spaceUsualKey = (spaceId) => `usual:space:${spaceId}`; // the same for the space, for a page with no change yet
+const usualAtKey = (key) => `usualAt:${key}`; // when a usual list was last set; the newer of page and space wins in step 3
 const snapshotKey = (pageId, dueDate) => `mustReadSnapshot:${pageId}:${dueDate}`; // Must read as of a due date: written once, never rewritten
 const delegateKey = (accountId) => `delegate:${accountId}`; // { accountId, name, until }: who approves in this person's place, on every change, until the date
 const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for their effective date
@@ -72,11 +73,11 @@ async function draftChanges(pageId) {
 }
 
 // Every version in the page history, through the v2 versions API and its cursor; the caller orders them.
-async function pageVersions(pageId) {
+async function pageVersions(pageId, client = api.asUser()) {
   const versions = [];
   let cursor = '';
   do {
-    const res = await api.asUser().requestConfluence(cursor ? route`/wiki/api/v2/pages/${pageId}/versions?limit=250&cursor=${cursor}` : route`/wiki/api/v2/pages/${pageId}/versions?limit=250`);
+    const res = await client.requestConfluence(cursor ? route`/wiki/api/v2/pages/${pageId}/versions?limit=250&cursor=${cursor}` : route`/wiki/api/v2/pages/${pageId}/versions?limit=250`);
     if (!res.ok) throw new Error(`Confluence ${res.status} reading the versions of page ${pageId}`);
     const { results = [], _links = {} } = await res.json();
     versions.push(...results.map((v) => ({ version: v.number, at: v.createdAt ?? null, byId: v.authorId ?? null, message: v.message ?? '' })));
@@ -231,10 +232,11 @@ resolver.define('openBoard', async ({ payload }) => { const me = await currentUs
 resolver.define('page', async ({ payload }) => {
   const { pageId } = payload;
   const [page, proposals, receipts, me, acks, audience, review, decisions, sentenceAcks, canEdit, pageUsual, audienceLog] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), storage.get(acksKey(pageId)), readList(audienceKey(pageId)), storage.get(reviewKey(pageId)), readDecisions(pageId), storage.get(sentenceAcksKey(pageId)), canEditPage(pageId), readList(usualKey(pageId)), readList(audienceLogKey(pageId))]);
-  // Usual approvers: this page's last change, or the space's, for a page with no change yet.
-  const spaceUsual = pageUsual.length || !page.spaceId ? [] : await readList(spaceUsualKey(page.spaceId));
+  // Usual approvers: this page's last change, or the space's when the page has none or the space list was set later.
+  const [spaceUsual, pageAt, spaceAt] = page.spaceId ? await Promise.all([readList(spaceUsualKey(page.spaceId)), storage.get(usualAtKey(usualKey(pageId))), storage.get(usualAtKey(spaceUsualKey(page.spaceId)))]) : [[], null, null];
+  const spaceWins = spaceUsual.length > 0 && (!pageUsual.length || (spaceAt && (!pageAt || spaceAt > pageAt)));
   const [standing, mine, snapshots] = await Promise.all([standingFor(proposals.flatMap((p) => p.reviewers)), storage.get(delegateKey(me.accountId)), storage.query().where('key', startsWith(`mustReadSnapshot:${pageId}:`)).limit(50).getMany().then((r) => (r.results ?? []).map((x) => x.value), () => [])]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual: pageUsual.length ? pageUsual : spaceUsual, usualFrom: pageUsual.length ? 'page' : spaceUsual.length ? 'space' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots };
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual: spaceWins ? spaceUsual : pageUsual, usualFrom: spaceWins ? 'space' : pageUsual.length ? 'page' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -309,7 +311,7 @@ resolver.define('propose', async ({ payload }) => {
   await storage.set(proposalsKey(pageId), list);
   // The approvers named this time are the page's usual approvers next time: step 3 starts from them.
   // The page remembers its last approvers; the space default is set once, by the first change in it, and never overwritten by a later one.
-  if (reviewers.length) { const usual = reviewers.map((r) => ({ accountId: r.accountId, name: r.name, role: r.role ?? '' })); await storage.set(usualKey(pageId), usual); if (page.spaceId && !(await readList(spaceUsualKey(page.spaceId))).length) await storage.set(spaceUsualKey(page.spaceId), usual); }
+  if (reviewers.length) { const usual = reviewers.map((r) => ({ accountId: r.accountId, name: r.name, role: r.role ?? '' })); await storage.set(usualKey(pageId), usual); await storage.set(usualAtKey(usualKey(pageId)), new Date().toISOString()); if (page.spaceId && !(await readList(spaceUsualKey(page.spaceId))).length) await storage.set(spaceUsualKey(page.spaceId), usual); }
   // Reviewers are told once, in the proposer's words, by a footer comment on the page that mentions each of them.
   // The why rides with it: "what changed and why" is answered where the approver first meets the change.
   let notified = false;
@@ -366,7 +368,7 @@ resolver.define('ack', async ({ payload }) => {
   const acks = (await storage.get(acksKey(pageId))) ?? {};
   const before = acks[me.accountId];
   const history = before ? [...(before.history ?? []), { version: before.version, at: before.at }] : [];
-  acks[me.accountId] = { name: me.displayName, version: page.version, at: new Date().toISOString(), history: history.filter((h) => h.version !== page.version) };
+  acks[me.accountId] = { name: me.displayName, version: page.version, at: new Date().toISOString(), history };
   await storage.set(acksKey(pageId), acks);
   return { acks };
 });
@@ -598,6 +600,7 @@ resolver.define('setSpaceUsual', async ({ payload }) => {
   if (!page.spaceId) return { error: 'This page has no space.' };
   const usual = (payload.usual ?? []).filter((r) => r?.accountId).map((r) => ({ accountId: r.accountId, name: r.name ?? '', role: r.role ?? '' }));
   await storage.set(spaceUsualKey(page.spaceId), usual);
+  await storage.set(usualAtKey(spaceUsualKey(page.spaceId)), new Date().toISOString());
   return { usual };
 });
 // A departed approver, swapped on every open, unscheduled change on the board; each page is gated by its own edit right.
@@ -610,8 +613,16 @@ resolver.define('replaceEverywhere', async ({ payload }) => {
   const editable = new Set((await Promise.all(touched.map(async (pg) => ((await canEditPage(pg.pageId)) ? pg.pageId : null)))).filter(Boolean));
   const { pages: next, replaced, skipped } = replaceEverywhere(pages, payload.fromId, to, (id) => editable.has(id));
   for (const pg of next) if (replaced.some((r) => r.pageId === pg.pageId)) await storage.set(proposalsKey(pg.pageId), pg.proposals);
+  // The usual lists follow, page and space, so the next change does not bring the person back.
+  let cursor;
+  do {
+    const q = storage.query().where('key', startsWith('usual:')).limit(50);
+    const { results: lists = [], nextCursor } = await (cursor ? q.cursor(cursor) : q).getMany();
+    for (const { key, value } of lists) { const next = swapInList(Array.isArray(value) ? value : [], payload.fromId, to); if (next !== value) await storage.set(key, next); }
+    cursor = nextCursor;
+  } while (cursor);
   for (const r of replaced) await postComment(r.pageId, `<p>${mention(to.accountId)} you are now the ${encode(r.role || 'approver')} on “${encode(r.title)}” · please review it${linkTo(await boardLink(r.pageId, r.proposalId), 'Open the change')}</p>`);
-  return { replaced: replaced.length, skipped };
+  return { replaced: replaced.length, skipped, authors: [...new Set(replaced.map((r) => r.author))] };
 });
 
 // One nudge, by hand, from the report: the pending approvers are mentioned on the page; once a day per change.
@@ -653,7 +664,9 @@ export async function remindAudiences() {
       if (!review?.dueDate || !audience.length) continue;
       // Once the due date is over (UTC), the list and each verdict as of that day are written once; a later edit never touches it.
       if (today() > review.dueDate && !(await storage.get(snapshotKey(pageId, review.dueDate)))) {
-        const { version } = await readPage(pageId, api.asApp());
+        // The version in force when the due date ended, not when the job ran: a publish after midnight does not count.
+        const versions = await pageVersions(pageId, api.asApp()).catch(() => []);
+        const version = versionInForceAt(versions, review.dueDate) ?? (await readPage(pageId, api.asApp())).version;
         await storage.set(snapshotKey(pageId, review.dueDate), mustReadSnapshot({ audience, acks: acks ?? {}, version, dueDate: review.dueDate, takenAt: new Date().toISOString() }));
       }
       const daysLeft = Math.ceil((Date.parse(review.dueDate) - Date.now()) / DAY);

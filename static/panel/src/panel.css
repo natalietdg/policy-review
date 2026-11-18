@@ -547,3 +547,34 @@ table.report td.amount { white-space: nowrap; font-variant-numeric: tabular-nums
 .replace-all summary { cursor: pointer; margin-top: 6px; }
 .usual .reviewers .chip { white-space: nowrap; }
 .rail .usual .reviewers input.role { width: 8em; flex: none; }
+/* Round seven: report controls spaced, labelled range, the can't-publish line, since notes, phone targets, report cards. */
+.report-controls { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.range-field { display: inline-flex; flex-direction: column; gap: 2px; color: var(--muted); }
+.cannot { margin: 6px 0 0; }
+.since-note { display: none; margin: 2px 0 8px; font-size: 12px; line-height: 16px; color: var(--faint); }
+table.report .unit { display: none; }
+@media (max-width: 900px) {
+  .since-note { display: block; }
+  .doc .under-review, .th-sort, .verdicts > summary { min-height: 32px; display: inline-flex; align-items: center; }
+  .doc .under-review { display: flex; margin: -8px 0 4px; }
+  .strip .seg { height: 12px; background-clip: content-box; padding: 10px 0; box-sizing: content-box; }
+}
+/* Phone: each report row is a card, so the days and Remind never sit off the right edge. */
+@media (max-width: 600px) {
+  table.report, table.report tbody, table.report tr, table.report td { display: block; width: auto; overflow: visible; }
+  table.report tr:has(th):not(:has(.th-sort)), table.report th:not(:has(.th-sort)) { display: none; }
+  table.report tr:has(.th-sort) { gap: 16px; border-bottom: 1px solid var(--line); }
+  table.report th { border: 0; padding: 0; }
+  table.report tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  table.report td { border: 0; padding: 2px 0; }
+  table.report td:nth-child(-n+3) { flex: 1 1 100%; }
+  table.report td:first-child { font-size: 12px; color: var(--faint); }
+  table.report td.amount:empty { display: none; }
+  table.report td.amount:not(:empty)::after, table.report td.days::after { content: " ·"; color: var(--faint); }
+  table.report .unit { display: inline; }
+  table.report td.days .late { margin-left: 4px; }
+}
+/* Landscape phone: the done line is small and bottom-left, clear of the rows. */
+@media (max-height: 500px) {
+  .done-line { left: 12px; right: auto; transform: none; bottom: 8px; max-width: 45vw; padding: 4px 8px; font-size: 12px; line-height: 16px; }
+}

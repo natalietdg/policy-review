@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot } from '../src/proposals.js';
+import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot, signedSentences, versionInForceAt, swapInList } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -370,5 +370,27 @@ describe('round six', () => {
     expect(snap.people.map((p) => p.state)).toEqual(['read on time', 'not read', 'not read', 'not read']);
     expect(snap).toMatchObject({ dueDate: '2026-10-15', version: 7 });
     expect(snap.people[0].readAt).toBe('2026-10-02T09:00:00.000Z');
+  });
+});
+
+describe('round seven', () => {
+  it('the signed copy names the published version and carries the hash it is given', () => {
+    const p = { ...approve({ ...base(), reviewers: [reviewers[0]] }, reviewers[0], 't'), merged: { version: 8, at: 'm', by: 'x' } };
+    expect(signedSentences(p, 'lim')).toBe('The allowance is RM 60 per day, or RM 90 in Singapore.');
+    const text = signedCopy({ pageTitle: 'P', proposal: p, accountId: 'lim', sha256: 'abc' });
+    expect(text).toContain('Published as: page version 8');
+    expect(text).toContain('SHA-256 of the sentences signed (one per line, UTF-8): abc');
+    expect(signedCopy({ pageTitle: 'P', proposal: approve(base(), reviewers[0], 't'), accountId: 'lim' })).toContain('Published as: not published yet');
+  });
+  it('finds the version in force at the end of a day', () => {
+    const versions = [{ version: 6, at: '2026-08-01T09:00:00Z' }, { version: 7, at: '2026-10-15T23:00:00Z' }, { version: 8, at: '2026-10-16T00:30:00Z' }];
+    expect(versionInForceAt(versions, '2026-10-15')).toBe(7);
+    expect(versionInForceAt(versions, '2026-01-01')).toBeNull();
+  });
+  it('swaps a person on a usual list, keeping the role, without duplicates', () => {
+    const list = [{ accountId: 'lim', name: 'Lim Wei', role: 'Legal' }, { accountId: 'dana', name: 'Dana Ong', role: 'HR' }];
+    expect(swapInList(list, 'lim', { accountId: 'farah', name: 'Farah Lim' })[0]).toEqual({ accountId: 'farah', name: 'Farah Lim', role: 'Legal' });
+    expect(swapInList(list, 'lim', { accountId: 'dana', name: 'Dana Ong' })).toEqual([list[1]]);
+    expect(swapInList(list, 'x', { accountId: 'y', name: 'Y' })).toBe(list);
   });
 });

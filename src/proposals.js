@@ -271,13 +271,19 @@ export function replaceEverywhere(pages, fromId, to, canEdit) {
     if (!isOpen(p) || p.held || p.scheduled || !p.reviewers.some((r) => r.accountId === fromId)) return p;
     if (!canEdit(pageId) || p.authorId === to.accountId || p.reviewers.some((r) => r.accountId === to.accountId)) { skipped++; return p; }
     const next = replaceReviewer(p, fromId, to);
-    replaced.push({ pageId, proposalId: p.id, title: p.title, role: next.reviewers.find((r) => r.accountId === to.accountId)?.role ?? '' });
+    replaced.push({ pageId, proposalId: p.id, title: p.title, author: p.author, role: next.reviewers.find((r) => r.accountId === to.accountId)?.role ?? '' });
     return next;
   }) }));
   return { pages: out, replaced, skipped };
 }
+// The sentences an approver signed, one per line: the exact text the signed copy's SHA-256 is taken over.
+export function signedSentences(proposal, accountId) {
+  const a = proposal.approvals?.[accountId];
+  const signed = a ? wordingAt(proposal, a.revision) : null;
+  return signed ? signed.map((c) => c.newText ?? '').join('\n') : null;
+}
 // The approver's own copy of what they signed: the sentences of the wording they approved, word for word.
-export function signedCopy({ pageTitle, proposal, accountId }) {
+export function signedCopy({ pageTitle, proposal, accountId, sha256 = null }) {
   const a = proposal.approvals?.[accountId];
   if (!a) return null;
   const r = proposal.reviewers.find((x) => x.accountId === accountId);
@@ -290,6 +296,8 @@ export function signedCopy({ pageTitle, proposal, accountId }) {
     `Role: ${r?.role || 'none'}`,
     `Account id: ${a.byId ?? accountId}`,
     `Approved at: ${a.at}${a.via === 'slack' ? ' (from Slack)' : ''}`,
+    `Published as: ${proposal.merged && a.revision === proposal.revision ? `page version ${proposal.merged.version}` : 'not published yet'}`,
+    ...(sha256 ? [`SHA-256 of the sentences signed (one per line, UTF-8): ${sha256}`] : []),
     '',
     'Sentences signed:',
   ];
@@ -297,14 +305,27 @@ export function signedCopy({ pageTitle, proposal, accountId }) {
   else signed.forEach((c, i) => { lines.push(`${i + 1}. ${c.newText || '(removed)'}`); if (c.oldText) lines.push(`   replaces: ${c.oldText}`); });
   return `${lines.join('\n')}\n`;
 }
+// The page version in force at the end of a day: the newest version created on or before it; null when none is known.
+export function versionInForceAt(versions, day) {
+  const before = versions.filter((v) => v.at && v.at.slice(0, 10) <= day).map((v) => v.version);
+  return before.length ? Math.max(...before) : null;
+}
+// A usual-approvers list with one person swapped for another in the same role; if the new person is already on it, the old one just goes.
+export function swapInList(list, fromId, to) {
+  if (!list.some((r) => r.accountId === fromId)) return list;
+  if (list.some((r) => r.accountId === to.accountId)) return list.filter((r) => r.accountId !== fromId);
+  return list.map((r) => (r.accountId === fromId ? { ...r, accountId: to.accountId, name: to.name } : r));
+}
 // Must read as of the due date: the list on that day and each person's verdict, written once and never rewritten.
 export function mustReadSnapshot({ audience, acks, version, dueDate, takenAt }) {
   return {
     dueDate, version, takenAt,
     people: audience.map((p) => {
       const ack = acks?.[p.accountId];
-      const onTime = ack?.version === version && ack.at.slice(0, 10) <= dueDate;
-      return { accountId: p.accountId, name: p.name, state: onTime ? 'read on time' : 'not read', readVersion: ack?.version ?? null, readAt: onTime ? ack.at : null };
+      // A later read of a newer version keeps the earlier one in history; any read of this version by the date counts.
+      const reads = ack ? [{ version: ack.version, at: ack.at }, ...(ack.history ?? [])] : [];
+      const hit = reads.find((r) => r.version === version && r.at.slice(0, 10) <= dueDate);
+      return { accountId: p.accountId, name: p.name, state: hit ? 'read on time' : 'not read', readVersion: hit ? version : ack?.version ?? null, readAt: hit ? hit.at : null };
     }),
   };
 }
