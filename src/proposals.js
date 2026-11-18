@@ -112,6 +112,8 @@ export function replaceReviewer(proposal, fromId, to) {
   const from = proposal.reviewers.find((r) => r.accountId === fromId);
   if (!from) throw new Error('That person is not an approver on this change.');
   if (proposal.reviewers.some((r) => r.accountId === to.accountId)) throw new Error(`${to.name} is already an approver.`);
+  // The proposer cannot sit in an approver's slot: they could never approve it, and the change could never publish.
+  if (to.accountId === proposal.authorId) throw new Error(`${to.name} proposed this change and cannot approve it.`);
   const drop = (map) => { const out = { ...(map ?? {}) }; delete out[fromId]; return out; };
   return { ...proposal, reviewers: proposal.reviewers.map((r) => (r.accountId === fromId ? { ...r, accountId: to.accountId, name: to.name } : r)), approvals: drop(proposal.approvals), verdicts: drop(proposal.verdicts), objections: drop(proposal.objections), delegates: drop(proposal.delegates) };
 }

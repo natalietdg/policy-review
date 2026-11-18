@@ -873,7 +873,7 @@ function registerRows(d: Data, outside: Outside[]): string[][] {
 let registerRange: { from: string; to: string } = { from: '', to: '' }; // the date range the register is cut to; empty means all time
 const AT = REGISTER_HEAD.indexOf('at');
 // A period file keeps the row for the version in force; any other undated row is current state, not an event in the period.
-const inRange = (row: string[]): boolean => { const at = row[AT]?.slice(0, 10) ?? ''; if (row[0] === 'version' || (!registerRange.from && !registerRange.to)) return true; if (!at) return false; return (!registerRange.from || at >= registerRange.from) && (!registerRange.to || at <= registerRange.to); };
+const inRange = (row: string[]): boolean => { const at = row[AT]?.slice(0, 10) ?? ''; if (row[0] === 'version' || row[0] === 'must read' || (!registerRange.from && !registerRange.to)) return true; if (!at) return false; return (!registerRange.from || at >= registerRange.from) && (!registerRange.to || at <= registerRange.to); };
 function saveCsv(name: string, allRows: string[][]): void {
   const rows = allRows.filter(inRange);
   const q = (s: unknown): string => `"${String(s ?? '').replace(/"/g, '""')}"`;
@@ -1011,7 +1011,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
     if (!myObjection && !pending.some((r) => r.accountId === mineId)) return null;
     const note = el('p', 'small');
     box.append(cardHead(lozenge('Your approval', finished ? 'next' : 'neutral'), slot?.delegate ? `${roleOf(mine)} · for ${mine.name}` : roleOf(mine)));
-    if (myObjection) box.append(el('p', undefined, `You objected · ${when(myObjection.at)} · “${myObjection.reason}”`));
+    if (myObjection) box.append(el('p', undefined, `You objected · ${when(myObjection.at)}`));
     else if (myApproval && myApproval.revision !== p.revision) box.append(el('p', undefined, 'You approved the earlier wording · ticks on unchanged sentences stay'));
     const prog = reviewProgress(p, mineId);
     const done = prog.reviewed === prog.total && prog.total > 0;
@@ -1162,7 +1162,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
       const qs = asked.filter((q) => q.by.accountId === r.accountId); const openQ = qs.filter((q) => !q.answer).length;
       const qText = qs.length ? `${qs.length} question${qs.length === 1 ? '' : 's'} · ${openQ ? `${openQ} open` : 'answered'}` : '';
       const d = data!.standing?.[r.accountId];
-      const sub = [o ? `“${o.reason}”` : a?.revision === p.revision ? `${when(a.at)}${a.for ? ` · by ${a.name} for ${a.for}` : ''}${a.via === 'slack' ? ' · from Slack' : ''}` : [pr.wording ? `${pr.wording} suggestion${pr.wording === 1 ? '' : 's'}` : '', pr.no ? `${pr.no} not this` : '', waitLine].filter(Boolean).join(' · '), qText, d && a?.revision !== p.revision ? `delegated to ${d.name}${d.until ? ` · until ${longDate(d.until)}` : ''}` : ''].filter(Boolean).join(' · ');
+      const sub = [o ? 'objected · notes on the sentences' : a?.revision === p.revision ? `${when(a.at)}${a.for ? ` · by ${a.name} for ${a.for}` : ''}${a.via === 'slack' ? ' · from Slack' : ''}` : [pr.wording ? `${pr.wording} suggestion${pr.wording === 1 ? '' : 's'}` : '', pr.no ? `${pr.no} not this` : '', waitLine].filter(Boolean).join(' · '), qText, d && a?.revision !== p.revision ? `delegated to ${d.name}${d.until ? ` · until ${longDate(d.until)}` : ''}` : ''].filter(Boolean).join(' · ');
       const head: (Node | string)[] = pill ? [el('span', 'key', r.name), ' ', state, pill] : [el('span', 'key', r.name), ' ', state];
       box.append(relatedRow(head, roleOf(r), sub || undefined));
       // The proposer swaps an approver who cannot answer; the other approvals stand.

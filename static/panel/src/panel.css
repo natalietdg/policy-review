@@ -528,3 +528,5 @@ ul.people li.error { color: #ae2a19; }
   .topbar .modes { flex-wrap: nowrap; overflow-x: auto; }
   .topbar .modes .tab { flex: none; }
 }
+/* The toast at the bottom everywhere: at the top it sat over the sticky strip. */
+.done-line { top: auto; bottom: 16px; }
