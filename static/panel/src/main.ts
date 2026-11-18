@@ -67,12 +67,15 @@ interface Outside { version: number; by: string; at: string; message?: string }
 type Notify = { type: 'issue'; key: string } | { type: 'user'; accountId: string; name: string }
 const ISSUE_KEY = /^[A-Z][A-Z0-9]+-\d+$/;
 
-type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown>; createHistory?: () => Promise<{ location: { pathname: string; search: string } }> }; router: { navigate: (url: string) => Promise<void>; open: (url: string) => Promise<void> } };
+type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { theme?: { enable: () => Promise<void> }; getContext: () => Promise<unknown>; createHistory?: () => Promise<{ location: { pathname: string; search: string } }> }; router: { navigate: (url: string) => Promise<void>; open: (url: string) => Promise<void> } };
 let bridge: Bridge | null = null;
 const invoke = async (key: string, payload?: Record<string, unknown>): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).invoke(key, payload);
 const getContext = async (): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.getContext();
 
+const APP_NAME = 'Policy Approvals for Confluence';
 const panel = document.getElementById('panel') as HTMLElement;
+// One polite live region outside the panel, so a screen reader hears each done line once.
+const live = Object.assign(document.createElement('p'), { className: 'sr-only' }); live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite'); document.body.append(live);
 let pageId = '';
 let data: Data | null = null;
 // Surfaces: the byline popup (a summary that opens the board) and the board itself (a global page the app owns).
@@ -112,12 +115,12 @@ const isFuture = (date: string | null): boolean => Boolean(date && date > new Da
 const longDate = (iso: string | null): string => { if (!iso) return 'on publish'; return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }); };
 const daysSince = (iso: string): number => Math.floor((Date.now() - Date.parse(iso)) / 86400000);
 // A button whose action is still running is disabled, so a double click never sends the action twice.
-const button = (text: string, onClick: () => void | Promise<void>, className = 'button'): HTMLButtonElement => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', () => { if (b.dataset.busy) return; const r = onClick(); if (r instanceof Promise) { b.dataset.busy = '1'; b.disabled = true; void r.finally(() => { delete b.dataset.busy; b.disabled = false; }); } }); return b; };
+const button = (text: string, onClick: () => void | Promise<void>, className = 'button'): HTMLButtonElement => { const b = el('button', className, text); b.type = 'button'; const icon = ({ '×': 'Remove', '‹': 'Previous sentence', '›': 'Next sentence' } as Record<string, string>)[text]; if (icon) b.setAttribute('aria-label', icon); b.addEventListener('click', () => { if (b.dataset.busy) return; const r = onClick(); if (r instanceof Promise) { b.dataset.busy = '1'; b.disabled = true; void r.finally(() => { delete b.dataset.busy; b.disabled = false; }); } }); return b; };
 const initials = (name: string): string => name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase();
 const avatar = (name: string): HTMLElement => el('span', 'avatar', initials(name));
 // What the last action did, said once where it happened; a different screen or page drops it for good.
 const screenKey = (): string => `${pageId}|${JSON.stringify(boardMode)}`;
-const say = (text: string, next?: { pageId: string; proposalId: string; title: string }): void => { said = { key: screenKey(), text, at: Date.now(), next }; };
+const say = (text: string, next?: { pageId: string; proposalId: string; title: string }): void => { said = { key: screenKey(), text, at: Date.now(), next }; live.textContent = text; };
 const SAID_FOR = 6000; // the done line fades out after six seconds
 // Rows that wait on the viewer: as an approver, a delegate, or the proposer with the ball.
 // A proposer's own approver slot never counts: they may not approve it, so nothing there waits on them.
@@ -293,9 +296,11 @@ async function load(): Promise<void> {
     if (params.has('current')) boardMode = { kind: 'read' };
     render(); landOnFirstSentence(); return;
   }
+  // Inside Confluence the panel takes the user's theme: Atlassian design tokens, light or dark.
+  try { await (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.theme?.enable(); } catch { /* older host: the light fallbacks stand */ }
   const context = (await getContext()) as { localId?: string; siteUrl?: string; extension?: { type?: string; content?: { id?: string }; space?: { id?: string } } };
   siteUrl = context.siteUrl ?? '';
-  if (context.extension?.type === 'confluence:globalSettings') { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', 'Policy review'), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
+  if (context.extension?.type === 'confluence:globalSettings') { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Channels'), channelsAdmin(), el('h2', undefined, 'Sample page'), seedButton()); return; }
   const m = /extension\/([^/]+)\/([^/]+)\//.exec(context.localId ?? '');
   if (m) appPath = `/wiki/apps/${m[1]}/${m[2]}`;
   pageId = context.extension?.content?.id ?? '';
@@ -706,7 +711,7 @@ function progressStrip(p: Proposal): HTMLElement | null {
   for (let i = 0; i < prog.total; i++) {
     const v = prog.sentences[String(i)];
     const seg = button('', () => { focusAt = i; render(); document.getElementById(`change-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, `seg ${v && v.verdict !== 'ask' ? `seg-${v.verdict}` : 'seg-none'}${i === focusAt ? ' at' : ''}`);
-    seg.title = `Sentence ${i + 1}`;
+    seg.title = `Sentence ${i + 1}`; seg.setAttribute('aria-label', `Sentence ${i + 1}${v && v.verdict !== 'ask' ? ` · ${v.verdict === 'ok' ? 'looks right' : v.verdict === 'no' ? 'not this' : 'wording suggested'}` : ' · not reviewed'}`);
     segs.append(seg);
   }
   strip.append(segs);
@@ -790,7 +795,7 @@ function boardView(): HTMLElement[] {
     nav.append(b);
   }
   if (report.length) nav.append(button(`Waiting on someone · ${report.length}`, () => { boardMode = { kind: 'report' }; picked = null; render(); }, `nav-row report-row${boardMode.kind === 'report' ? ' on' : ''}`));
-  if (!pagesList.length) nav.append(el('p', 'small muted', 'No changes yet · start from a page byline'));
+  if (!pagesList.length) { nav.append(el('p', 'small muted', 'No changes yet · start from a page byline')); if (!demo()) nav.append(seedButton()); }
   board.append(nav);
   if (boardMode.kind === 'report') { board.append(reportView()); return [board]; }
   if (!data) { board.append(el('div', 'doc-wrap'), el('div', 'rail')); return [board]; }
@@ -1081,6 +1086,43 @@ async function downloadRegisterAll(): Promise<void> {
   }
   saveCsv(`audit-register-all-pages-${periodName()}.csv`, rows);
 }
+// Rows the evidence pack adds to the register: every page version the app knows (its own publishes and the ones
+// written around it), and per change the approvers it required next to the ones who approved.
+function evidenceRows(d: Data, outside: Outside[]): string[][] {
+  const rows: string[][] = [];
+  const title = d.page.title;
+  const pad = (r: string[]): string[] => { while (r.length < REGISTER_HEAD.length) r.push(''); return r; };
+  const published = new Map<number, Receipt>(); for (const r of d.receipts) if (!published.has(r.version)) published.set(r.version, r);
+  for (const [v, r] of published) rows.push(pad(['page version', title, String(v), r.proposalId, r.revision ? String(r.revision) : '', r.title ?? '', 'published by the app', '', '', r.proposedBy, r.approvedBy.map((a) => `${a.name} (${a.role}, ${a.accountId ?? ''})`).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']));
+  for (const o of outside) rows.push(pad(['page version', title, String(o.version), '', '', o.message ?? '', 'published without approval', '', '', '', '', o.by, o.at, '', '', '', '', o.at, 'outside the app']));
+  for (const p of d.proposals) {
+    if (p.held) continue;
+    const { approved } = reviewState(p);
+    const required = p.reviewers.map((r) => `${roleOf(r)} (${r.name}, ${r.accountId})`).join('; ');
+    const actual = approved.map((r) => `${roleOf(r)} (${p.approvals[r.accountId].name}, ${p.approvals[r.accountId].byId ?? r.accountId})`).join('; ');
+    const missing = p.reviewers.filter((r) => !approved.includes(r)).map(roleOf);
+    rows.push(pad(['approvers', title, String(p.merged?.version ?? p.baseVersion), p.id, String(p.revision), p.title, `required: ${required || 'none'}`, '', '', p.author, actual || 'none', '', '', p.effectiveDate ?? '', '', '', '', p.merged?.at ?? p.revisedAt ?? p.createdAt, missing.length ? `missing ${andList(missing)}` : 'all required approved']));
+  }
+  return rows;
+}
+// One file for an auditor: a cover line (period, when, by whom, row counts, SHA-256 of everything under it), then the
+// register of every page plus versions and required-versus-actual approvers, cut to the period.
+async function downloadEvidencePack(): Promise<void> {
+  const rows: string[][] = [];
+  for (const row of pagesList) {
+    if (demo()) { const d = row.pageId === '1' ? DEMO : demoPage(row); rows.push(...registerRows(d, []), ...evidenceRows(d, [])); continue; }
+    const [d, outside] = await Promise.all([invoke('page', { pageId: row.pageId }) as Promise<Data>, invoke('integrity', { pageId: row.pageId }).then((r) => (r as { outside?: Outside[] }).outside ?? [], () => [] as Outside[])]);
+    rows.push(...registerRows(d, outside), ...evidenceRows(d, outside));
+  }
+  const kept = rows.filter(inRange);
+  const q = (v: unknown): string => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const body = [REGISTER_HEAD, ...kept].map((r) => r.map(q).join(',')).join('\n');
+  const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const counts = new Map<string, number>(); for (const r of kept) counts.set(r[0], (counts.get(r[0]) ?? 0) + 1);
+  const r = range();
+  const cover = `# Evidence pack · ${pagesList.length} page${pagesList.length === 1 ? '' : 's'} · period ${r.from || 'start'} to ${r.to || 'today'} · generated ${new Date().toISOString()} by ${data!.me.displayName} (${data!.me.accountId}) · ${kept.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · SHA-256 of the lines below: ${sha}`;
+  downloadText(`evidence-pack-${periodName()}.csv`, `${cover}\n${body}`);
+}
 function exportBlock(): HTMLElement {
   const block = el('div', 'rail-block');
   block.append(el('p', 'label', 'Audit register'));
@@ -1090,7 +1132,7 @@ function exportBlock(): HTMLElement {
   const labelled = (text: string, input: HTMLInputElement): HTMLLabelElement => { const l = el('label', 'range-field small', text); l.append(input); return l; };
   const range = el('div', 'compose-actions'); range.append(labelled('From', from), labelled('To', to));
   const row = el('div', 'compose-actions');
-  row.append(button('Download CSV', downloadRegister, 'link'), button(`All pages · ${pagesList.length}`, () => void downloadRegisterAll(), 'link'));
+  row.append(button('Download CSV', downloadRegister, 'link'), button(`All pages · ${pagesList.length}`, () => downloadRegisterAll(), 'link'), button('Download evidence pack', () => downloadEvidencePack(), 'link'));
   block.append(range, row);
   return block;
 }
@@ -1099,6 +1141,19 @@ function exportBlock(): HTMLElement {
 interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null; suggested?: { slackUserId: string; from: string } | null }
 const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
 const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
+// The judges' path: a real sample page with one published change, one waiting, one scheduled and a Must read list.
+function seedButton(): HTMLElement {
+  const box = el('div'); const note = el('p', 'small');
+  box.append(button('Create a sample page', async () => {
+    note.textContent = 'Creating the sample page…';
+    const r = (await invoke('seedSample', {})) as { error?: string; id?: string };
+    if (r.error) { note.textContent = r.error; return; }
+    if (surface === 'admin') { note.textContent = 'Sample page created · open it from Apps'; return; }
+    await loadBoard(); say('Sample page created · one change waits on you');
+    render();
+  }, 'button'), note);
+  return box;
+}
 function channelsAdmin(): HTMLElement {
   const block = el('div', 'rail-block');
   block.append(el('p', 'label', 'Channels · site'));
@@ -1355,7 +1410,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
       const pr = reviewProgress(p, r.accountId);
       const earlier = !o && a && a.revision !== p.revision;
       const state = o ? lozenge('Objected', 'blocked') : a?.revision === p.revision ? lozenge('Approved', 'decided') : earlier ? button('', () => { earlierFor = earlierFor === r.accountId ? null : r.accountId; render(); }, 'lozenge-button') : lozenge('Waiting', 'open');
-      if (earlier) { state.append(lozenge('Earlier wording', 'warn')); state.title = 'Show the wording they approved'; }
+      if (earlier) { state.append(lozenge('Earlier wording', 'warn')); state.title = 'Show the wording they approved'; state.setAttribute('aria-label', `Earlier wording · show what ${r.name} approved`); state.setAttribute('aria-expanded', String(earlierFor === r.accountId)); }
       const pill = !o && a?.revision !== p.revision && pr.reviewed ? el('span', 'count-pill', `${pr.reviewed} of ${pr.total}`) : null;
       const waitLine = !o && a?.revision !== p.revision ? waitText : '';
       // Questions read "open" until the proposer answers; an answered one says so instead of vanishing.
@@ -1858,7 +1913,7 @@ function render(): void {
     // On the same screen the page never shrinks under the reader: a fold at the page end would pull the scroll up.
     const key = screenKey(), y = window.scrollY;
     if (key !== heldFor) { panel.style.minHeight = ''; heldFor = key; } else panel.style.minHeight = `${Math.max(panel.offsetHeight, parseFloat(panel.style.minHeight) || 0)}px`;
-    panel.replaceChildren(el('p', 'crumbs', 'Policy review'), ...boardView());
+    panel.replaceChildren(el('p', 'crumbs', APP_NAME), ...boardView());
     if (key === heldFor && window.scrollY !== y) window.scrollTo(0, y);
     if (boardMode.kind === 'propose' && compose) saveCompose(); return;
   }

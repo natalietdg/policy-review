@@ -1,6 +1,6 @@
-# Policy review
+# Policy Approvals for Confluence
 
-Pull requests for the Confluence pages people are bound by.
+Approve the exact wording, publish on the effective date, keep a receipt per sentence.
 
 Codegeist 2026 · Business Teams track · bonus: Rovo agent, Rovo MCP · built on Forge.
 
@@ -8,7 +8,13 @@ Sections follow the standard Devpost shape (Inspiration, What it does, How we bu
 
 ## Summary
 
-Policy review turns a change to a Confluence page into a proposal. Edit the draft; the app diffs it against the live page into sentences, named reviewers read and approve that exact wording, and the page publishes itself on the effective date. Every sentence keeps a receipt: who proposed it, who approved it as what, version, effective date, reason.
+Reviewers approve the exact sentences that changed, shown as a diff. If anyone rewords them, the old approval stays on record as stale and the new wording asks again.
+
+The published page stays in force until every reviewer has signed off and the effective date arrives. On that date the app publishes the change and notes who approved it, and why, in Confluence page history.
+
+Every live sentence has a receipt showing who proposed it, who approved it, from what date and why. The receipt stays on the page even if the app is removed.
+
+Read-and-confirm apps record that people have read a page. Atlassian's native Approvals beta (Premium and Enterprise) approves a whole page. This app approves the exact sentences that changed before they take effect, and keeps the record per sentence.
 
 ## Inspiration
 
@@ -16,7 +22,7 @@ Confluence page history says who edited and when. Not why, not who signed off, n
 
 A Community champion's advice in January 2024 was to "ask users to leave a comment like I approve this page, DATE, version 3" (Atlassian Community, Jan 2024). A Marketplace review of Comala Document Approval from 2020 says "any change will remove all the reviewers". On Hacker News in June 2024: "the only way to work on the next version is a separate working copy which pollutes the search".
 
-Software teams solved the same problem with pull requests. Nobody edits main. A reviewer reads the diff, approval is for that commit, and the merge carries the message. Policy review brings that shape to the pages people are bound by: policies, terms, SOPs, contracts, price lists. The word "policy" is only the app's name. It works on any page.
+Software teams solved the same problem with pull requests. Nobody edits main. A reviewer reads the diff, approval is for that commit, and the merge carries the message. Policy Approvals for Confluence brings that shape to the pages people are bound by: policies, terms, SOPs, contracts, price lists. The word "policy" is only the app's name. It works on any page.
 
 ## What it does
 
@@ -52,7 +58,7 @@ The effective date apart from the approval. A merge approved in November and due
 
 Three things a judge can verify in Atlassian's own UI, not in a panel the app draws. Page history: the merged version carries the title, reason, approvers and effective date, next to hand-edited versions that say nothing. The refused press: reword the proposal, press the old Slack button, and it is refused. The Jira comment: every issue the page names gets one, quoting the change and asking the issue to confirm it still complies.
 
-And the pieces we could not find elsewhere. Comala and AppFox bind approval to a page version. GitBook has change requests. Google Docs has Approvals. Confluence's own Approvals beta (July 2026) is page-level, with no diff and no effective date. None of them keep a receipt per sentence, gate Approve on having read each change, keep an approval on record marked stale after a reword, or tell Jira which sentence changed.
+What we add next to the apps we compared. Comala and AppFox bind approval to a page version. GitBook has change requests. Google Docs has Approvals. Confluence's own Approvals beta (July 2026) is page-level, and its behaviour when a page is edited after approval is not documented. This app approves the exact sentences that changed, keeps an earlier approval on record as stale after a reword, holds the change until its effective date, keeps a receipt per sentence, and tells the Jira issues a page names which sentence changed.
 
 ## What we learned
 
@@ -90,7 +96,7 @@ Planned:
 
 ## One family
 
-Flora, the sister entry in the Software Teams track, reads a Jira thread as Decided, Next and Waiting on. Both apps hold the same rule: a state is placed by a person, nothing is inferred, and every state carries a receipt. Policy review is the business-team expression of that idea. When a page merges, the Jira issues it names get a card; when a Jira decision touches a page, the board lists it. One Slack app serves both.
+Flora, the sister entry in the Software Teams track, reads a Jira thread as Decided, Next and Waiting on. Both apps hold the same rule: a state is placed by a person, nothing is inferred, and every state carries a receipt. Policy Approvals for Confluence is the business-team expression of that idea. When a page merges, the Jira issues it names get a card; when a Jira decision touches a page, the board lists it. One Slack app serves both.
 
 ## Links
 

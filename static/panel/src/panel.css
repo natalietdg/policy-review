@@ -1,14 +1,16 @@
 /* Native to Jira: Atlassian Design System tokens (text, surfaces, lozenges, section message), system font, 3px and 6px radii.
    ?theme=dark keeps the concept palette; ?theme=petal keeps Petal's cream reader. */
+/* Atlassian design tokens when Confluence provides them (view.theme.enable), so the panel follows light or dark;
+   the hex after each token is the light value, used outside Confluence. */
 :root {
   --ui: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --bg: #ffffff; --panel: #f7f8f9; --card: #ffffff; --line: #dcdfe4; --fg: #172b4d; --muted: #44546f; --faint: #626f86;
-  --brand: #0c66e4; --brand-bg: #e9f2ff;
-  --open: #5e4db2; --open-bg: #f3f0ff; --blocked: #ae2e24; --blocked-bg: #ffeceb; --decide: #1f845a; --decide-bg: #dcfff1;
-  --progress: #0055cc; --progress-bg: #e9f2ff; --todo: #44546f; --todo-bg: #f1f2f4; --warn: #b65c02; --warn-bg: #fff7d6;
+  --bg: var(--ds-surface, #ffffff); --panel: var(--ds-surface-sunken, #f7f8f9); --card: var(--ds-surface-raised, #ffffff); --line: var(--ds-border, #dcdfe4); --fg: var(--ds-text, #172b4d); --muted: var(--ds-text-subtle, #44546f); --faint: var(--ds-text-subtlest, #626f86);
+  --brand: var(--ds-link, #0c66e4); --brand-bg: var(--ds-background-selected, #e9f2ff);
+  --open: var(--ds-text-discovery, #5e4db2); --open-bg: var(--ds-background-discovery, #f3f0ff); --blocked: var(--ds-text-danger, #ae2e24); --blocked-bg: var(--ds-background-danger, #ffeceb); --decide: var(--ds-text-success, #1f845a); --decide-bg: var(--ds-background-success, #dcfff1);
+  --progress: var(--ds-text-information, #0055cc); --progress-bg: var(--ds-background-information, #e9f2ff); --todo: var(--ds-text-subtle, #44546f); --todo-bg: var(--ds-background-neutral, #f1f2f4); --warn: var(--ds-text-warning, #b65c02); --warn-bg: var(--ds-background-warning, #fff7d6);
   --next-bg: #e9f2ff; --next-fg: #172b4d; --next-muted: #44546f; --next-bar: #1d7afc;
-  --chip: #f1f2f4; --badge-bg: #ffeceb; --badge-fg: #ae2e24; --settles-bg: #dcfff1; --settles-fg: #1f845a; --tick: #1f845a; --inset: #f7f8f9;
-  --button: #091e420f; --button-hover: #091e4224; --avatar: #dcdfe4; --avatar-fg: #172b4d;
+  --chip: var(--ds-background-neutral, #f1f2f4); --badge-bg: var(--ds-background-danger, #ffeceb); --badge-fg: var(--ds-text-danger, #ae2e24); --settles-bg: var(--ds-background-success, #dcfff1); --settles-fg: var(--ds-text-success, #1f845a); --tick: var(--ds-icon-success, #1f845a); --inset: var(--ds-surface-sunken, #f7f8f9);
+  --button: var(--ds-background-neutral, #091e420f); --button-hover: var(--ds-background-neutral-hovered, #091e4224); --avatar: #dcdfe4; --avatar-fg: #172b4d;
 }
 :root[data-theme="dark"] {
   --bg: #161c2a; --panel: #1b2232; --card: #1f2736; --line: #2b3447; --fg: #e8edf6; --muted: #98a3b8; --faint: #6c7890;
@@ -153,8 +155,8 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .review h2 { margin: 0 0 2px; font: 500 18px/24px var(--ui); }
 .review .small { color: var(--muted); }
 .review-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.button.primary { background: var(--brand); color: #fff; }
-.button.primary:hover { background: #0055cc; }
+.button.primary { background: var(--ds-background-brand-bold, var(--brand)); color: var(--ds-text-inverse, #fff); }
+.button.primary:hover { background: var(--progress); }
 .button[disabled] { opacity: 0.5; cursor: default; }
 .diff { margin: 8px 0; }
 .diff p { margin: 0 0 4px; padding: 6px 10px; border-radius: 3px; font-size: 14px; line-height: 20px; }
@@ -350,7 +352,7 @@ details.rail-block[open] summary::after { content: " ▾"; }
 .steps-bar { height: 3px; border-radius: 2px; background: var(--todo-bg); overflow: hidden; }
 .steps-fill { height: 100%; background: var(--brand); border-radius: 2px; }
 .step-tag { display: inline-block; align-self: start; padding: 2px 6px; border-radius: 3px; font: 700 10px/14px var(--ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--todo-bg); white-space: nowrap; }
-.step-tag.done { color: #fff; background: var(--brand); }
+.step-tag.done { color: var(--ds-text-inverse, #fff); background: var(--brand); }
 .step.open { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--inset); }
 .step.open .step-tag { color: var(--brand); background: var(--brand-bg); }
 .step.open p { margin: 0; }
@@ -392,18 +394,18 @@ details.rail-block[open] summary::after { content: " ▾"; }
 .past summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .modes-label { flex: 1 1 100%; }   /* a heading row, not a tab */
 .tab.draft { color: var(--muted); font-style: italic; }
-.late { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 10px; font: 600 11px/18px var(--ui); color: #ae2a19; background: #ffeceb; }
+.late { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 10px; font: 600 11px/18px var(--ui); color: var(--blocked); background: var(--blocked-bg); }
 .report-row { margin-top: 8px; }
 table.report { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px; }
 table.report th { text-align: left; font: 600 11px/16px var(--ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
 table.report td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.report td a { color: var(--brand); text-decoration: none; }
-table.report tr.late-row td:last-child { color: #ae2a19; font-weight: 600; }
+table.report tr.late-row td:last-child { color: var(--blocked); font-weight: 600; }
 ul.people, ul.plain { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
 ul.people li { display: flex; gap: 6px; align-items: baseline; }
 ul.people .mark { width: 14px; text-align: center; }
-ul.people li.ok { color: var(--ok, #216e4e); }
-ul.people li.error { color: #ae2a19; }
+ul.people li.ok { color: var(--ok, var(--decide)); }
+ul.people li.error { color: var(--blocked); }
 /* ---- Review on the sentence: the why, the verdicts, the moves; the strip; the top bar. */
 .topbar { display: grid; gap: 6px; margin: 0 0 14px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
 .topbar .label { margin: 0; }
@@ -411,7 +413,7 @@ ul.people li.error { color: #ae2a19; }
 .topbar-right { display: flex; justify-content: flex-end; }
 .strip { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 8px 0; margin: 0 0 10px; background: var(--bg, #fff); border-bottom: 1px solid var(--line); font: 600 13px/18px var(--ui); }
 .strip .segments { display: flex; gap: 4px; flex: 1; }
-.strip .seg { height: 8px; flex: 1; border: 0; border-radius: 4px; background: var(--chip, #e4e6ea); cursor: pointer; padding: 0; transition: background 200ms, transform 150ms; }
+.strip .seg { height: 8px; flex: 1; border: 0; border-radius: 4px; background: var(--chip, var(--line)); cursor: pointer; padding: 0; transition: background 200ms, transform 150ms; }
 .strip .seg.at { transform: scaleY(1.5); }
 .strip .seg-ok { background: var(--decide); } .strip .seg-no { background: var(--blocked); } .strip .seg-wording { background: var(--brand); }
 .strip-nav .link { font-size: 16px; padding: 0 6px; }
@@ -590,3 +592,6 @@ table.report .unit { display: none; }
 }
 body.popup .panel { gap: 4px; padding: 8px 12px 8px; }
 body.popup .small p { margin: 0; }
+/* Keyboard focus, everywhere: a visible ring on whatever Tab lands on. */
+:focus-visible { outline: 2px solid var(--ds-border-focused, var(--brand)); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

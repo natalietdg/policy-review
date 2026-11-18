@@ -12,6 +12,7 @@ import { SAMPLE_PAGE } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
+const APP_NAME = 'Policy Approvals for Confluence';
 const proposalsKey = (pageId) => `proposals:${pageId}`;
 const receiptsKey = (pageId) => `receipts:${pageId}`;
 const acksKey = (pageId) => `acks:${pageId}`;
@@ -216,13 +217,13 @@ async function currentUser() {
 const APP_ID = '03d8c463-ecf3-4653-a460-343157c75f5d'; // manifest app.id; the board lives at /wiki/apps/{appId}/{envId}/board
 resolver.define('channelSettings', async ({ context }) => {
   if (context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/wiki/apps/${APP_ID}/${context.environmentId}/board`);
-  return channelSettings((await currentUser()).accountId, 'Policy review');
+  return channelSettings((await currentUser()).accountId, APP_NAME);
 });
-resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: 'Policy review' }) : { error: 'Channels are set by a Confluence admin under Settings → Policy review.' }));
+resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: APP_NAME }) : { error: 'Channels are set by a Confluence admin under Settings → Policy review.' }));
 // Linking replays the Approve press that Slack was holding, as the reviewer who just linked, and tells the channel.
 resolver.define('pairSlack', async ({ payload }) => {
   const me = await currentUser();
-  const paired = await pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId, appName: 'Policy review' });
+  const paired = await pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId, appName: APP_NAME });
   if (paired.error || !paired.pending) return paired;
   const done = await approveFromSlack({ accountId: me.accountId, name: me.displayName }, paired.pending);
   if (done.error) return { slackUserId: paired.slackUserId, replayed: done.error };
@@ -830,17 +831,45 @@ resolver.define('rebase', async ({ payload }) => update(payload.pageId, payload.
   return { proposal };
 }));
 
-// One click from the panel: a sample page in this space, so the demo starts on a real page.
+// The judges' path: one click makes a real sample page and walks it through the app for real, so every screen has
+// something on it. A first change is approved by the person seeding (the sole approver) and published, which writes a
+// genuine receipt; then one change waits for review, one is approved and scheduled, and a Must read list is set.
 resolver.define('seedSample', async ({ payload }) => {
-  const { spaceId } = payload;
-  const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ spaceId, status: 'current', title: SAMPLE_PAGE.title, body: { representation: 'storage', value: SAMPLE_PAGE.storage } }),
-  });
-  if (!res.ok) return { error: `Confluence ${res.status} creating the sample page` };
-  const page = await res.json();
-  return { id: page.id, url: page._links?.webui ?? null };
+  const me = await currentUser();
+  const create = async (spaceId) => api.asUser().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId, status: 'current', title: `${SAMPLE_PAGE.title} (sample ${new Date().toISOString().slice(0, 10)})`, body: { representation: 'storage', value: SAMPLE_PAGE.storage.replace('while travelling for work', 'when travelling overnight') } }) });
+  let res = payload?.spaceId ? await create(payload.spaceId) : null;
+  if (!res?.ok) {
+    // No space named: the first space this person can create a page in.
+    const spaces = await api.asUser().requestConfluence(route`/wiki/api/v2/spaces?limit=25`);
+    for (const sp of spaces.ok ? (await spaces.json()).results ?? [] : []) { res = await create(sp.id); if (res.ok) break; }
+  }
+  if (!res?.ok) return { error: `Confluence ${res?.status ?? ''} creating the sample page · you need a space you can add pages to` };
+  const created = await res.json();
+  const pageId = String(created.id);
+  const meReviewer = (role) => [{ accountId: me.accountId, name: me.displayName, role }];
+  const at = new Date().toISOString();
+  const later = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  // 1. A first change, approved and published now: a real version 2 and a real receipt.
+  let first = newProposal({ id: newProposalId(pageId, 0), pageId, baseVersion: 1, title: 'Day trips count as travel', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'Staff may claim meals when travelling overnight.', newText: 'Staff may claim meals while travelling for work.' }], reviewers: meReviewer('Owner'), effectiveDate: null, reason: 'Staff on day trips were paying for their own lunches.', at });
+  first = review(first, first.reviewers[0], 0, { verdict: 'ok' }, at);
+  first = approve(first, first.reviewers[0], at);
+  await writeProposals(pageId, [], [first]);
+  const merged = await writeMerge(first, await readPage(pageId), me, api.asUser());
+  if (merged.error) return { error: merged.error };
+  // 2. Waiting for review, and 3. approved and scheduled a month out.
+  const open = newProposal({ id: newProposalId(pageId, 1), pageId, baseVersion: 2, title: 'Raise the meal allowance', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 60 per day, or RM 90 in Singapore.' }], reviewers: meReviewer('Finance'), effectiveDate: later(14), reason: 'Meal prices rose.', at });
+  let scheduled = newProposal({ id: newProposalId(pageId, 2), pageId, baseVersion: 2, title: 'Eight-hour flights in economy', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'Economy class applies to flights under six hours.', newText: 'Economy class applies to flights under eight hours.' }], reviewers: meReviewer('Finance'), effectiveDate: later(30), reason: 'The travel budget moved.', at });
+  scheduled = approve(review(scheduled, scheduled.reviewers[0], 0, { verdict: 'ok' }, at), scheduled.reviewers[0], at);
+  scheduled = { ...scheduled, scheduled: { at: scheduled.effectiveDate, since: at, by: me.displayName, byId: me.accountId, tzOffsetMinutes: 0 } };
+  await writeProposals(pageId, [first], [merged.proposal, open, scheduled]);
+  await storage.set(SCHEDULED, [...(await readList(SCHEDULED)), { pageId, proposalId: scheduled.id }]);
+  // 4. Must read: the person seeding, due in two weeks.
+  await storage.set(audienceKey(pageId), [{ accountId: me.accountId, name: me.displayName }]);
+  await rememberAudiencePage(pageId);
+  await storage.set(reviewKey(pageId), { dueDate: later(14), by: me.displayName, byId: me.accountId });
+  await logAudience(pageId, { at, by: me.displayName, byId: me.accountId, added: [me.displayName], removed: [], dueDate: later(14) });
+  await storage.set(`lastPage:${me.accountId}`, pageId);
+  return { id: pageId, url: created._links?.webui ?? null };
 });
 
 export const handler = resolver.getDefinitions();
@@ -863,7 +892,7 @@ export async function slackEvents(request) {
   if (!person) {
     const code = await issuePairCode(payload.user?.id, pending);
     const board = await homeUrl();
-    const where = board ? `<${board}|the Policy review board → Channels>` : 'the Policy review board, under Channels';
+    const where = board ? `<${board}|the ${APP_NAME} board → Channels>` : `the ${APP_NAME} board, under Channels`;
     await say(`Your Slack is not linked to a Confluence account yet. Your code is *${code}* (15 minutes). Type it under ${where} and this approval is recorded for you, no second press.`);
     return plain(200, '');
   }

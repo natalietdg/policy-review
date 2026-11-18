@@ -1,6 +1,16 @@
-Pull requests for the Confluence pages people are bound by: policies, terms, SOPs, contracts, price lists. Edit the draft, reviewers approve the exact wording, it publishes on the date, and every sentence keeps a receipt.
+# Policy Approvals for Confluence
 
-Policy review is a Forge app for Confluence, built for Codegeist 2026 (Business Teams). Edit any page the way you always have and save it as a draft. The app shows the sentences that differ from the published page and opens them as a proposal with named reviewers. The published page stays in force until every reviewer has approved that exact wording and the effective date arrives. Merge writes the page once, with a version message in Confluence history and a receipt per sentence.
+Approve the exact wording, publish on the effective date, keep a receipt per sentence.
+
+Reviewers approve the exact sentences that changed, shown as a diff. If anyone rewords them, the old approval stays on record as stale and the new wording asks again.
+
+The published page stays in force until every reviewer has signed off and the effective date arrives. On that date the app publishes the change and notes who approved it, and why, in Confluence page history.
+
+Every live sentence has a receipt showing who proposed it, who approved it, from what date and why. The receipt stays on the page even if the app is removed.
+
+Read-and-confirm apps record that people have read a page. Atlassian's native Approvals beta (Premium and Enterprise) approves a whole page. This app approves the exact sentences that changed before they take effect, and keeps the record per sentence.
+
+Built on Forge for Codegeist 2026 (Business Teams). Judges: [JUDGES.md](JUDGES.md) is the ten-minute path on a live site, starting from one click that creates a sample page.
 
 ## What is in the app
 
@@ -10,7 +20,7 @@ Policy review is a Forge app for Confluence, built for Codegeist 2026 (Business 
 - **Effective date.** A merge approved before its date is held and written by the app on that date, in the approver's timezone, with the same checks; it can be cancelled until then.
 - **Where did this sentence come from?** Pick a live sentence and read its receipt. Receipts also sit on the page as a content property, so they stay if the app goes.
 - **Print** for approvers outside Confluence.
-- **Rovo.** Agent "Policy review" drafts a proposal from an exact sentence; drafts are held until a person edits them, and the agent never merges. `get-sentence-receipt` answers provenance. Both over Rovo MCP too.
+- **Rovo.** Agent "Policy Approvals for Confluence" drafts a proposal from an exact sentence; drafts are held until a person edits them, and the agent never merges. `get-sentence-receipt` answers provenance. Both over Rovo MCP too.
 
 ## Install
 
@@ -19,7 +29,7 @@ nvm use 22
 npm install && npm --prefix static/panel install
 npm test                                   # 43 tests: the draft diff and storage text (12), proposals and receipts (15), the queue (7), channels and Slack signing (9)
 npm run build
-forge register "Policy review" --accept-terms
+forge register "Policy Approvals for Confluence" --accept-terms
 forge lint && forge deploy && forge install      # Confluence, your dev site
 ```
 
@@ -66,6 +76,7 @@ Every proposal, approval, rewording, merge and scheduled publish posts one line 
 
 ## Slack and Teams
 
+
 Out: one line per event to both channels. The Slack post for a proposal carries the changed sentences and an Approve button for that exact revision; a press after a rewording is refused. Slack shows at most five changes; past that the post says how many are missing and sends the reviewer to the board instead of offering the button.
 
 In, Slack only: the Approve button. Slack signs the press, the presser must have paired their own Slack identity, and must be a named reviewer. The approval binds to the revision like on the board. Teams is outbound only.
@@ -74,7 +85,7 @@ Pairing, once per person, on the board under Channels: press Approve in Slack on
 
 ## Slack app setup
 
-Once per site, by an admin, under Settings → Policy review channels: paste the Slack incoming webhook, the Teams workflow webhook, and the Slack signing secret. A newly saved webhook gets one test line.
+Once per site, by an admin, under Settings → Policy Approvals for Confluence: paste the Slack incoming webhook, the Teams workflow webhook, and the Slack signing secret. A newly saved webhook gets one test line.
 
 One Slack app serves both apps:
 

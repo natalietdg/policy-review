@@ -6,7 +6,7 @@ modules:
         function: resolver
       viewportContainer: popup
       viewportSize: medium
-      title: Changes
+      title: Policy Approvals
       tooltip: Where this page's changes stand, and the board where they are
         reviewed in place.
   confluence:globalPage:
@@ -15,16 +15,16 @@ modules:
       resolver:
         function: resolver
       route: board # the board lives at /wiki/apps/{appId}/{envId}/board
-      title: Policy review
+      title: Policy Approvals for Confluence
   confluence:globalSettings:
     - key: policy-channels-admin
       resource: panel
       resolver:
         function: resolver
-      title: Policy review channels
+      title: Policy Approvals for Confluence
   rovo:agent:
     - key: policy-review-agent
-      name: Policy review
+      name: Policy Approvals for Confluence
       description: Drafts a change to an exact sentence on a page people are bound by, such as a policy, terms, an SOP or a contract.
         Drafts are held until a person reviews them; the agent never merges.
       prompt: |
@@ -85,7 +85,7 @@ modules:
           description: "The sentence exactly as it appears on the page"
   rovo:mcp:
     - key: policy-review-mcp
-      name: Policy review
+      name: Policy Approvals for Confluence
       tools:
         - draft-proposal
         - get-sentence-receipt
