@@ -28,6 +28,54 @@ export function blocksOf(storage) {
   return blocks;
 }
 
+// The block's inner storage read as the text a reader sees, character by character, each character knowing the
+// source span it came from. Tags, placeholders and hidden macro settings are kept apart so a write can leave them alone.
+function textMap(inner) {
+  const SKIP = new RegExp(`${PLACEHOLDER.source}|${HIDDEN_PARAMETER.source}|<[^>]+>|&#x[0-9a-f]+;|&#\\d+;|&(?:amp|lt|gt|quot|nbsp|rsquo|lsquo|rdquo|ldquo|hellip|ndash|mdash);`, 'gi');
+  const raw = []; // { ch, from, to, tag }
+  let at = 0;
+  for (const m of inner.matchAll(SKIP)) {
+    for (let k = at; k < m.index; k++) raw.push({ ch: inner[k], from: k, to: k + 1, tag: false });
+    const tok = m[0];
+    if (tok.startsWith('<ac:placeholder') || tok.startsWith('<ac:parameter')) raw.push({ ch: '', from: m.index, to: m.index + tok.length, tag: true });
+    else if (tok.startsWith('<')) raw.push({ ch: ' ', from: m.index, to: m.index + tok.length, tag: true });
+    else raw.push({ ch: decode(tok) || ' ', from: m.index, to: m.index + tok.length, tag: false });
+    at = m.index + tok.length;
+  }
+  for (let k = at; k < inner.length; k++) raw.push({ ch: inner[k], from: k, to: k + 1, tag: false });
+  // Whitespace runs collapse to one character and the ends are trimmed, as decode does; each kept character spans its run.
+  const out = [];
+  for (const r of raw) {
+    if (r.ch === '') continue;
+    const space = /\s/.test(r.ch);
+    const last = out[out.length - 1];
+    if (space && last?.space) { last.to = r.to; continue; }
+    out.push({ ch: space ? ' ' : r.ch, from: r.from, to: r.to, space });
+  }
+  while (out[0]?.space) out.shift();
+  while (out[out.length - 1]?.space) out.pop();
+  return out;
+}
+// The new inner storage with only the changed run of text replaced: links, bold and inline macros around it stay.
+// Null when the text cannot be mapped back exactly; the caller then writes the plain text.
+export function replaceRun(inner, oldText, newText) {
+  const map = textMap(inner);
+  if (map.map((c) => c.ch).join('') !== oldText) return null;
+  let p = 0;
+  while (p < oldText.length && p < newText.length && oldText[p] === newText[p]) p++;
+  let q = 0;
+  while (q < oldText.length - p && q < newText.length - p && oldText[oldText.length - 1 - q] === newText[newText.length - 1 - q]) q++;
+  const middle = encode(newText.slice(p, newText.length - q));
+  const end = oldText.length - q;
+  if (p === end) { const at = p > 0 ? map[p - 1].to : map[0]?.from ?? 0; const candidate = inner.slice(0, at) + middle + inner.slice(at); return decode(candidate) === newText ? candidate : null; }
+  const a = map[p].from, b = map[end - 1].to;
+  // Inside the replaced run, tags stay where they are and only the words go.
+  const kept = [...inner.slice(a, b).matchAll(/<[^>]+>/g)].map((m) => m[0]).join('');
+  // The page must read exactly the approved words, so the tags go after the run, or before it, whichever reads true.
+  for (const candidate of [inner.slice(0, a) + middle + kept + inner.slice(b), inner.slice(0, a) + kept + middle + inner.slice(b)]) if (decode(candidate) === newText) return candidate;
+  return null;
+}
+
 // Apply changes to the storage body. A change names the exact current text; if that text is no longer on the page,
 // the change conflicts and nothing is written. The caller shows the conflict instead of merging.
 export function applyChanges(storage, changes) {
@@ -40,8 +88,15 @@ export function applyChanges(storage, changes) {
     if (hit) {
       const open = out.indexOf('>', hit.index) + 1;
       const close = out.indexOf(`</${hit.tag}>`, open);
+      const cell = hit.tag === 'td' || hit.tag === 'th';
+      if (!change.newText) {
+        // A removed paragraph goes; a removed cell keeps its place in the table, empty.
+        out = cell ? out.slice(0, open) + '<p></p>' + out.slice(close) : out.slice(0, hit.index) + out.slice(close + hit.tag.length + 3);
+        continue;
+      }
+      const kept = replaceRun(out.slice(open, close), change.oldText, change.newText);
       // A cell keeps a paragraph inside it, as Confluence writes cells.
-      const inner = hit.tag === 'td' || hit.tag === 'th' ? `<p>${encode(change.newText)}</p>` : encode(change.newText);
+      const inner = kept ?? (cell ? `<p>${encode(change.newText)}</p>` : encode(change.newText));
       out = out.slice(0, open) + inner + out.slice(close);
     } else if (change.after) {
       // An added sentence goes in a new paragraph after the block it follows.

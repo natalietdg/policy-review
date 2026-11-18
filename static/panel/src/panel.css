@@ -578,3 +578,15 @@ table.report .unit { display: none; }
 @media (max-height: 500px) {
   .done-line { left: 12px; right: auto; transform: none; bottom: 8px; max-width: 45vw; padding: 4px 8px; font-size: 12px; line-height: 16px; }
 }
+/* Round eight: long words wrap inside the rail, keyboard focus on sentences, thumb targets, a shorter popup. */
+.rail, .rail-block, .row, .row > span, .doc-wrap, .verdict, .question, .answer, .why { min-width: 0; overflow-wrap: anywhere; }
+.doc .sentence:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 3px; }
+@media (max-width: 900px) {
+  .strip-nav .link { min-width: 32px; justify-content: center; }
+  .chip .link { min-width: 32px; min-height: 32px; justify-content: center; }
+  .tick { width: 32px; height: 32px; margin: 0; }
+  details > summary, .acks a, .rail input, .rail textarea, .steps input { min-height: 32px; }
+  details > summary { display: flex; align-items: center; }
+}
+body.popup .panel { gap: 4px; padding: 8px 12px 8px; }
+body.popup .small p { margin: 0; }

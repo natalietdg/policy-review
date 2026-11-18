@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot, signedSentences, versionInForceAt, swapInList } from '../src/proposals.js';
+import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot, signedSentences, versionInForceAt, swapInList, mergeLists, newProposalId } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -392,5 +392,27 @@ describe('round seven', () => {
     expect(swapInList(list, 'lim', { accountId: 'farah', name: 'Farah Lim' })[0]).toEqual({ accountId: 'farah', name: 'Farah Lim', role: 'Legal' });
     expect(swapInList(list, 'lim', { accountId: 'dana', name: 'Dana Ong' })).toEqual([list[1]]);
     expect(swapInList(list, 'x', { accountId: 'y', name: 'Y' })).toBe(list);
+  });
+});
+
+describe('round eight', () => {
+  it('two approvals pressed at the same moment both land', () => {
+    const p = { ...base(), reviewers: [...reviewers, { name: 'Mei Tan', accountId: 'mei', role: 'CFO' }] };
+    const withLim = approve(p, reviewers[0], 't1');
+    const withDana = approve(p, reviewers[1], 't2');
+    const [merged] = mergeLists([p], [withDana], [withLim]);
+    expect(Object.keys(merged.approvals).sort()).toEqual(['dana', 'lim']);
+  });
+  it('a merge keeps a new change from the other writer, and a withdrawn verdict stays withdrawn', () => {
+    const p = review(base(), reviewers[0], 0, { verdict: 'ok' }, 't');
+    const cleared = review(p, reviewers[0], 0, { verdict: 'clear' }, 't2');
+    const other = { ...base(), id: 'p9' };
+    const merged = mergeLists([p], [cleared], [p, other]);
+    expect(merged.map((x) => x.id)).toEqual(['p1', 'p9']);
+    expect(merged[0].verdicts.lim.sentences).toEqual({});
+  });
+  it('change ids cannot collide and keep the running number second', () => {
+    expect(newProposalId('12', 3, 'abc')).toBe('12-4-abc');
+    expect(newProposalId('12', 3)).not.toBe(newProposalId('12', 3));
   });
 });

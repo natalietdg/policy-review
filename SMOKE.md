@@ -91,3 +91,8 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 87. Re-reading the same version (live): press "I've read version N" twice; the register keeps both reads.
 88. Replace everywhere toast (live) names the proposers of the changed changes when three or fewer; Remove from Must read asks "Remove <name> from Must read?" first.
 89. Signed copy (live, published change): "Published as: page version N"; the SHA-256 line matches `printf '%s' "<sentences joined by newline>" | shasum -a 256`.
+90. Publish keeps inline markup (live): a paragraph with a link, a bold word and an inline Jira macro; change one number in it, approve and publish; the published version still has the link, the bold and the macro, and Confluence's compare shows only the number changed. A removed sentence's paragraph is gone, not left empty.
+91. Permissions (live): a user who cannot view a restricted page sees neither the page nor its changes in the board list, "Waiting on someone", "Publishes soon" or "Sent by you"; the Rovo "where did this sentence come from" action on that page answers "You cannot view that page."
+92. Two approvers press Approve within the same second (two browsers): both approvals are on the change afterwards. Two changes proposed at the same moment get different ids.
+93. Board with more than 50 pages holding changes: every page appears, and weekly reminders and Replace everywhere reach page 51 onward.
+94. Reword with the same draft twice: the second answers "Same wording as now · nothing to reword" and no approver is pinged.

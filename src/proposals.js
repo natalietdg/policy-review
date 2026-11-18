@@ -444,3 +444,39 @@ export function outsideVersions(versions, receipts, proposals) {
   const merged = new Set([...receipts.map((r) => r.version), ...proposals.filter((p) => p.merged).map((p) => p.merged.version)]);
   return versions.filter((v) => v.version > floor && !merged.has(v.version)).sort((a, b) => a.version - b.version);
 }
+
+// Two writers on one page's list: each read the list, changed it, and writes back. Without a transaction the second
+// write would drop the first, so the writer merges onto the list as it is now: per change, what this writer changed wins,
+// what it left alone comes from the fresh list; inside approvals, verdicts, objections and answers, per person.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const PER_PERSON = ['approvals', 'verdicts', 'objections', 'answers'];
+export function mergeProposal(base, ours, theirs) {
+  const out = { ...theirs };
+  for (const key of new Set([...Object.keys(ours), ...Object.keys(base)])) {
+    if (same(ours[key], base[key])) continue;
+    if (PER_PERSON.includes(key) && ours[key] && typeof ours[key] === 'object') {
+      const merged = { ...(theirs[key] ?? {}) };
+      for (const k of new Set([...Object.keys(ours[key]), ...Object.keys(base[key] ?? {})])) {
+        if (same(ours[key][k], base[key]?.[k])) continue;
+        if (ours[key][k] === undefined) delete merged[k]; else merged[k] = ours[key][k];
+      }
+      out[key] = merged;
+    } else if (ours[key] === undefined) delete out[key];
+    else out[key] = ours[key];
+  }
+  return out;
+}
+export function mergeLists(base, ours, theirs) {
+  const byId = (list) => new Map(list.map((p) => [p.id, p]));
+  const b = byId(base), o = byId(ours);
+  const out = theirs.map((t) => {
+    const mine = o.get(t.id), was = b.get(t.id);
+    if (!mine || !was || same(mine, was)) return t;
+    if (same(t, was)) return mine;
+    return mergeProposal(was, mine, t);
+  });
+  for (const p of ours) if (!b.has(p.id) && !theirs.some((t) => t.id === p.id)) out.push(p);
+  return out;
+}
+// A change id no two writers can share: the page, a running number for people, and a random tail.
+export const newProposalId = (pageId, count, random = Math.random().toString(36).slice(2, 8)) => `${pageId}-${count + 1}-${random}`;

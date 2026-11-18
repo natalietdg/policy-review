@@ -7,7 +7,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList } from './proposals.js';
+import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList, mergeLists, newProposalId } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -26,6 +26,32 @@ const snapshotKey = (pageId, dueDate) => `mustReadSnapshot:${pageId}:${dueDate}`
 const delegateKey = (accountId) => `delegate:${accountId}`; // { accountId, name, until }: who approves in this person's place, on every change, until the date
 const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for their effective date
 const readList = async (key) => (await storage.get(key)) ?? [];
+// Every stored entry under a key prefix, through the query cursor: a board past 50 pages is still read whole.
+async function queryAll(prefix) {
+  const out = [];
+  let cursor;
+  do {
+    const q = storage.query().where('key', startsWith(prefix)).limit(50);
+    const { results = [], nextCursor } = await (cursor ? q.cursor(cursor) : q).getMany();
+    out.push(...results);
+    cursor = nextCursor;
+  } while (cursor);
+  return out;
+}
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// A page's change list written without losing a write that landed since it was read: merge onto the fresh list, write,
+// read back after a beat, and merge again if another writer got in between. Returns the list as written.
+async function writeProposals(pageId, base, ours) {
+  const key = proposalsKey(pageId);
+  let merged = ours;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    merged = mergeLists(base, ours, await readList(key));
+    await storage.set(key, merged);
+    await pause(100 + Math.floor(Math.random() * 150));
+    if (JSON.stringify(await readList(key)) === JSON.stringify(merged)) return merged;
+  }
+  return merged;
+}
 // The calendar date where the approver is: their timezone offset is stored with the schedule, so "1 December" means
 // their 1 December, not UTC's. Offset is minutes behind UTC, as the browser reports it.
 // One line per event for the Slack channel: the page, the proposal, who, and a link back. Posted after the write, never before.
@@ -207,23 +233,24 @@ resolver.define('pairSlack', async ({ payload }) => {
 // The board's left column: every page with proposals, from storage keys, with its title and open count.
 // Pages with a Must read list and no change yet are on the board too, with how many still have to read.
 resolver.define('pages', async () => {
-  const { results = [] } = await storage.query().where('key', startsWith('proposals:')).limit(50).getMany();
+  const results = await queryAll('proposals:');
   const withChanges = new Map(results.map(({ key, value }) => [key.slice('proposals:'.length), Array.isArray(value) ? value : []]));
   const ids = [...new Set([...withChanges.keys(), ...(await readList(AUDIENCE_PAGES))])];
   const pages = await Promise.all(ids.map(async (pageId) => {
     const proposals = withChanges.get(pageId) ?? [];
-    let page = { title: `Page ${pageId}`, version: 0 };
-    try { page = await readPage(pageId); } catch { /* a page the user cannot read keeps its id */ }
+    let page;
+    try { page = await readPage(pageId); } catch { return null; } // a page the viewer cannot read is left out: no title, no change, no count
     const [audience, acks, review] = await Promise.all([readList(audienceKey(pageId)), storage.get(acksKey(pageId)), storage.get(reviewKey(pageId))]);
     const toRead = audience.filter((a) => acks?.[a.accountId]?.version !== page.version).length;
     return { pageId, title: page.title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held && !isQueued(p)).length, queued: proposals.filter(isQueued).length, total: proposals.length, audience: audience.length, toRead, dueDate: review?.dueDate ?? null };
   }));
+  const readable = pages.filter(Boolean);
   const me = await currentUser();
   const last = await storage.get(`lastPage:${me.accountId}`);
-  const standing = await standingFor(pages.flatMap((pg) => pg.proposals.flatMap((p) => p.reviewers)));
+  const standing = await standingFor(readable.flatMap((pg) => pg.proposals.flatMap((p) => p.reviewers)));
   // Every open change still waiting on someone, across pages, oldest wait first; the left list carries each page's late count.
-  const report = waitingReport(pages, new Date().toISOString(), 7, standing);
-  return { pages: pages.map(({ proposals, ...row }) => ({ ...row, late: report.filter((r) => r.pageId === row.pageId && r.late).length })), report, calendar: publishCalendar(pages), sent: sentBy(pages, me.accountId), last: last ?? null };
+  const report = waitingReport(readable, new Date().toISOString(), 7, standing);
+  return { pages: readable.map(({ proposals, ...row }) => ({ ...row, late: report.filter((r) => r.pageId === row.pageId && r.late).length })), report, calendar: publishCalendar(readable), sent: sentBy(readable, me.accountId), last: last ?? null };
 });
 // The byline popup remembers which page to open the board on.
 resolver.define('openBoard', async ({ payload }) => { const me = await currentUser(); await storage.set(`lastPage:${me.accountId}`, payload.pageId); return { ok: true }; });
@@ -235,7 +262,7 @@ resolver.define('page', async ({ payload }) => {
   // Usual approvers: this page's last change, or the space's when the page has none or the space list was set later.
   const [spaceUsual, pageAt, spaceAt] = page.spaceId ? await Promise.all([readList(spaceUsualKey(page.spaceId)), storage.get(usualAtKey(usualKey(pageId))), storage.get(usualAtKey(spaceUsualKey(page.spaceId)))]) : [[], null, null];
   const spaceWins = spaceUsual.length > 0 && (!pageUsual.length || (spaceAt && (!pageAt || spaceAt > pageAt)));
-  const [standing, mine, snapshots] = await Promise.all([standingFor(proposals.flatMap((p) => p.reviewers)), storage.get(delegateKey(me.accountId)), storage.query().where('key', startsWith(`mustReadSnapshot:${pageId}:`)).limit(50).getMany().then((r) => (r.results ?? []).map((x) => x.value), () => [])]);
+  const [standing, mine, snapshots] = await Promise.all([standingFor(proposals.flatMap((p) => p.reviewers)), storage.get(delegateKey(me.accountId)), queryAll(`mustReadSnapshot:${pageId}:`).then((r) => r.map((x) => x.value), () => [])]);
   return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual: spaceWins ? spaceUsual : pageUsual, usualFrom: spaceWins ? 'space' : pageUsual.length ? 'page' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots };
 });
 
@@ -304,11 +331,12 @@ resolver.define('propose', async ({ payload }) => {
   if (reviewers.length > 1 && reviewers.some((r) => r.accountId === me.accountId)) return { error: 'You are an approver on your own change. Either approve it alone, or name only other people.' };
   // Picking approvers for a held AI draft keeps its slot: the id and the Rovo origin stay on the record.
   const adopted = payload.adoptId ? proposals.find((p) => p.id === payload.adoptId && p.held && !p.merged) : null;
-  const created = { ...newProposal({ id: adopted ? adopted.id : `${pageId}-${proposals.length + 1}`, pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, notify: notifyList, at: new Date().toISOString() }), ...(adopted ? { draftedBy: adopted.author } : {}) };
+  const base = structuredClone(proposals);
+  const created = { ...newProposal({ id: adopted ? adopted.id : newProposalId(pageId, proposals.length), pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, notify: notifyList, at: new Date().toISOString() }), ...(adopted ? { draftedBy: adopted.author } : {}) };
   // A sentence another live proposal also changes is a clash, said now on both proposals rather than found at publish.
   const list = withClashes(adopted ? proposals.map((p) => (p.id === adopted.id ? created : p)) : [...proposals, created], created.id);
   const proposal = list.find((p) => p.id === created.id);
-  await storage.set(proposalsKey(pageId), list);
+  await writeProposals(pageId, base, list);
   // The approvers named this time are the page's usual approvers next time: step 3 starts from them.
   // The page remembers its last approvers; the space default is set once, by the first change in it, and never overwritten by a later one.
   if (reviewers.length) { const usual = reviewers.map((r) => ({ accountId: r.accountId, name: r.name, role: r.role ?? '' })); await storage.set(usualKey(pageId), usual); await storage.set(usualAtKey(usualKey(pageId)), new Date().toISOString()); if (page.spaceId && !(await readList(spaceUsualKey(page.spaceId))).length) await storage.set(spaceUsualKey(page.spaceId), usual); }
@@ -378,15 +406,16 @@ const readyComment = async (p) => `<p>${mention(p.authorId)} “${encode(p.title
 
 async function update(pageId, proposalId, fn) {
   const proposals = await readList(proposalsKey(pageId));
+  const base = structuredClone(proposals);
   const i = proposals.findIndex((p) => p.id === proposalId);
   if (i < 0) return { error: 'That change no longer exists.' };
   const result = await fn(proposals[i], proposals);
   if (result.error) return result;
   // A step that also rewrote other proposals on the page (clash lists) hands back the whole list, same order.
-  const list = result.proposals ?? proposals;
+  const list = [...(result.proposals ?? proposals)];
   list[i] = result.proposal;
-  await storage.set(proposalsKey(pageId), list);
-  return result;
+  const written = await writeProposals(pageId, base, list);
+  return { ...result, proposal: written.find((p) => p.id === proposalId) ?? result.proposal };
 }
 
 // Reword: the proposer's current draft against the live page, diffed exactly as a new proposal is (or the changes the
@@ -397,6 +426,8 @@ resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   const { page, changes } = payload.changes ? { page: await readPage(p.pageId), changes: payload.changes } : await draftChanges(p.pageId);
   if (!changes.length) return { error: 'No unpublished changes to reword from.' };
+  // The same wording again would reset every approval for nothing.
+  if (JSON.stringify(changes) === JSON.stringify(p.changes)) return { error: 'Same wording as now · nothing to reword' };
   // A reword from the page draft was diffed against the page as it is now, so the change is no longer behind it.
   const reworded = { ...revise(p, changes, new Date().toISOString()), ...(payload.changes ? {} : { baseVersion: page.version }) };
   // New sentences, new clashes: this proposal's list from scratch, and its entry on the others replaced.
@@ -607,20 +638,14 @@ resolver.define('setSpaceUsual', async ({ payload }) => {
 resolver.define('replaceEverywhere', async ({ payload }) => {
   const to = { accountId: payload.to?.accountId, name: payload.to?.name ?? '' };
   if (!to.accountId || !payload.fromId) return { error: 'Pick a person first.' };
-  const { results = [] } = await storage.query().where('key', startsWith('proposals:')).limit(50).getMany();
+  const results = await queryAll('proposals:');
   const pages = results.map(({ key, value }) => ({ pageId: key.slice('proposals:'.length), proposals: Array.isArray(value) ? value : [] }));
   const touched = pages.filter((pg) => pg.proposals.some((p) => p.reviewers.some((r) => r.accountId === payload.fromId)));
   const editable = new Set((await Promise.all(touched.map(async (pg) => ((await canEditPage(pg.pageId)) ? pg.pageId : null)))).filter(Boolean));
   const { pages: next, replaced, skipped } = replaceEverywhere(pages, payload.fromId, to, (id) => editable.has(id));
-  for (const pg of next) if (replaced.some((r) => r.pageId === pg.pageId)) await storage.set(proposalsKey(pg.pageId), pg.proposals);
+  for (const pg of next) if (replaced.some((r) => r.pageId === pg.pageId)) await writeProposals(pg.pageId, pages.find((x) => x.pageId === pg.pageId).proposals, pg.proposals);
   // The usual lists follow, page and space, so the next change does not bring the person back.
-  let cursor;
-  do {
-    const q = storage.query().where('key', startsWith('usual:')).limit(50);
-    const { results: lists = [], nextCursor } = await (cursor ? q.cursor(cursor) : q).getMany();
-    for (const { key, value } of lists) { const next = swapInList(Array.isArray(value) ? value : [], payload.fromId, to); if (next !== value) await storage.set(key, next); }
-    cursor = nextCursor;
-  } while (cursor);
+  for (const { key, value } of await queryAll('usual:')) { const next = swapInList(Array.isArray(value) ? value : [], payload.fromId, to); if (next !== value) await storage.set(key, next); }
   for (const r of replaced) await postComment(r.pageId, `<p>${mention(to.accountId)} you are now the ${encode(r.role || 'approver')} on “${encode(r.title)}” · please review it${linkTo(await boardLink(r.pageId, r.proposalId), 'Open the change')}</p>`);
   return { replaced: replaced.length, skipped, authors: [...new Set(replaced.map((r) => r.author))] };
 });
@@ -690,8 +715,7 @@ export async function remindAudiences() {
 // Late approvers: a change waiting seven days gets one page mention of whoever has not answered, then one a week.
 const REMIND_AFTER_DAYS = 7;
 export async function remindApprovers() {
-  const { results = [] } = await storage.query().where('key', startsWith('proposals:')).limit(50).getMany();
-  for (const { key, value } of results) {
+  for (const { key, value } of await queryAll('proposals:')) {
     const pageId = key.slice('proposals:'.length);
     const proposals = Array.isArray(value) ? value : [];
     const now = new Date().toISOString();
@@ -701,7 +725,7 @@ export async function remindApprovers() {
       const page = await readPage(pageId, api.asApp());
       const next = [];
       for (const p of proposals) next.push(due.includes(p) ? await remindProposal(p, page, api.asApp()) : p);
-      await storage.set(proposalsKey(pageId), next);
+      await writeProposals(pageId, proposals, next);
     } catch { /* one page's reminders failing must not stop the others */ }
   }
 }
@@ -717,6 +741,7 @@ export async function publishDue() {
   for (const pageId of new Set(queue.map((q) => q.pageId))) {
     const listed = new Set(queue.filter((q) => q.pageId === pageId).map((q) => q.proposalId));
     const proposals = await readList(proposalsKey(pageId));
+    const base = structuredClone(proposals);
     for (const { proposalId } of queueFor(proposals)) {
       if (!listed.has(proposalId)) continue;
       const i = proposals.findIndex((p) => p.id === proposalId);
@@ -732,7 +757,7 @@ export async function publishDue() {
         await notify(`${await slackPage(p, page.title)} · the scheduled publish of “${p.title}” did not run: ${result.error}`);
       }
       proposals[i] = result.error ? { ...stored, scheduled: { ...stored.scheduled, error: result.error } } : result.proposal;
-      await storage.set(proposalsKey(pageId), proposals);
+      await writeProposals(pageId, base, proposals);
     }
   }
   await storage.set(SCHEDULED, remaining);
@@ -778,9 +803,11 @@ resolver.define('askSentence', async ({ payload }) => {
   const text = String(payload.text ?? '').trim();
   const question = String(payload.question ?? '').trim();
   if (!text || !question) return { error: 'Type the question first.' };
+  if (question.length > 500) return { error: 'Keep the question under 500 characters.' };
   const [me, proposals, receipts] = await Promise.all([currentUser(), readList(proposalsKey(pageId)), readList(receiptsKey(pageId))]);
   const receipt = blame(receipts, text);
-  const authorId = receipt ? proposals.find((p) => p.id === receipt.proposalId)?.authorId : null;
+  // A proposed sentence has no receipt yet; its question goes to that change's proposer.
+  const authorId = payload.proposalId ? proposals.find((p) => p.id === payload.proposalId)?.authorId : receipt ? proposals.find((p) => p.id === receipt.proposalId)?.authorId : null;
   const to = authorId && authorId !== 'rovo' && authorId !== me.accountId ? `${mention(authorId)} ` : '';
   const posted = await postComment(pageId, `<p>${to}${encode(me.displayName)} asks about “${encode(text)}”${receipt ? ` (version ${receipt.version})` : ''}: ${encode(question)}</p>`);
   return posted ? { posted: true } : { error: 'The comment did not post · ask on the page instead.' };
@@ -850,6 +877,7 @@ export async function slackEvents(request) {
 // The approval itself: named reviewer only, not after merge, bound to the revision the button was posted for.
 async function approveFromSlack(person, { pageId, proposalId, revision }) {
   const proposals = await readList(proposalsKey(pageId));
+  const base = structuredClone(proposals);
   const i = proposals.findIndex((q) => q.id === proposalId);
   const p = proposals[i];
   if (!p) return { error: 'That change no longer exists.' };
@@ -865,7 +893,7 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   const next = approve(p, reviewer, new Date().toISOString());
   next.approvals[reviewer.accountId].via = 'slack';
   proposals[i] = next;
-  await storage.set(proposalsKey(pageId), proposals);
+  await writeProposals(pageId, base, proposals);
   const state = reviewState(next);
   const page = await readPage(pageId, api.asApp());
   if (state.ready && p.authorId && p.authorId !== 'rovo') await postComment(pageId, await readyComment(p), api.asApp());
@@ -879,6 +907,8 @@ export async function sentenceReceipt(payload) {
   const input = payload?.inputs ?? payload ?? {};
   const { pageId, text } = input;
   if (!pageId || !text) return { error: 'pageId and text are required' };
+  // Receipts are read from app storage, so the caller's own view permission on the page is checked first.
+  try { await readPage(pageId); } catch { return { error: 'You cannot view that page.' }; }
   const receipt = blame(await readList(receiptsKey(pageId)), text.trim());
   return receipt ? { receipt } : { receipt: null, message: 'No receipt: this sentence predates the app or was edited outside a proposal.' };
 }
@@ -892,8 +922,8 @@ export async function draftProposal(payload) {
   const found = !oldText || blocksOf(page.storage).some((b) => b.text === oldText);
   if (!found) return { error: 'That sentence is not on the page exactly as given; quote it exactly.' };
   const proposals = await readList(proposalsKey(pageId));
-  const proposal = newProposal({ id: `${pageId}-${proposals.length + 1}`, pageId, baseVersion: page.version, title: reason ? reason.slice(0, 80) : 'Draft from Rovo', author: 'Rovo', authorId: 'rovo', changes: [{ oldText: oldText ?? null, newText }], reviewers: [], effectiveDate: null, reason, held: true, at: new Date().toISOString() });
-  await storage.set(proposalsKey(pageId), [...proposals, proposal]);
+  const proposal = newProposal({ id: newProposalId(pageId, proposals.length), pageId, baseVersion: page.version, title: reason ? reason.slice(0, 80) : 'Draft from Rovo', author: 'Rovo', authorId: 'rovo', changes: [{ oldText: oldText ?? null, newText }], reviewers: [], effectiveDate: null, reason, held: true, at: new Date().toISOString() });
+  await writeProposals(pageId, proposals, [...proposals, proposal]);
   await notify(`${await slackPage(proposal, page.title)} · AI draft${reason ? ` “${reason.slice(0, 80)}”` : ''} · no approvers yet`);
   return { id: proposal.id, held: true, message: `Draft ${proposal.id} is held for human review on page ${page.title}.` };
 }

@@ -28,20 +28,19 @@ Demo without Confluence: `cd static/panel && npx vite preview` then `/?demo` (th
 
 ## Scopes
 
-From `manifest.yml`:
+From `manifest.yml`, every scope the consent screen asks for, and why:
 
-```yaml
-scopes:
-  - read:confluence-user
-  - read:content-details:confluence
-  - read:page:confluence
-  - write:page:confluence
-  - write:comment:confluence
-  - read:user:confluence
-  - storage:app
-  - read:jira-work
-  - write:jira-work
-```
+| Scope | Used for |
+|---|---|
+| `read:confluence-user`, `read:user:confluence` | Your name and account id on approvals; the people search for approvers and Must read |
+| `read:content-details:confluence` | Whether you can edit the page (`/operations`), which gates Must read, usual approvers and Replace |
+| `read:page:confluence` | Reading the page, its draft and its version history |
+| `write:page:confluence` | Publishing an approved change; the receipts content property |
+| `delete:page:confluence` | Discarding the editor's stale draft after a publish, so it cannot put the old wording back. Nothing else is deleted; without it the board shows "Old draft still open · discard it" instead |
+| `write:comment:confluence` | Page comments that tell approvers, proposers and Must read readers |
+| `read:group:confluence` | Adding a group to Must read (expanded to its people when added) |
+| `storage:app` | Changes, receipts, reads and settings in Forge storage |
+| `read:jira-user`, `read:jira-work`, `write:jira-work` | Telling the Jira issues a page names when it changes: one comment and one issue property per issue |
 
 The page itself is written only at merge, as the user, with a version message that says what changed, why, who approved it and from when. Jira is written at merge too: one comment and one issue property per issue the page names.
 
