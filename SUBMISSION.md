@@ -36,7 +36,7 @@ Slack and Teams get one line per event through pasted webhooks. One Slack-signed
 
 A Rovo agent drafts a held proposal and answers "where did this sentence come from", also over Rovo MCP.
 
-Jira issues named on the page, or listed by the proposer, get a comment and an issue property that Petal for Jira shows as a card with scheduled, published and cancelled states.
+Jira issues named on the page, or listed by the proposer, get a comment and an issue property that Flora shows as a card with scheduled, published and cancelled states.
 
 ## Challenges
 
@@ -77,7 +77,7 @@ Built and deployed to the dev site:
 - Must-read audience with due date and reminders.
 - Slack post with the revision-bound Approve button, refused after a reword; Teams outbound; Slack pairing by code or member ID.
 - Rovo agent: draft a held proposal, sentence receipt; both over Rovo MCP.
-- Jira comment and issue property at merge; the Petal for Jira card with scheduled, published and cancelled states.
+- Jira comment and issue property at merge; the Flora card with scheduled, published and cancelled states.
 - A merge queue per page: approved proposals publish in effective-date order, each written onto the version the one before it produced; sign-offs stand across a clean re-base, and two proposals that touch the same sentence are told so when the second is opened.
 - 43 tests: the draft diff and storage text, proposals and receipts, the queue, channels and Slack signing.
 
@@ -90,7 +90,7 @@ Planned:
 
 ## One family
 
-Petal for Jira, the sister entry in the Software Teams track, reads a Jira thread as Decided, Next and Waiting on. Both apps hold the same rule: a state is placed by a person, nothing is inferred, and every state carries a receipt. Policy review is the business-team expression of that idea. When a page merges, the Jira issues it names get a card; when a Jira decision touches a page, the board lists it. One Slack app serves both.
+Flora, the sister entry in the Software Teams track, reads a Jira thread as Decided, Next and Waiting on. Both apps hold the same rule: a state is placed by a person, nothing is inferred, and every state carries a receipt. Policy review is the business-team expression of that idea. When a page merges, the Jira issues it names get a card; when a Jira decision touches a page, the board lists it. One Slack app serves both.
 
 ## Links
 

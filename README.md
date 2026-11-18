@@ -71,7 +71,7 @@ Out: one line per event to both channels. The Slack post for a proposal carries 
 
 In, Slack only: the Approve button. Slack signs the press, the presser must have paired their own Slack identity, and must be a named reviewer. The approval binds to the revision like on the board. Teams is outbound only.
 
-Pairing, once per person, on the board under Channels: press Approve in Slack once and it answers with a 6-character code; type the code on the board and that approval is recorded. The code lasts 15 minutes. Or paste your member ID (profile → ⋯ → Copy member ID). Already linked in Petal for Jira? Paste the same member ID. Nothing is matched by name or email.
+Pairing, once per person, on the board under Channels: press Approve in Slack once and it answers with a 6-character code; type the code on the board and that approval is recorded. The code lasts 15 minutes. Or paste your member ID (profile → ⋯ → Copy member ID). Already linked in Flora? Paste the same member ID. Nothing is matched by name or email.
 
 ## Slack app setup
 
@@ -80,7 +80,7 @@ Once per site, by an admin, under Settings → Policy review channels: paste the
 One Slack app serves both apps:
 
 - This app's "Slack request URL", shown on that settings page, goes under **Interactivity** in the Slack app.
-- Petal for Jira's URL goes under **Slash Commands** (the `/decided` command belongs to Petal for Jira).
+- Flora's URL goes under **Slash Commands** (the `/decided` command belongs to Flora).
 - The same signing secret is saved on both admin pages.
 
 ## How publishing works
@@ -89,13 +89,13 @@ Approved proposals on one page form a queue in effective-date order. Each is wri
 
 Approving from the Slack post counts as having read the changes, the same as scrolling past them on the board. Receipts are also kept on the page as a content property, so they stay if the app is removed.
 
-One Slack app serves this app and Petal for Jira: this app's URL goes under Interactivity, Petal for Jira's under Slash Commands, and the same signing secret is pasted on both admin pages.
+One Slack app serves this app and Flora: this app's URL goes under Interactivity, Flora's under Slash Commands, and the same signing secret is pasted on both admin pages.
 
 ## Jira
 
 Several proposals on one page form a queue, in effective-date order. Each is written onto the version the one before it produced; sign-offs stand across that re-base, and only a sentence that is no longer on the page stops a publish. Two proposals that change the same sentence are told so when the second is opened.
 
-When a merge lands, every Jira issue the page names through a Jira macro gets one comment (the change title, the new version, the effective date, who approved it, "confirm this issue still complies") and an issue property that Petal for Jira shows as "Page changed". Telling Jira is best effort; the page is merged either way. The reverse direction, a Jira decision pinned to this page, shows on the board as "Decisions touching this page".
+When a merge lands, every Jira issue the page names through a Jira macro gets one comment (the change title, the new version, the effective date, who approved it, "confirm this issue still complies") and an issue property that Flora shows as "Page changed". Telling Jira is best effort; the page is merged either way. The reverse direction, a Jira decision pinned to this page, shows on the board as "Decisions touching this page".
 
 ## Links
 

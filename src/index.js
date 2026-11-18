@@ -141,7 +141,7 @@ async function writeReceiptsProperty(pageId, receipts, client = api.asUser()) {
   } catch { return false; }
 }
 
-// Decisions in Jira that someone picked as touching this page: Petal for Jira writes them as a page property.
+// Decisions in Jira that someone picked as touching this page: Flora writes them as a page property.
 const DECISIONS_PROPERTY = 'petal-decisions';
 async function readDecisions(pageId) {
   try {
@@ -153,7 +153,7 @@ async function readDecisions(pageId) {
 
 // Jira issues the page names (Jira macros) plus the ones the proposer listed. Each is told when the publish is
 // scheduled, when it lands, and when it is cancelled: one comment, and one flag per proposal in a property Petal reads.
-// The flag keeps the field names Petal for Jira matches on (pageId, version, title = the page title).
+// The flag keeps the field names Flora matches on (pageId, version, title = the page title).
 const POLICY_FLAGS = 'policy-review-flags';
 const notifiedIssues = (p, page) => [...new Set([...issueKeysOn(page.storage), ...(p.notify ?? []).filter((n) => n.type === 'issue').map((n) => n.key)])];
 const notifiedUsers = (p) => (p.notify ?? []).filter((n) => n.type === 'user');

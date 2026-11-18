@@ -449,7 +449,7 @@ ul.people li.error { color: #ae2a19; }
 .decision:first-of-type { border-top: 0; padding-top: 0; }
 .decision-key { font: 600 12px/16px var(--ui); color: var(--brand); text-decoration: none; }
 .decision-text { margin: 0; font-size: 14px; line-height: 20px; }
-/* ---- Petal's shapes, shared with Petal for Jira: card head, title, folded rows, related rows. */
+/* ---- Petal's shapes, shared with Flora: card head, title, folded rows, related rows. */
 .date { color: var(--faint); font-size: 12px; }
 .card-title { margin: 0 0 6px; font: 600 15px/20px var(--ui); overflow-wrap: anywhere; text-wrap: balance; }
 .rows { display: grid; margin-top: 6px; border-top: 1px solid var(--line); }

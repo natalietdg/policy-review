@@ -734,7 +734,7 @@ function integrityBanner(): HTMLElement | null {
   return box;
 }
 // Must read: the owner names who has to read this page; the block then says who has, and who has not.
-// Decisions made in Jira that someone picked as touching this page. Petal for Jira wrote them; nothing is inferred.
+// Decisions made in Jira that someone picked as touching this page. Flora wrote them; nothing is inferred.
 function decisionsBlock(): HTMLElement {
   const block = el('div', 'rail-block');
   const list = data!.decisions ?? [];
