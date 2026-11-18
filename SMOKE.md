@@ -99,4 +99,4 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 95. Judges' path (live): follow JUDGES.md from "Create a sample page" on a clean site; every expected line appears; page history version 2 carries the approval message.
 96. Theme (live): switch Confluence to dark; the board, popup and settings follow it (Atlassian tokens through view.theme.enable); back to light follows too.
 97. Evidence pack (live): includes "page version" rows for versions published outside the app (from page history), and its cover hash matches `tail -n +2 file | shasum -a 256` (no trailing newline).
-98. Name (live): the byline shows "Policy Approvals", the Apps menu, the settings page and the Rovo agent read "Policy Approvals for Confluence".
+98. Name (live): the byline shows "Policy Approvals", the Apps menu, the settings page and the Rovo agent read "Policy Approvals for Confluence" ("Policy Approvals" for the agent, 30-character limit).

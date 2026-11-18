@@ -839,9 +839,10 @@ resolver.define('seedSample', async ({ payload }) => {
   const create = async (spaceId) => api.asUser().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId, status: 'current', title: `${SAMPLE_PAGE.title} (sample ${new Date().toISOString().slice(0, 10)})`, body: { representation: 'storage', value: SAMPLE_PAGE.storage.replace('while travelling for work', 'when travelling overnight') } }) });
   let res = payload?.spaceId ? await create(payload.spaceId) : null;
   if (!res?.ok) {
-    // No space named: the first space this person can create a page in.
-    const spaces = await api.asUser().requestConfluence(route`/wiki/api/v2/spaces?limit=25`);
-    for (const sp of spaces.ok ? (await spaces.json()).results ?? [] : []) { res = await create(sp.id); if (res.ok) break; }
+    // No space named: the spaces of pages this person recently changed, first one they can add a page to (no space scope needed).
+    const recent = await api.asUser().requestConfluence(route`/wiki/api/v2/pages?limit=25&sort=-modified-date`);
+    const spaceIds = [...new Set((recent.ok ? (await recent.json()).results ?? [] : []).map((pg) => pg.spaceId).filter(Boolean))];
+    for (const id of spaceIds) { res = await create(id); if (res.ok) break; }
   }
   if (!res?.ok) return { error: `Confluence ${res?.status ?? ''} creating the sample page · you need a space you can add pages to` };
   const created = await res.json();

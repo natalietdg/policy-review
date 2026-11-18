@@ -20,7 +20,7 @@ Built on Forge for Codegeist 2026 (Business Teams). Judges: [JUDGES.md](JUDGES.m
 - **Effective date.** A merge approved before its date is held and written by the app on that date, in the approver's timezone, with the same checks; it can be cancelled until then.
 - **Where did this sentence come from?** Pick a live sentence and read its receipt. Receipts also sit on the page as a content property, so they stay if the app goes.
 - **Print** for approvers outside Confluence.
-- **Rovo.** Agent "Policy Approvals for Confluence" drafts a proposal from an exact sentence; drafts are held until a person edits them, and the agent never merges. `get-sentence-receipt` answers provenance. Both over Rovo MCP too.
+- **Rovo.** Agent "Policy Approvals" drafts a proposal from an exact sentence; drafts are held until a person edits them, and the agent never merges. `get-sentence-receipt` answers provenance. Both over Rovo MCP too.
 
 ## Install
 

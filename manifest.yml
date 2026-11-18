@@ -24,7 +24,7 @@ modules:
       title: Policy Approvals for Confluence
   rovo:agent:
     - key: policy-review-agent
-      name: Policy Approvals for Confluence
+      name: Policy Approvals
       description: Drafts a change to an exact sentence on a page people are bound by, such as a policy, terms, an SOP or a contract.
         Drafts are held until a person reviews them; the agent never merges.
       prompt: |
@@ -85,7 +85,7 @@ modules:
           description: "The sentence exactly as it appears on the page"
   rovo:mcp:
     - key: policy-review-mcp
-      name: Policy Approvals for Confluence
+      name: Policy Approvals
       tools:
         - draft-proposal
         - get-sentence-receipt
