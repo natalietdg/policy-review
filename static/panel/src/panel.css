@@ -530,3 +530,20 @@ ul.people li.error { color: #ae2a19; }
 }
 /* The toast at the bottom everywhere: at the top it sat over the sticky strip. */
 .done-line { top: auto; bottom: 16px; }
+/* Round six: the toast fades, a sentence under review on Current, the report's sort and amount, the signed fold, usual approvers. */
+.done-line { animation: done-fade 400ms ease-in forwards; }
+@keyframes done-fade { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .done-line { animation-duration: 1ms; } }
+.doc .under-review { display: block; margin: -4px 0 8px; font-size: 12px; line-height: 16px; color: var(--faint); text-decoration: none; }
+.doc .under-review:hover { color: var(--brand); text-decoration: underline; }
+.th-sort { background: none; border: 0; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; }
+.th-sort:hover, th.sorted .th-sort { color: var(--brand); }
+table.report td.amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.signed-now { display: flex; gap: 6px; margin: 0 0 4px; color: var(--muted); }
+.signed-now .row-tag { flex: 0 0 auto; }
+.signed-now mark { background: var(--decide-bg); color: var(--decide); }
+.rail .signed-copy { justify-self: start; }
+.usual .reviewers { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.replace-all summary { cursor: pointer; margin-top: 6px; }
+.usual .reviewers .chip { white-space: nowrap; }
+.rail .usual .reviewers input.role { width: 8em; flex: none; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt } from '../src/proposals.js';
+import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 import { SAMPLE_PAGE } from '../src/sample.js';
 
@@ -319,5 +319,56 @@ describe('round three', () => {
   it('the waiting report names each pending approver by account id', () => {
     const rows = waitingReport([{ pageId: '1', title: 'P', proposals: [base()] }], '2026-11-20T09:00:00.000Z');
     expect(rows[0].pending).toEqual([{ name: 'Lim Wei', role: 'Legal', accountId: 'lim', delegate: null }, { name: 'Dana Ong', role: 'HR', accountId: 'dana', delegate: null }]);
+  });
+});
+
+describe('round six', () => {
+  it('ranks a report row by its largest moved amount, a new figure only when nothing moved', () => {
+    expect(largestMoneyChange([{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 60 per day, or RM 90 in Singapore.' }])).toEqual({ text: 'RM 40 → RM 60', delta: 20 });
+    expect(largestMoneyChange([{ oldText: 'No figure.', newText: 'Above RM 50 needs a receipt.' }])).toEqual({ text: 'RM 50 new', delta: 50 });
+    expect(largestMoneyChange([{ oldText: 'Claims within 30 days.', newText: 'Claims within 10 days.' }])).toBeNull();
+    expect(waitingReport([{ pageId: '1', title: 'P', proposals: [base()] }], '2026-11-20T09:00:00.000Z')[0].amount).toEqual({ text: 'RM 40 → RM 60', delta: 20 });
+  });
+  it('lists the proposer’s own live changes and flags the ones that can never publish', () => {
+    const stuck = { ...base(), id: 'p2', authorId: 'dana', author: 'Dana Ong' };
+    const objected = object({ ...base(), id: 'p3', authorId: 'dana', author: 'Dana Ong', reviewers: [reviewers[0]] }, reviewers[0], 'no', 't');
+    const scheduled = { ...base(), id: 'p4', authorId: 'dana', scheduled: { at: '2027-01-01', by: 'x', byId: 'x' } };
+    const rows = sentBy([{ pageId: '1', title: 'P', proposals: [base(), stuck, objected, scheduled, withdraw({ ...base(), id: 'p5', authorId: 'dana' }, { at: 't', by: 'x', byId: 'x' })] }], 'dana');
+    expect(rows.map((r) => r.proposalId)).toEqual(['p2', 'p3', 'p4']);
+    expect(rows[0]).toMatchObject({ stuck: 'you are an approver on it', state: 'waiting on Legal, HR' });
+    expect(rows[1]).toMatchObject({ stuck: 'an objection stands', state: 'objection from Legal' });
+    expect(rows[2]).toMatchObject({ stuck: null, state: 'publishes 2027-01-01' });
+  });
+  it('replaces a departed approver on every open unscheduled change, skipping the ones it may not touch', () => {
+    const farah = { accountId: 'farah', name: 'Farah Lim' };
+    const own = { ...base(), id: 'a2', authorId: 'farah' };
+    const already = { ...base(), id: 'a3', reviewers: [...reviewers, { name: 'Farah Lim', accountId: 'farah', role: 'CFO' }] };
+    const scheduled = { ...base(), id: 'a4', scheduled: { at: '2027-01-01', by: 'x', byId: 'x' } };
+    const pages = [{ pageId: '1', title: 'P', proposals: [base(), own, already, scheduled] }, { pageId: '2', title: 'Q', proposals: [{ ...base(), id: 'b1', pageId: '2' }] }];
+    const res = replaceEverywhere(pages, 'lim', farah, (id) => id === '1');
+    expect(res.replaced.map((r) => r.proposalId)).toEqual(['p1']);
+    expect(res.replaced[0].role).toBe('Legal');
+    expect(res.skipped).toBe(3);
+    expect(res.pages[0].proposals[0].reviewers[0]).toEqual({ name: 'Farah Lim', accountId: 'farah', role: 'Legal' });
+    expect(res.pages[0].proposals[3]).toBe(scheduled);
+    expect(res.pages[1].proposals[0].reviewers[0].accountId).toBe('lim');
+  });
+  it('a signed copy carries the exact sentences of the wording approved, and who signed when', () => {
+    let p = approve(base(), reviewers[0], '2026-11-11T10:00:00.000Z');
+    p = revise(p, [{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 70 per day.' }], 't');
+    const text = signedCopy({ pageTitle: 'Expense policy', proposal: p, accountId: 'lim' });
+    expect(text).toContain('Page: Expense policy');
+    expect(text).toContain('Revision: 1 (current is 2)');
+    expect(text).toContain('1. The allowance is RM 60 per day, or RM 90 in Singapore.');
+    expect(text).toContain('Account id: lim');
+    expect(text).toContain('Role: Legal');
+    expect(text).toContain('Approved at: 2026-11-11T10:00:00.000Z');
+    expect(signedCopy({ pageTitle: 'x', proposal: p, accountId: 'dana' })).toBeNull();
+  });
+  it('a must read snapshot fixes each verdict against the due date', () => {
+    const snap = mustReadSnapshot({ audience: [{ accountId: 'a', name: 'A' }, { accountId: 'b', name: 'B' }, { accountId: 'c', name: 'C' }, { accountId: 'd', name: 'D' }], acks: { a: { version: 7, at: '2026-10-02T09:00:00.000Z' }, b: { version: 6, at: '2026-08-01T09:00:00.000Z' }, c: { version: 7, at: '2026-10-16T09:00:00.000Z' } }, version: 7, dueDate: '2026-10-15', takenAt: '2026-10-16T01:00:00.000Z' });
+    expect(snap.people.map((p) => p.state)).toEqual(['read on time', 'not read', 'not read', 'not read']);
+    expect(snap).toMatchObject({ dueDate: '2026-10-15', version: 7 });
+    expect(snap.people[0].readAt).toBe('2026-10-02T09:00:00.000Z');
   });
 });

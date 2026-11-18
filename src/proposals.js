@@ -132,6 +132,21 @@ export function moneyChanges(changes) {
   }
   return out;
 }
+// The one amount a report row ranks by: the biggest move of an existing figure; a brand-new figure only when nothing moved.
+export function largestMoneyChange(changes) {
+  let best = null;
+  for (const c of changes) {
+    const before = amounts(c.oldText), after = amounts(c.newText);
+    after.forEach((a, k) => {
+      const b = before[k];
+      if (b && b.value === a.value && b.currency === a.currency) return;
+      const moved = Boolean(b);
+      const delta = moved ? Math.abs(a.value - b.value) : a.value;
+      if (!best || (moved && !best.moved) || (moved === best.moved && delta > best.delta)) best = { text: moved ? `${b.text} → ${a.text}` : `${a.text} new`, delta, moved };
+    });
+  }
+  return best ? { text: best.text, delta: best.delta } : null;
+}
 
 // 'clear' takes a verdict back. A question asked earlier stays on the sentence when a verdict lands on it.
 // An approval stands only while every sentence is ticked, so a verdict changed after approving takes the approval back.
@@ -226,10 +241,72 @@ export function waitingReport(pages, now, days = 7, standing = {}) {
       const waitingOn = objected.length
         ? [{ name: p.author, role: 'proposer', accountId: p.authorId, delegate: null }]
         : pending.map((r) => ({ name: r.name, role: r.role, accountId: r.accountId, delegate: delegateActive(standing[r.accountId], today) ? standing[r.accountId].accountId : null }));
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, authorId: p.authorId, pending: waitingOn, objectedBy: objected.map((r) => r.role || r.name), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null });
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, authorId: p.authorId, pending: waitingOn, objectedBy: objected.map((r) => r.role || r.name), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null, amount: largestMoneyChange(p.changes) });
     }
   }
   return rows.sort((a, b) => b.days - a.days);
+}
+// The proposer's own live changes across pages, with why one can never publish: they sit in a pending approver slot
+// beside others (they may not approve), or an objection stands.
+export function sentBy(pages, accountId) {
+  const rows = [];
+  for (const { pageId, title, proposals } of pages) {
+    for (const p of proposals) {
+      if (p.authorId !== accountId || p.merged || p.withdrawn || p.held) continue;
+      const { pending, objected, ready } = reviewState(p);
+      const selfSlot = p.reviewers.length > 1 && pending.some((r) => r.accountId === accountId);
+      const state = p.scheduled ? (p.scheduled.error ? 'publish stopped' : `publishes ${p.scheduled.at}`) : objected.length ? `objection from ${objected.map((r) => r.role || r.name).join(', ')}` : ready ? 'ready to publish' : `waiting on ${pending.map((r) => r.role || r.name).join(', ')}`;
+      const stuck = !p.scheduled && (selfSlot || objected.length > 0) ? (selfSlot ? 'you are an approver on it' : 'an objection stands') : null;
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, state, stuck, publishesAt: p.scheduled && !p.scheduled.error ? p.scheduled.at : null, since: p.revisedAt ?? p.createdAt });
+    }
+  }
+  return rows.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
+}
+// One departed approver swapped on every open, unscheduled change. A page the person cannot edit, or a change where the
+// new person proposed it or already approves, is skipped and counted.
+export function replaceEverywhere(pages, fromId, to, canEdit) {
+  const replaced = [];
+  let skipped = 0;
+  const out = pages.map(({ pageId, proposals, ...rest }) => ({ pageId, ...rest, proposals: proposals.map((p) => {
+    if (!isOpen(p) || p.held || p.scheduled || !p.reviewers.some((r) => r.accountId === fromId)) return p;
+    if (!canEdit(pageId) || p.authorId === to.accountId || p.reviewers.some((r) => r.accountId === to.accountId)) { skipped++; return p; }
+    const next = replaceReviewer(p, fromId, to);
+    replaced.push({ pageId, proposalId: p.id, title: p.title, role: next.reviewers.find((r) => r.accountId === to.accountId)?.role ?? '' });
+    return next;
+  }) }));
+  return { pages: out, replaced, skipped };
+}
+// The approver's own copy of what they signed: the sentences of the wording they approved, word for word.
+export function signedCopy({ pageTitle, proposal, accountId }) {
+  const a = proposal.approvals?.[accountId];
+  if (!a) return null;
+  const r = proposal.reviewers.find((x) => x.accountId === accountId);
+  const signed = wordingAt(proposal, a.revision);
+  const lines = [
+    `Page: ${pageTitle}`,
+    `Change: ${proposal.title} (${proposal.id})`,
+    `Revision: ${a.revision}${a.revision !== proposal.revision ? ` (current is ${proposal.revision})` : ''}`,
+    `Approver: ${a.name}${a.for ? ` for ${a.for}` : ''}`,
+    `Role: ${r?.role || 'none'}`,
+    `Account id: ${a.byId ?? accountId}`,
+    `Approved at: ${a.at}${a.via === 'slack' ? ' (from Slack)' : ''}`,
+    '',
+    'Sentences signed:',
+  ];
+  if (!signed) lines.push('(that wording was not kept)');
+  else signed.forEach((c, i) => { lines.push(`${i + 1}. ${c.newText || '(removed)'}`); if (c.oldText) lines.push(`   replaces: ${c.oldText}`); });
+  return `${lines.join('\n')}\n`;
+}
+// Must read as of the due date: the list on that day and each person's verdict, written once and never rewritten.
+export function mustReadSnapshot({ audience, acks, version, dueDate, takenAt }) {
+  return {
+    dueDate, version, takenAt,
+    people: audience.map((p) => {
+      const ack = acks?.[p.accountId];
+      const onTime = ack?.version === version && ack.at.slice(0, 10) <= dueDate;
+      return { accountId: p.accountId, name: p.name, state: onTime ? 'read on time' : 'not read', readVersion: ack?.version ?? null, readAt: onTime ? ack.at : null };
+    }),
+  };
 }
 // Approved changes waiting for their date, across pages, soonest first: the month's publish calendar.
 export function publishCalendar(pages) {
