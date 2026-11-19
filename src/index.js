@@ -6,9 +6,10 @@ import ResolverModule from '@forge/resolver';
 // The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage, startsWith } from '@forge/api';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, attestationMatches, chainAppend, verifyChain, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic } from './proposals.js';
+import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, chainAppend, verifyChain, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { channelSettings, commentAll, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -37,6 +38,11 @@ const groupsKey = (pageId) => `audienceGroups:${pageId}`; // Must read groups, k
 const chainKey = (pageId) => `chain:${pageId}`; // the audit chain: app storage, out of reach of page editors
 const lockOnKey = (spaceId) => `lockOn:space:${spaceId}`; // true: lock pages in this space while a change is under review
 const lockKey = (pageId) => `lock:${pageId}`; // { added, at }: the people this app added to the page's edit restriction
+const signingOnKey = (spaceId) => `signingOn:space:${spaceId}`; // true: approvals in this space need a signing code
+const signingSetupKey = (accountId) => `signingSetup:${accountId}`; // { at, expires, reset }: public facts about a person's setup
+const signingSecretKey = (accountId) => `signing:${accountId}`; // secret storage: { secret, lastStep }, never sent to the panel
+const signingPendingKey = (accountId) => `signingPending:${accountId}`; // secret storage: a secret shown once, until validated
+const hmacSha1 = (key, msg) => new Uint8Array(createHmac('sha1', Buffer.from(key)).update(Buffer.from(msg)).digest());
 const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for their effective date
 const readList = async (key) => (await storage.get(key)) ?? [];
 // One record on a page's audit chain. Best effort: a failed append never blocks the action it records.
@@ -287,9 +293,10 @@ resolver.define('page', async ({ payload }) => {
   const [spaceUsual, pageAt, spaceAt] = page.spaceId ? await Promise.all([readList(spaceUsualKey(page.spaceId)), storage.get(usualAtKey(usualKey(pageId))), storage.get(usualAtKey(spaceUsualKey(page.spaceId)))]) : [[], null, null];
   const [requiredOn, cycle, periodic, reviews, decisionCheck] = await Promise.all([page.spaceId ? storage.get(requiredKey(page.spaceId)) : null, storage.get(cycleKey(pageId)), storage.get(periodicKey(pageId)), readList(reviewsKey(pageId)), storage.get(decisionCheckKey(pageId))]);
   const spaceWins = spaceUsual.length > 0 && (!pageUsual.length || (spaceAt && (!pageAt || spaceAt > pageAt)));
+  const [signingOn, mySetup] = await Promise.all([page.spaceId ? storage.get(signingOnKey(page.spaceId)) : null, storage.get(signingSetupKey(me.accountId))]);
   const [controlId, audienceGroups, lockOn, lock] = await Promise.all([storage.get(controlKey(pageId)), groupsWithMembers(pageId), page.spaceId ? storage.get(lockOnKey(page.spaceId)) : null, storage.get(lockKey(pageId))]);
   const [standing, mine, snapshots] = await Promise.all([standingFor(proposals.flatMap((p) => p.reviewers)), storage.get(delegateKey(me.accountId)), queryAll(`mustReadSnapshot:${pageId}:`).then((r) => r.map((x) => x.value), () => [])]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual: spaceWins ? spaceUsual : pageUsual, usualFrom: spaceWins ? 'space' : pageUsual.length ? 'page' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots, required: requiredOn ? spaceUsual : [], cycle: cycle ?? null, periodic: periodic ?? null, reviews, decisionCheck: decisionCheck ?? null, controlId: controlId ?? null, audienceGroups, lock: { on: Boolean(lockOn), locked: Boolean(lock && !lock.error), error: lock?.error ?? null } };
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual: spaceWins ? spaceUsual : pageUsual, usualFrom: spaceWins ? 'space' : pageUsual.length ? 'page' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots, required: requiredOn ? spaceUsual : [], cycle: cycle ?? null, periodic: periodic ?? null, reviews, decisionCheck: decisionCheck ?? null, controlId: controlId ?? null, audienceGroups, lock: { on: Boolean(lockOn), locked: Boolean(lock && !lock.error), error: lock?.error ?? null }, signing: { required: Boolean(signingOn), state: signingState(mySetup, today()), expires: mySetup?.expires ?? null } };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -372,6 +379,63 @@ resolver.define('audienceGroups', async ({ payload }) => {
   await logAudience(payload.pageId, entry);
   await record(payload.pageId, { type: 'must read changed', by: me.displayName, byId: me.accountId, added, removed });
   return { groups: await groupsWithMembers(payload.pageId), logged: entry };
+});
+// ---- Signing codes. The secret is made here, shown once as an otpauth URI for the QR, and kept in secret storage.
+async function checkSigningCode(accountId, code) {
+  const state = signingState(await storage.get(signingSetupKey(accountId)), today());
+  if (state !== 'active') return { error: state === 'expired' ? 'Your signing code setup has expired · set it up again.' : SIGN_ERRORS['not set up'] };
+  const held = await storage.getSecret(signingSecretKey(accountId));
+  const result = await verifyCode({ secret: held?.secret ?? null, code: String(code ?? '').trim(), now: Date.now(), lastStep: held?.lastStep ?? null }, hmacSha1);
+  if (!result.ok) return { error: SIGN_ERRORS[result.reason] };
+  await storage.setSecret(signingSecretKey(accountId), { ...held, lastStep: result.step });
+  return { ok: true };
+}
+resolver.define('signingStart', async () => {
+  const me = await currentUser();
+  const secret = base32Encode(randomBytes(20));
+  await storage.setSecret(signingPendingKey(me.accountId), { secret, at: new Date().toISOString() });
+  return { uri: otpauthUri({ secret, account: me.displayName, issuer: APP_NAME }), secret };
+});
+resolver.define('signingValidate', async ({ payload }) => {
+  const me = await currentUser();
+  const pending = await storage.getSecret(signingPendingKey(me.accountId));
+  if (!pending) return { error: 'Start the setup again · the code to scan has gone.' };
+  const result = await verifyCode({ secret: pending.secret, code: String(payload.code ?? '').trim(), now: Date.now(), lastStep: null }, hmacSha1);
+  if (!result.ok) return { error: SIGN_ERRORS[result.reason] };
+  await storage.setSecret(signingSecretKey(me.accountId), { secret: pending.secret, lastStep: result.step });
+  await storage.deleteSecret(signingPendingKey(me.accountId));
+  const before = await storage.get(signingSetupKey(me.accountId));
+  const setup = { at: new Date().toISOString(), expires: before && !before.reset ? before.expires ?? null : null };
+  await storage.set(signingSetupKey(me.accountId), setup);
+  return { state: signingState(setup, today()), expires: setup.expires };
+});
+resolver.define('signingSpace', async ({ payload }) => {
+  const page = await readPage(payload.pageId);
+  if (!page.spaceId) return { error: 'This page has no space.' };
+  if (typeof payload.on === 'boolean') {
+    if (!(await canEditPage(payload.pageId))) return { error: 'Only someone who can edit this page sets signing codes.' };
+    await storage.set(signingOnKey(page.spaceId), payload.on);
+  }
+  return { required: Boolean(await storage.get(signingOnKey(page.spaceId))) };
+});
+// Admin, on the settings page: reset a person's setup (their next approval asks them to set up again), or set an expiry.
+resolver.define('signingAdmin', async ({ payload, context }) => {
+  if (!isAdminSurface(context)) return { error: 'Signing codes are reset by a Confluence admin under Settings.' };
+  const id = payload.accountId;
+  if (!id) return { error: 'Pick a person first.' };
+  const before = await storage.get(signingSetupKey(id));
+  if (payload.action === 'reset') {
+    await storage.deleteSecret(signingSecretKey(id)); await storage.deleteSecret(signingPendingKey(id));
+    await storage.set(signingSetupKey(id), { reset: new Date().toISOString() });
+    return { state: 'none' };
+  }
+  if (payload.action === 'expires') {
+    if (!before || before.reset) return { error: 'That person has no signing code set up.' };
+    const next = { ...before, expires: payload.expires || null };
+    await storage.set(signingSetupKey(id), next);
+    return { state: signingState(next, today()), expires: next.expires };
+  }
+  return { state: signingState(before, today()), expires: before?.expires ?? null };
 });
 // A control ID per page, for the auditor's control matrix; editors set it, everyone reads it.
 resolver.define('controlId', async ({ payload }) => {
@@ -563,11 +627,18 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
   // The same guard as object and the Slack button: an approval cannot land on a change that is already decided.
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   if (!allOk(p, reviewer.accountId)) return { error: 'Tick every sentence first.' };
-  // The typed name is the signature: it must be the name of the account pressing, checked here, not only in the panel.
-  const typed = String(payload.signature ?? '').trim();
-  if (!attestationMatches(typed, me.displayName)) return { error: `Type your name as Confluence shows it (${me.displayName}) to sign.` };
-  const next = approve(p, reviewer, new Date().toISOString(), { accountId: me.accountId, name: me.displayName }, { typed });
-  await record(p.pageId, { type: 'approval', proposalId: p.id, revision: p.revision, for: reviewer.accountId, signedAs: typed, by: me.displayName, byId: me.accountId });
+  // A space that needs signing codes: the code is checked here, with its step stored first so it cannot be used twice.
+  const page = await readPage(p.pageId);
+  let signature = null;
+  if (page.spaceId && (await storage.get(signingOnKey(page.spaceId)))) {
+    const signed = await checkSigningCode(me.accountId, payload.code);
+    if (signed.error) return signed;
+    const intent = intentLine(reviewer);
+    if (payload.intent !== intent) return { error: `State “${intent}” to sign.` };
+    signature = { method: 'signing code', intent };
+  }
+  const next = approve(p, reviewer, new Date().toISOString(), { accountId: me.accountId, name: me.displayName }, signature);
+  await record(p.pageId, { type: 'approval', proposalId: p.id, revision: p.revision, for: reviewer.accountId, signedWith: signature?.method ?? null, intent: signature?.intent ?? null, by: me.displayName, byId: me.accountId });
   // The last approval is the moment the proposer waits for; say so on the page, once, mentioning them.
   const state = reviewState(next);
   if (state.ready && p.authorId && p.authorId !== 'rovo') await postComment(p.pageId, await readyComment(p));
@@ -1104,6 +1175,8 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   if (!reviewer) return { error: `Only a named approver can approve. Approvers: ${names(p.reviewers)}.` };
   if (selfApprovalBlocked(p, person.accountId)) return { error: 'You proposed this change; the other approvers decide.' };
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
+  const space = (await readPage(pageId, api.asApp())).spaceId;
+  if (space && (await storage.get(signingOnKey(space)))) return { error: 'Approvals on this page need a signing code · approve on the board.' };
   // One press from Slack approves without per-sentence ticks; the approval says so, so the two standards stay visible.
   if (revision !== p.revision) {
     const board = await homeUrl();
