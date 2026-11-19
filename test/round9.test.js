@@ -1,7 +1,7 @@
 // Round 9: each test names the finding it guards and failed before its fix.
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { lockPlan, approve, attestationMatches, cancelSchedule, chainAppend, dueDateResults, effectiveAudience, keepInPeriod, mustReadChange, mustReadSnapshot, mustReadState, newProposal, overdueTone, railWarnings, receiptsCheckText, receiptsPropertyState, review, sentBy, signedCopy, signedSentences, unrecordedVersionLabel, verifyChain, withdraw } from '../src/proposals.js';
+import { lockPlan, receiptsFor, approve, cancelSchedule, chainAppend, dueDateResults, effectiveAudience, keepInPeriod, mustReadChange, mustReadSnapshot, mustReadState, newProposal, overdueTone, railWarnings, receiptsCheckText, receiptsPropertyState, review, sentBy, signedCopy, signedSentences, unrecordedVersionLabel, verifyChain, withdraw } from '../src/proposals.js';
 
 const reviewers = [{ name: 'Lim Wei', accountId: 'lim', role: 'Legal' }, { name: 'Dana Ong', accountId: 'dana', role: 'HR' }];
 const base = () => newProposal({ id: 'p1', pageId: '1', baseVersion: 7, title: 'Raise the meal allowance', author: 'Priya', authorId: 'priya', changes: [{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 60 per day.' }], reviewers, effectiveDate: '2026-12-01', at: '2026-11-10T09:00:00.000Z' });
@@ -140,23 +140,31 @@ describe('D13 · Remind on the proposer’s own rows', () => {
   });
 });
 
-describe('E16 · typed-name signature', () => {
-  it('matches the account name ignoring case and spacing, not a different name or empty', () => {
-    expect(attestationMatches('  lim   wei ', 'Lim Wei')).toBe(true);
-    expect(attestationMatches('Lim', 'Lim Wei')).toBe(false);
-    expect(attestationMatches('', 'Lim Wei')).toBe(false);
-    expect(attestationMatches('x', '')).toBe(false);
+describe('E16 · signing code on the record', () => {
+  const signed = () => approve(review(base(), reviewers[0], 0, { verdict: 'ok' }, 't'), reviewers[0], 't', null, { method: 'signing code', intent: 'I approve this wording as Legal' });
+  it('the approval keeps the method and the intent line', () => {
+    expect(signed().approvals.lim.signature).toEqual({ method: 'signing code', intent: 'I approve this wording as Legal' });
   });
-  it('is stored with the approval, signed into the hashed text and the copy', () => {
-    const p = approve(review(base(), reviewers[0], 0, { verdict: 'ok' }, 't'), reviewers[0], 't', null, { typed: 'Lim Wei' });
-    expect(p.approvals.lim.signature).toEqual({ typed: 'Lim Wei' });
-    expect(signedSentences(p, 'lim')).toBe('The allowance is RM 60 per day.\nSigned as: Lim Wei');
-    expect(signedCopy({ pageTitle: 'P', proposal: p, accountId: 'lim' })).toContain('Signed as: Lim Wei (typed at approval)');
+  it('the hashed text and the copy carry both', () => {
+    expect(signedSentences(signed(), 'lim')).toBe('The allowance is RM 60 per day.\nSigned with signing code: I approve this wording as Legal');
+    const copy = signedCopy({ pageTitle: 'P', proposal: signed(), accountId: 'lim', sha256: 'abc' });
+    expect(copy).toContain('Signed: with signing code · “I approve this wording as Legal”');
+    expect(copy).toContain('SHA-256 of the sentences signed and the intent line');
   });
-  it('an approval with no typed name hashes only the sentences and says so', () => {
+  it('an approval with no signing code hashes only the sentences and says so', () => {
     const p = approve(base(), reviewers[0], 't');
     expect(signedSentences(p, 'lim')).toBe('The allowance is RM 60 per day.');
-    expect(signedCopy({ pageTitle: 'P', proposal: p, accountId: 'lim' })).toContain('Signed as: no typed name');
+    expect(signedCopy({ pageTitle: 'P', proposal: p, accountId: 'lim' })).toContain('Signed: no signing code');
+  });
+  it('the receipt written at publish records the method and the intent line', () => {
+    const both = approve(review(signed(), reviewers[1], 0, { verdict: 'ok' }, 't'), reviewers[1], 't');
+    const [r2] = receiptsFor(both, { version: 8, at: 'm', by: 'Priya', byId: 'priya' });
+    expect(r2.approvedBy[0]).toMatchObject({ name: 'Lim Wei', signature: { method: 'signing code', intent: 'I approve this wording as Legal' } });
+    expect(r2.approvedBy[1].signature).toBeUndefined();
+  });
+  it('a signature without an intent line is not recorded', () => {
+    const p = approve(base(), reviewers[0], 't', null, { method: 'signing code' });
+    expect(p.approvals.lim.signature).toBeUndefined();
   });
 });
 

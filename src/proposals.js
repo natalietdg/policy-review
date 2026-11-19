@@ -204,7 +204,7 @@ export function approve(proposal, reviewer, at, by = null, signature = null) {
   const objections = { ...(proposal.objections ?? {}) };
   delete objections[reviewer.accountId];
   const acting = by && by.accountId !== reviewer.accountId ? { name: by.name, byId: by.accountId, for: reviewer.name } : { name: reviewer.name, byId: reviewer.accountId };
-  return { ...proposal, objections, approvals: { ...proposal.approvals, [reviewer.accountId]: { ...acting, revision: proposal.revision, at, ...(signature?.typed ? { signature: { typed: signature.typed } } : {}) } } };
+  return { ...proposal, objections, approvals: { ...proposal.approvals, [reviewer.accountId]: { ...acting, revision: proposal.revision, at, ...(signature?.intent ? { signature: { method: signature.method ?? 'signing code', intent: signature.intent } } : {}) } } };
 }
 
 export function object(proposal, reviewer, reason, at) {
@@ -283,18 +283,15 @@ export function replaceEverywhere(pages, fromId, to, canEdit) {
   return { pages: out, replaced, skipped };
 }
 // The sentences an approver signed, one per line: the exact text the signed copy's SHA-256 is taken over.
-// A typed name signed at approval is the last line, so the hash covers who signed as well as what.
+// A signing-code approval adds its intent line last, so the hash covers what was stated as well as what was signed.
 export function signedSentences(proposal, accountId) {
   const a = proposal.approvals?.[accountId];
   const signed = a ? wordingAt(proposal, a.revision) : null;
   if (!signed) return null;
   const lines = signed.map((c) => c.newText ?? '');
-  if (a.signature?.typed) lines.push(`Signed as: ${a.signature.typed}`);
+  if (a.signature?.intent) lines.push(`Signed with ${a.signature.method}: ${a.signature.intent}`);
   return lines.join('\n');
 }
-// The typed name matches the account's display name, ignoring case and spacing. Forge cannot ask for a re-login.
-const normalName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-export const attestationMatches = (typed, name) => Boolean(normalName(name)) && normalName(typed) === normalName(name);
 // The approver's own copy of what they signed: the sentences of the wording they approved, word for word.
 export function signedCopy({ pageTitle, proposal, accountId, sha256 = null }) {
   const a = proposal.approvals?.[accountId];
@@ -309,9 +306,9 @@ export function signedCopy({ pageTitle, proposal, accountId, sha256 = null }) {
     `Role: ${r?.role || 'none'}`,
     `Account id: ${a.byId ?? accountId}`,
     `Approved at: ${a.at}${a.via === 'slack' ? ' (from Slack)' : ''}`,
-    `Signed as: ${a.signature?.typed ? `${a.signature.typed} (typed at approval)` : 'no typed name'}`,
+    `Signed: ${a.signature?.intent ? `with ${a.signature.method} · “${a.signature.intent}”` : 'no signing code'}`,
     `Published as: ${proposal.merged && a.revision === proposal.revision ? `page version ${proposal.merged.version}` : 'not published yet'}`,
-    ...(sha256 ? [`SHA-256 of the sentences signed${a.signature?.typed ? ' and the typed name' : ''} (one per line, UTF-8): ${sha256}`] : []),
+    ...(sha256 ? [`SHA-256 of the sentences signed${a.signature?.intent ? ' and the intent line' : ''} (one per line, UTF-8): ${sha256}`] : []),
     '',
     'Sentences signed:',
   ];
@@ -450,7 +447,7 @@ export function inForce(proposals) {
 // One sign-off as the record keeps it: the reviewer's role, the account that pressed, and whom they pressed for.
 function signoff(proposal, r) {
   const a = proposal.approvals[r.accountId];
-  return { name: a.name ?? r.name, role: r.role, at: a.at, accountId: a.byId ?? r.accountId, ...(a.for ? { for: a.for } : {}), ...(a.via ? { via: a.via } : {}) };
+  return { name: a.name ?? r.name, role: r.role, at: a.at, accountId: a.byId ?? r.accountId, ...(a.for ? { for: a.for } : {}), ...(a.via ? { via: a.via } : {}), ...(a.signature ? { signature: a.signature } : {}) };
 }
 
 // Page versions written outside a proposal: newer than the last receipt and not the version any merge produced.
