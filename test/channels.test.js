@@ -3,9 +3,10 @@ import { createHmac } from 'node:crypto';
 
 const plain = {};
 const secrets = { channels: { signingSecret: 'test-signing-secret', siteUrl: 'https://x.atlassian.net' } };
+const kvsStore = { getSecret: async (k) => secrets[k], setSecret: async (k, v) => { secrets[k] = v; }, get: async (k) => plain[k] ?? null, set: async (k, v) => { plain[k] = v; }, delete: async (k) => { delete plain[k]; } };
+vi.mock('@forge/kvs', () => ({ default: kvsStore, kvs: kvsStore, WhereConditions: { beginsWith: (s) => s } }));
 vi.mock('@forge/api', () => ({
   default: { fetch: vi.fn(async () => ({ ok: true })) },
-  storage: { getSecret: async (k) => secrets[k], setSecret: async (k, v) => { secrets[k] = v; }, get: async (k) => plain[k] ?? null, set: async (k, v) => { plain[k] = v; }, delete: async (k) => { delete plain[k]; } },
   webTrigger: { getUrl: async () => 'https://trigger.example/x' },
 }));
 const { parseForm, toMarkdown, verifySlack, siteLink, notify } = await import('../src/channels.js');

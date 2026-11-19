@@ -15,7 +15,8 @@
     "check": "(cd static/panel && npx tsc --noEmit) && vitest run && npm run test:e2e"
   },
   "dependencies": {
-    "@forge/api": "^5.0.0",
+    "@forge/api": "^8.5.0",
+    "@forge/kvs": "^2.1.2",
     "@forge/resolver": "^1.6.0"
   },
   "devDependencies": {

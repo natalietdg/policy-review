@@ -88,11 +88,11 @@ const client = {
   requestJira: async () => ({ ok: true, status: 200, json: async () => ({ value: { flags: [] } }) }),
 };
 vi.mock('@forge/resolver', () => ({ default: class { define() {} getDefinitions() { return {}; } } }));
+const kvsStore = { query: () => ({ where: () => ({ limit: () => ({ getMany: async () => ({ results: [...store.entries()].filter(([k]) => k.startsWith('proposals:')).map(([key, value]) => ({ key, value })) }) }) }) }), get: async (k) => store.get(k) ?? null, set: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); }, getSecret: async (k) => store.get(`secret:${k}`) ?? null, setSecret: async (k, v) => { store.set(`secret:${k}`, v); } };
+vi.mock('@forge/kvs', () => ({ default: kvsStore, kvs: kvsStore, WhereConditions: { beginsWith: (s) => s } }));
 vi.mock('@forge/api', () => ({
   default: { asApp: () => client, asUser: () => client, fetch: vi.fn(async () => ({ ok: true })) },
   route: (strings, ...values) => strings.reduce((s, str, i) => s + str + (values[i] ?? ''), ''),
-  storage: { query: () => ({ where: () => ({ limit: () => ({ getMany: async () => ({ results: [...store.entries()].filter(([k]) => k.startsWith('proposals:')).map(([key, value]) => ({ key, value })) }) }) }) }), get: async (k) => store.get(k) ?? null, set: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); }, getSecret: async (k) => store.get(`secret:${k}`) ?? null, setSecret: async (k, v) => { store.set(`secret:${k}`, v); } },
-  startsWith: (s) => s,
   webTrigger: { getUrl: async () => 'https://trigger.example/x' },
 }));
 
