@@ -135,6 +135,7 @@ permissions:
     - write:comment:confluence
     - read:user:confluence
     - read:group:confluence
+    - write:content.restriction:confluence # page lock while under review; adding it is a major version
     - storage:app
     - read:jira-user
     - read:jira-work
