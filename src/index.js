@@ -627,37 +627,11 @@ async function writeMerge(p, page, by, client) {
 }
 // ---- Page lock (space setting): edit rights narrowed to the app and the proposers while a change is under review.
 // Needs write:content.restriction:confluence; without the upgrade the call fails and the lock records the error.
-async function appAccountId(client = api.asApp()) {
-  try { const res = await client.requestConfluence(route`/wiki/rest/api/user/current`); return res.ok ? (await res.json()).accountId ?? null : null; } catch { return null; }
-}
-async function editRestricted(pageId, client) {
-  const res = await client.requestConfluence(route`/wiki/rest/api/content/${pageId}/restriction/byOperation/update`);
-  if (!res.ok) return [];
-  const body = await res.json();
-  return (body.restrictions?.user?.results ?? []).map((u) => u.accountId).filter(Boolean);
-}
-async function syncLock(pageId, proposals, spaceId, client = api.asApp()) {
-  try {
-    const on = spaceId ? Boolean(await storage.get(lockOnKey(spaceId))) : false;
-    const lock = await storage.get(lockKey(pageId));
-    if (!on && !lock) return;
-    const live = lock && !lock.error ? lock : null;
-    const plan = lockPlan({ on, proposals, lock: live, appId: live ? null : await appAccountId(), before: live ? [] : await editRestricted(pageId, client) });
-    if (plan.action === 'lock') {
-      const res = await client.requestConfluence(route`/wiki/rest/api/content/${pageId}/restriction`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ results: [{ operation: 'update', restrictions: { user: { results: plan.users.map((accountId) => ({ accountId })) } } }] }) });
-      await storage.set(lockKey(pageId), res.ok ? { added: plan.added, at: new Date().toISOString() } : { error: `Confluence ${res.status} locking the page${res.status === 403 || res.status === 401 ? ' · the app needs its latest permissions approved by an admin' : ''}`, at: new Date().toISOString() });
-      if (res.ok) await record(pageId, { type: 'page locked', users: plan.users });
-    } else if (plan.action === 'unlock' || (!on && lock?.error)) {
-      // A removal that fails stays on the lock record, so the next event retries it instead of leaving the page locked silently.
-      const left = [];
-      for (const accountId of plan.remove ?? []) { const res = await client.requestConfluence(route`/wiki/rest/api/content/${pageId}/restriction/byOperation/update/user?accountId=${accountId}`, { method: 'DELETE' }); if (!res.ok && res.status !== 404) left.push(accountId); }
-      if (left.length) await storage.set(lockKey(pageId), { added: left, at: new Date().toISOString(), unlockError: `Confluence refused to unlock for ${left.length} ${left.length === 1 ? 'person' : 'people'}` });
-      else await storage.delete(lockKey(pageId));
-      if (plan.action === 'unlock') await record(pageId, { type: 'page unlocked', users: (plan.remove ?? []).filter((id) => !left.includes(id)) });
-    } else if (on && lock?.error && plan.action === 'none') {
-      await storage.delete(lockKey(pageId)); // retry the lock on the next event
-    }
-  } catch (e) { console.warn(`syncLock ${pageId}: ${e.message}`); }
+async function syncLock(pageId, proposals, spaceId) {
+  // Held until an admin approves write:content.restriction:confluence (a major version): the setting saves and says so.
+  const on = spaceId ? Boolean(await storage.get(lockOnKey(spaceId))) : false;
+  if (on && lockPlan({ on, proposals, lock: null, appId: 'app', before: [] }).action === 'lock') await storage.set(lockKey(pageId), { error: 'Locking needs the app’s new permission · a site admin approves the upgrade first', at: new Date().toISOString() });
+  else await storage.delete(lockKey(pageId));
 }
 async function syncLockAfter(pageId, changed, client = api.asUser()) {
   const proposals = (await readList(proposalsKey(pageId))).map((x) => (x.id === changed.id ? changed : x));
