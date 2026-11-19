@@ -14,7 +14,7 @@ The published page stays in force until every reviewer has signed off and the ef
 
 Every live sentence has a receipt showing who proposed it, who approved it, from what date and why. The receipt stays on the page even if the app is removed.
 
-Read-and-confirm apps record that people have read a page. Atlassian's native Approvals beta (Premium and Enterprise) approves a whole page. This app approves the exact sentences that changed before they take effect, and keeps the record per sentence.
+Read-and-confirm apps record that people have read a page. Confluence's own approvals (Premium and Enterprise) approve a whole page. AURA, Approval Path and AppFox approve pages or sections. This app approves the exact sentences that changed before they take effect, and keeps the record per sentence.
 
 ## Inspiration
 
@@ -58,7 +58,38 @@ The effective date apart from the approval. A merge approved in November and due
 
 Three things a judge can verify in Atlassian's own UI, not in a panel the app draws. Page history: the merged version carries the title, reason, approvers and effective date, next to hand-edited versions that say nothing. The refused press: reword the proposal, press the old Slack button, and it is refused. The Jira comment: every issue the page names gets one, quoting the change and asking the issue to confirm it still complies.
 
-What we add next to the apps we compared. Comala and AppFox bind approval to a page version. GitBook has change requests. Google Docs has Approvals. Confluence's own Approvals beta (July 2026) is page-level, and its behaviour when a page is edited after approval is not documented. This app approves the exact sentences that changed, keeps an earlier approval on record as stale after a reword, holds the change until its effective date, keeps a receipt per sentence, and tells the Jira issues a page names which sentence changed.
+## Where we differ from the apps already on the Marketplace
+
+Three listed apps do parts of this well, and a judge will find them in a minute. What each one claims, from its own listing (checked 2026-11-19):
+
+- **AURA Workflow & Approval for Confluence** copies "only the approved version … into the reader-facing space", freezes "owner, effective date and version" onto the published copy, records read confirmations per version, offers optional 2FA sign-off, and works on every plan. https://marketplace.atlassian.com/apps/1237745/aura-workflow-approval-for-confluence-page-publishing
+- **Approval Path for Confluence** runs "unlimited sequential or parallel steps", keeps "approved versions live while drafts evolve" and triggers "re-approval on change", approves from Slack or Rovo, and exports CSV audit records. https://marketplace.atlassian.com/apps/1226381/approval-path-for-confluence-document-approval-workflows
+- **AppFox Approvals for Confluence** has Section Approvals, which "send different parts of a page to different people or teams", plus expiry on edit and CSV export, on Free and Standard too. https://marketplace.atlassian.com/apps/1216387/approvals-for-confluence-page-review-sign-off
+
+Where this app differs, and only there:
+
+1. **The diff is sentence by sentence, built from Confluence's own draft.** The proposer edits the page as usual; the app lists the sentences that differ and the approver ticks each one. None of the three listings claims a sentence-level diff. AppFox's sections are parts of a page the owner marks out in advance, not the sentences that changed.
+2. **An approval is pinned to the exact wording, and a reword keeps it on record as earlier wording.** Approval Path also re-asks on change, so going stale is not ours alone. What is ours: the old approval stays visible with the sentences it signed, struck where they changed, and a tick on a sentence that did not change carries over.
+3. **The Jira issues a page names are asked "still complies".** On schedule and on publish each named issue gets a comment quoting the change and asking the issue to confirm it still complies; a Jira decision newer than the version in force flags the page. None of the three listings, nor Confluence's own approvals, claims a Jira loop.
+
+They do things this app does not. AURA keeps a separate reader space; Approval Path has sequential stages; AppFox and AURA have years of reviews. Comala Document Management has e-signatures with a one-time code from an authenticator app (https://support.appfire.com/space/CDMC/2192903044/E-signatures+(credentials)). Forge cannot ask a user to sign in again, so this app takes a typed name instead (below).
+
+## Against Confluence's own approvals
+
+From Atlassian's documentation, https://support.atlassian.com/confluence-cloud/docs/request-and-manage-approvals-in-confluence/ (checked 2026-11-19):
+
+| | Confluence approvals | Policy Approvals |
+|---|---|---|
+| Plans | "Premium and Enterprise plans" only | Any plan that runs Forge apps |
+| What is approved | The page | Each changed sentence, ticked one by one |
+| Required approvers | A space-admin list, "maximum of five" | A space list, required on every change, no fixed cap |
+| Before publishing | "new pages must have approval before publishing" when turned on | The live page stays in force; the change publishes on its effective date |
+| After an edit | Not stated in the doc | Earlier approval kept as earlier wording; unchanged ticks carry |
+| Diff | Not mentioned | Sentence diff from the page draft |
+| Record | An activity log; no export mentioned | Audit register CSV and an evidence pack with SHA-256 and a hash chain |
+| Jira | Not mentioned | Named issues asked "still complies" |
+
+If a team is on Premium and the wording, amount and date do not matter, Confluence's own approvals are free and good enough.
 
 ## What we learned
 
@@ -70,7 +101,7 @@ The third: Atlassian's mention-search request took twelve years and 993 votes (A
 
 ## What's next
 
-The first observed run of the hourly publish on the dev site. A tamper-evident hash chain over the audit register. Pages that link to a merged page marked "needs review", with their owners named. A word-level redline for boards, and the fix for the overlapping-word bug. Community posts 2 and 3: why approval binds to the revision, and the Jira side answering back.
+The first observed run of the hourly publish on the dev site. Pages that link to a merged page marked "needs review", with their owners named. A word-level redline for boards, and the fix for the overlapping-word bug. Community posts 2 and 3: why approval binds to the revision, and the Jira side answering back.
 
 ## What is real today
 
@@ -80,7 +111,11 @@ Built and deployed to the dev site:
 - The read gate before Approve, objections that block, approvals bound to the revision, reword that keeps approvals on record as stale, withdraw.
 - Merge that writes the page once with the version comment; the draft discarded after merge; the board flagging versions published outside a proposal.
 - A receipt per sentence, on the board, in the version comment and as a content property.
-- Must-read audience with due date and reminders.
+- Must-read audience with due date and reminders; a Confluence group stays a group and its members are kept as of each due date; on time or late per reader on screen, and Must read at each due date in the report.
+- A typed-name signature on approve, kept with the approval and inside the signed copy's SHA-256. Forge cannot force a re-login, so this is the intent statement the platform allows.
+- A control ID per page on every register and evidence-pack row; a hash chain over each page's audit records in Forge app storage, which page editors cannot reach, verified in the evidence pack ("chain verified · N records", or where it breaks).
+- Withdraw and cancel take a one-line reason, kept on the change, in the register and in the pack.
+- A space setting, "Lock the page while a change is under review", narrows edit rights to the app and the proposer. It needs one new Forge scope (write:content.restriction:confluence), so it works only after an admin approves the app's new permissions.
 - Slack post with the revision-bound Approve button, refused after a reword; Teams outbound; Slack pairing by code or member ID.
 - Rovo agent: draft a held proposal, sentence receipt; both over Rovo MCP.
 - Jira comment and issue property at merge; the Flora card with scheduled, published and cancelled states.
@@ -90,7 +125,6 @@ Built and deployed to the dev site:
 Planned:
 
 - The hourly publish job has been exercised against an in-memory site in tests; its first run on the dev site is still to be observed.
-- Hash chain over the audit register.
 - Linked pages marked "needs review" after a merge.
 - Word-level redline and the overlapping-word fix.
 
