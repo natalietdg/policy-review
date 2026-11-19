@@ -68,8 +68,8 @@ describe('withdraw and reword', () => {
     let p = base();
     for (const r of reviewers) p = approve(p, r, 't');
     const scheduled = { ...p, scheduled: { at: '2026-12-01', by: 'Priya', byId: 'priya' } };
-    const w = withdraw(scheduled, { at: '2026-11-14T09:00:00.000Z', by: 'Priya', byId: 'priya' });
-    expect(w.withdrawn).toEqual({ at: '2026-11-14T09:00:00.000Z', by: 'Priya', byId: 'priya' });
+    const w = withdraw(scheduled, { at: '2026-11-14T09:00:00.000Z', by: 'Priya', byId: 'priya', reason: 'Not needed' });
+    expect(w.withdrawn).toEqual({ at: '2026-11-14T09:00:00.000Z', by: 'Priya', byId: 'priya', reason: 'Not needed' });
     expect(w.scheduled).toBeNull();
     expect(w.approvals).toEqual(p.approvals);
     expect(reviewState(w).ready).toBe(false);
@@ -334,7 +334,7 @@ describe('round six', () => {
     const stuck = { ...base(), id: 'p2', authorId: 'dana', author: 'Dana Ong' };
     const objected = object({ ...base(), id: 'p3', authorId: 'dana', author: 'Dana Ong', reviewers: [reviewers[0]] }, reviewers[0], 'no', 't');
     const scheduled = { ...base(), id: 'p4', authorId: 'dana', scheduled: { at: '2027-01-01', by: 'x', byId: 'x' } };
-    const rows = sentBy([{ pageId: '1', title: 'P', proposals: [base(), stuck, objected, scheduled, withdraw({ ...base(), id: 'p5', authorId: 'dana' }, { at: 't', by: 'x', byId: 'x' })] }], 'dana');
+    const rows = sentBy([{ pageId: '1', title: 'P', proposals: [base(), stuck, objected, scheduled, withdraw({ ...base(), id: 'p5', authorId: 'dana' }, { at: 't', by: 'x', byId: 'x', reason: 'r' })] }], 'dana');
     expect(rows.map((r) => r.proposalId)).toEqual(['p2', 'p3', 'p4']);
     expect(rows[0]).toMatchObject({ stuck: 'you are an approver on it', state: 'waiting on Legal, HR' });
     expect(rows[1]).toMatchObject({ stuck: 'an objection stands', state: 'objection from Legal' });
@@ -359,7 +359,7 @@ describe('round six', () => {
     p = revise(p, [{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 70 per day.' }], 't');
     const text = signedCopy({ pageTitle: 'Expense policy', proposal: p, accountId: 'lim' });
     expect(text).toContain('Page: Expense policy');
-    expect(text).toContain('Revision: 1 (current is 2)');
+    expect(text).toContain('Version: 1 of the wording (current is 2)');
     expect(text).toContain('1. The allowance is RM 60 per day, or RM 90 in Singapore.');
     expect(text).toContain('Account id: lim');
     expect(text).toContain('Role: Legal');

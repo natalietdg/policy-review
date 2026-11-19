@@ -24,7 +24,11 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
 });
 
 // The proposer takes it back. Nothing else changes, so the record shows what was asked and who dropped it.
-export const withdraw = (proposal, { at, by, byId }) => ({ ...proposal, scheduled: null, withdrawn: { at, by, byId } });
+// A withdrawal and a cancelled publish each carry one line of why: the register and the pack quote it.
+const reasonOf = (reason) => { const r = String(reason ?? '').trim(); if (!r) throw new Error('Say why, in one line.'); return r; };
+export const withdraw = (proposal, { at, by, byId, reason }) => ({ ...proposal, scheduled: null, withdrawn: { at, by, byId, reason: reasonOf(reason) } });
+// Cancel a scheduled publish: the approvals stand, the cancel and its reason are kept.
+export const cancelSchedule = (proposal, { at, by, byId, reason }) => ({ ...proposal, scheduled: null, cancelled: [...(proposal.cancelled ?? []), { at, by, byId, was: proposal.scheduled?.at ?? null, reason: reasonOf(reason) }] });
 export const isOpen = (proposal) => !proposal.merged && !proposal.withdrawn;
 
 // Editing the wording makes a new revision. Approvals stay on the record, pinned to the revision they were given for,
@@ -196,11 +200,11 @@ export const objectionText = (proposal, accountId) => objectionNotes(proposal, a
 
 // Approving withdraws your own objection: the two are answers to the same question about this wording.
 // A delegate's press is recorded under the reviewer's slot, in the delegate's name, "for" the reviewer.
-export function approve(proposal, reviewer, at, by = null) {
+export function approve(proposal, reviewer, at, by = null, signature = null) {
   const objections = { ...(proposal.objections ?? {}) };
   delete objections[reviewer.accountId];
   const acting = by && by.accountId !== reviewer.accountId ? { name: by.name, byId: by.accountId, for: reviewer.name } : { name: reviewer.name, byId: reviewer.accountId };
-  return { ...proposal, objections, approvals: { ...proposal.approvals, [reviewer.accountId]: { ...acting, revision: proposal.revision, at } } };
+  return { ...proposal, objections, approvals: { ...proposal.approvals, [reviewer.accountId]: { ...acting, revision: proposal.revision, at, ...(signature?.typed ? { signature: { typed: signature.typed } } : {}) } } };
 }
 
 export function object(proposal, reviewer, reason, at) {
@@ -257,7 +261,9 @@ export function sentBy(pages, accountId) {
       const selfSlot = p.reviewers.length > 1 && pending.some((r) => r.accountId === accountId);
       const state = p.scheduled ? (p.scheduled.error ? 'publish stopped' : `publishes ${p.scheduled.at}`) : objected.length ? `objection from ${objected.map((r) => r.role || r.name).join(', ')}` : ready ? 'ready to publish' : `waiting on ${pending.map((r) => r.role || r.name).join(', ')}`;
       const stuck = !p.scheduled && (selfSlot || objected.length > 0) ? (selfSlot ? 'you are an approver on it' : 'an objection stands') : null;
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, state, stuck, publishesAt: p.scheduled && !p.scheduled.error ? p.scheduled.at : null, since: p.revisedAt ?? p.createdAt });
+      // Remind is the same nudge the report gives: only while someone else still has to answer.
+      const remindable = !p.scheduled && pending.length > 0 && !ready;
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, state, stuck, publishesAt: p.scheduled && !p.scheduled.error ? p.scheduled.at : null, since: p.revisedAt ?? p.createdAt, remindable, remindedAt: p.remindedAt ?? null });
     }
   }
   return rows.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
@@ -277,11 +283,18 @@ export function replaceEverywhere(pages, fromId, to, canEdit) {
   return { pages: out, replaced, skipped };
 }
 // The sentences an approver signed, one per line: the exact text the signed copy's SHA-256 is taken over.
+// A typed name signed at approval is the last line, so the hash covers who signed as well as what.
 export function signedSentences(proposal, accountId) {
   const a = proposal.approvals?.[accountId];
   const signed = a ? wordingAt(proposal, a.revision) : null;
-  return signed ? signed.map((c) => c.newText ?? '').join('\n') : null;
+  if (!signed) return null;
+  const lines = signed.map((c) => c.newText ?? '');
+  if (a.signature?.typed) lines.push(`Signed as: ${a.signature.typed}`);
+  return lines.join('\n');
 }
+// The typed name matches the account's display name, ignoring case and spacing. Forge cannot ask for a re-login.
+const normalName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+export const attestationMatches = (typed, name) => Boolean(normalName(name)) && normalName(typed) === normalName(name);
 // The approver's own copy of what they signed: the sentences of the wording they approved, word for word.
 export function signedCopy({ pageTitle, proposal, accountId, sha256 = null }) {
   const a = proposal.approvals?.[accountId];
@@ -291,13 +304,14 @@ export function signedCopy({ pageTitle, proposal, accountId, sha256 = null }) {
   const lines = [
     `Page: ${pageTitle}`,
     `Change: ${proposal.title} (${proposal.id})`,
-    `Revision: ${a.revision}${a.revision !== proposal.revision ? ` (current is ${proposal.revision})` : ''}`,
+    `Version: ${a.revision} of the wording${a.revision !== proposal.revision ? ` (current is ${proposal.revision})` : ''}`,
     `Approver: ${a.name}${a.for ? ` for ${a.for}` : ''}`,
     `Role: ${r?.role || 'none'}`,
     `Account id: ${a.byId ?? accountId}`,
     `Approved at: ${a.at}${a.via === 'slack' ? ' (from Slack)' : ''}`,
+    `Signed as: ${a.signature?.typed ? `${a.signature.typed} (typed at approval)` : 'no typed name'}`,
     `Published as: ${proposal.merged && a.revision === proposal.revision ? `page version ${proposal.merged.version}` : 'not published yet'}`,
-    ...(sha256 ? [`SHA-256 of the sentences signed (one per line, UTF-8): ${sha256}`] : []),
+    ...(sha256 ? [`SHA-256 of the sentences signed${a.signature?.typed ? ' and the typed name' : ''} (one per line, UTF-8): ${sha256}`] : []),
     '',
     'Sentences signed:',
   ];
@@ -317,9 +331,11 @@ export function swapInList(list, fromId, to) {
   return list.map((r) => (r.accountId === fromId ? { ...r, accountId: to.accountId, name: to.name } : r));
 }
 // Must read as of the due date: the list on that day and each person's verdict, written once and never rewritten.
-export function mustReadSnapshot({ audience, acks, version, dueDate, takenAt }) {
+// Groups are kept with the members they had that day; a group that could not be read is marked, never shown as empty.
+export function mustReadSnapshot({ audience, acks, version, dueDate, takenAt, groups = [] }) {
   return {
     dueDate, version, takenAt,
+    groups: groups.map((g) => ({ id: g.id, name: g.name, members: (g.members ?? []).map((m) => m.accountId), read: Array.isArray(g.members) })),
     people: audience.map((p) => {
       const ack = acks?.[p.accountId];
       // A later read of a newer version keeps the earlier one in history; any read of this version by the date counts.
@@ -516,4 +532,99 @@ export function compareReceipts(stored, onPage) {
   const ours = new Map(stored.map((r) => [r.id, key(r)]));
   const differing = [...new Set([...ours.keys(), ...theirs.keys()])].filter((id) => ours.get(id) !== theirs.get(id));
   return { state: differing.length ? 'mismatch' : 'match', differing };
+}
+
+// ---- Round 9: the record says what it knows, and only that.
+// The receipts property against the app's copy. No receipts anywhere is "none", not a match; a failed read is unknown.
+export function receiptsPropertyState({ stored, ok, property }) {
+  if (!ok) return { state: 'unknown', differing: [] };
+  if (!property) return { state: stored.length ? 'missing' : 'none', differing: [] };
+  return compareReceipts(stored, property.value?.receipts ?? null);
+}
+export function receiptsCheckText(check) {
+  return {
+    match: 'the copy on the page matches the app record',
+    mismatch: `the copy on the page differs from the app record: ${(check.differing ?? []).join(', ')}`,
+    missing: 'no copy on the page',
+    unknown: 'couldn’t read the copy on the page',
+    none: 'no receipts yet',
+  }[check.state] ?? check.state;
+}
+// The rail's warnings: edited receipts and versions published outside are separate facts and both show.
+export const railWarnings = ({ receiptsCheck, outside }) => ({ receipts: receiptsCheck?.state === 'mismatch' ? receiptsCheck.differing : null, outside: outside ?? [] });
+// A version with no receipt: before the first receipt the app was not tracking yet; after it, someone edited around the app.
+export function unrecordedVersionLabel(version, receiptVersions) {
+  const first = receiptVersions.length ? Math.min(...receiptVersions) : Infinity;
+  return version > first ? 'edited outside the app, no receipt' : 'no receipt on record (before tracking)';
+}
+// Overdue Must read: amber for the first week past the date, red after.
+export function overdueTone(dueDate, today) {
+  if (!dueDate || dueDate >= today) return null;
+  const days = Math.round((Date.parse(today) - Date.parse(dueDate)) / 86400000);
+  const real = (d) => { const t = Date.parse(d); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d.slice(0, 10); };
+  if (!real(dueDate) || !real(today)) return null; // an impossible date (Feb 30) is not an overdue one
+  return days <= 7 ? 'warn' : 'error';
+}
+// One reader against the version in force and the due date.
+export function mustReadState(ack, version, due, today) {
+  const read = ack?.version === version;
+  if (read) return !due ? 'read' : ack.at.slice(0, 10) > due ? 'read late' : 'read on time';
+  return due && due < today ? 'not read · overdue' : 'not read';
+}
+// The newest edit to the Must read people after the list was first set; null when it never changed.
+export function mustReadChange(log) {
+  const edits = (log ?? []).filter((e) => e.added?.length || e.removed?.length);
+  return edits.length > 1 ? edits[edits.length - 1] : null;
+}
+// Whether a register row belongs in a dated file. The version in force always does; live Must read only when the
+// period includes today; any other undated row is current state and stays out.
+export function keepInPeriod({ type, at }, { from, to }, today) {
+  if (!from && !to) return true;
+  if (type === 'version') return true;
+  const day = type === 'must read' ? today : (at ?? '').slice(0, 10);
+  if (!day) return false;
+  return (!from || day >= from) && (!to || day <= to);
+}
+// Must read at each due date across pages, newest first: on time, and who had not read by then.
+export function dueDateResults(items) {
+  return (items ?? []).map(({ pageId, pageTitle, snapshot: s }) => ({ pageId, pageTitle, dueDate: s.dueDate, version: s.version, total: s.people.length, onTime: s.people.filter((p) => p.state === 'read on time').length, notRead: s.people.filter((p) => p.state !== 'read on time').map((p) => p.name), groups: s.groups ?? [] }))
+    .sort((a, b) => (a.dueDate < b.dueDate ? 1 : a.dueDate > b.dueDate ? -1 : 0));
+}
+// Named people plus the members of each group, once each; a group read that failed adds nobody.
+export function effectiveAudience(named, groups) {
+  const out = [...(named ?? [])];
+  const seen = new Set(out.map((p) => p.accountId));
+  for (const g of groups ?? []) for (const m of g.members ?? []) if (!seen.has(m.accountId)) { seen.add(m.accountId); out.push({ accountId: m.accountId, name: m.name, via: g.name }); }
+  return out;
+}
+// The audit chain: each record carries the hash of the one before it, so an edit, a removal or a reorder breaks the
+// chain at that record. `sha256` is passed in (node crypto on the server, Web Crypto in the browser) and may be async.
+const chainBody = (r) => JSON.stringify({ n: r.n, prev: r.prev, entry: r.entry });
+export async function chainAppend(chain, entry, sha256) {
+  const last = chain[chain.length - 1];
+  const record = { n: (last?.n ?? 0) + 1, prev: last?.hash ?? null, entry };
+  return [...chain, { ...record, hash: await sha256(chainBody(record)) }];
+}
+export async function verifyChain(chain, sha256) {
+  const list = chain ?? [];
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    const prev = i ? list[i - 1].hash : null;
+    if (r.n !== i + 1 || r.prev !== prev || r.hash !== await sha256(chainBody(r))) return { ok: false, count: list.length, brokenAt: i + 1 };
+  }
+  return { ok: true, count: list.length, brokenAt: null };
+}
+// Page lock while a change is under review: only the app and the open changes' proposers keep edit rights, so nobody
+// publishes around the review. Unlock removes only the people the lock added. No app account: never lock (it would
+// lock the app out of its own publish).
+export function lockPlan({ on, proposals, lock, appId, before }) {
+  const open = proposals.filter((p) => isOpen(p) && !p.held);
+  const wanted = on && open.length > 0;
+  if (wanted && !lock) {
+    if (!appId) return { action: 'none' };
+    const users = [...new Set([appId, ...open.map((p) => p.authorId).filter((id) => id && id !== 'rovo')])];
+    return { action: 'lock', users, added: users.filter((id) => !(before ?? []).includes(id)) };
+  }
+  if (!wanted && lock) return { action: 'unlock', remove: lock.added ?? [] };
+  return { action: 'none' };
 }
