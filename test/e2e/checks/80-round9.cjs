@@ -2,7 +2,8 @@
 const col = (line, k) => line.split('","')[k];
 const pack = async ({ download }) => (await download('.rail button:has-text("Download evidence pack")')).body.split('\n');
 const register = async ({ download }) => (await download('.rail button:has-text("Download CSV")')).body.split('\n');
-const signAs = async (page, name) => page.locator('.sign-input:visible').first().fill(name);
+// RFC 6238 from the secret the setup screen shows; offset in 30-second steps from now.
+const code = (secret, offset) => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = '', out = []; for (const ch of secret) bits += A.indexOf(ch).toString(2).padStart(5, '0'); for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2)); const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + offset)); const h = require('crypto').createHmac('sha1', Buffer.from(out)).update(msg).digest(); const o = h[19] & 15; return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0'); };
 const tickLast = async (page) => { await page.locator('#change-1 .verdict-ok').click(); await page.waitForTimeout(150); };
 const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 
@@ -93,27 +94,47 @@ module.exports = [
     expect.includes(await toast(), 'Reminded', 'toast');
     expect.includes(await page.locator('table.sent').innerText(), 'reminded', 'row after');
   } },
-  { name: 'round 9 · D14 · Marcus · Approve fully on screen at 390 after the tick', path: 'demo', viewports: ['390'], run: async ({ page, expect }) => {
+  { name: 'round 9 · D14 · Marcus · Approve fully on screen at 390 after the tick', path: 'demo', viewports: ['390', '844x390'], run: async ({ page, expect }) => {
     await tickLast(page);
-    const r = await page.evaluate(() => { const b = [...document.querySelectorAll('.rail button')].find((x) => x.textContent === 'Approve this wording'); const i = document.querySelector('.sign-input').getBoundingClientRect(); const box = b.getBoundingClientRect(); return { top: box.top, bottom: box.bottom, input: i.top, h: innerHeight }; });
-    expect.atLeast(r.top, 0, 'button top'); expect.atMost(r.bottom, r.h, 'button bottom'); expect.atLeast(r.input, 0, 'signature field on screen');
+    const r = await page.evaluate(() => { const b = [...document.querySelectorAll('.rail button')].find((x) => x.textContent === 'Approve this wording'); const box = b.getBoundingClientRect(); return { top: box.top, bottom: box.bottom, h: innerHeight }; });
+    expect.atLeast(r.top, 0, 'button top'); expect.atMost(r.bottom, r.h, 'button bottom');
   } },
   { name: 'round 9 · D15 · Dana · usual approvers linked from the report', path: 'demo&report', run: async ({ page, click, expect }) => {
     await click('button.usual-link'); await page.waitForTimeout(150);
     expect.equal(await page.locator('.rail-block.usual').count(), 1, 'usual block shown');
   } },
   // ---- E · switch reasons
-  { name: 'round 9 · E16 · Farah · typed-name signature gates Approve and lands in the copy', path: 'demo', run: async ({ page, toast, download, expect }) => {
+  { name: 'round 9 · E16 · Farah · signing code: set up by QR, then intent line and code sign the approval', path: 'demo&signing', viewports: ['1280', '390'], run: async ({ page, click, toast, expect }) => {
     await tickLast(page);
     const approve = page.locator('.rail button:text-is("Approve this wording")');
-    expect.true(await approve.isDisabled(), 'disabled with no name');
-    await signAs(page, 'Dana'); expect.true(await approve.isDisabled(), 'disabled with part of the name');
-    await signAs(page, '  dana   ong '); expect.true(!(await approve.isDisabled()), 'enabled with the name');
-    await approve.click(); await page.waitForTimeout(150);
-    expect.includes(await toast(), 'Approved', 'toast');
+    expect.true(await approve.isDisabled(), 'disabled before setup');
+    await click('.rail button:has-text("Set up your signing code")');
+    expect.equal(await page.locator('.rail-block.signing svg.qr').count(), 1, 'QR drawn in the page');
+    const secret = (await page.locator('.signing-secret').innerText()).replace(/\s+/g, '');
+    await page.locator('.rail-block.signing .code-input').fill('000000'); await click('.rail-block.signing button:has-text("Validate")');
+    expect.includes(await page.locator('.rail-block.signing .error').innerText(), 'not right', 'wrong code refused');
+    const first = code(secret, 0);
+    await page.locator('.rail-block.signing .code-input').fill(first); await click('.rail-block.signing button:has-text("Validate")');
+    expect.includes(await toast(), 'Signing code set up', 'setup toast');
+    expect.equal(await page.locator('.signing-secret').count(), 0, 'secret not shown again');
+    await click('.topbar .tab:has-text("Raise the support fee")');
+    expect.true(await approve.isDisabled(), 'disabled with no code');
+    await page.locator('.rail .intent-check').check();
+    expect.includes(await page.locator('.rail .intent').innerText(), 'I approve this wording as HR', 'intent line');
+    await page.locator('.rail .code-input').fill(first);
+    await approve.click(); await page.waitForTimeout(200);
+    expect.includes(await page.locator('.rail').innerText(), 'already used', 'the setup code cannot sign again');
+    await page.locator('.rail .code-input').fill(code(secret, 1));
+    await approve.click(); await page.waitForTimeout(200);
+    expect.includes(await toast(), 'Approved', 'approved with the next code');
     const copies = page.locator('.rail button.signed-copy');
     let body = ''; for (let i = 0; i < await copies.count(); i++) { const d = await Promise.all([page.waitForEvent('download'), copies.nth(i).click()]); const t = require('fs').readFileSync(await d[0].path(), 'utf8'); if (t.includes('Approver: Dana Ong')) body = t; }
-    expect.includes(body, 'Signed as: dana   ong (typed at approval)', 'copy'); expect.includes(body, 'and the typed name', 'hash label');
+    expect.includes(body, 'Signed: with signing code · “I approve this wording as HR”', 'copy'); expect.includes(body, 'and the intent line', 'hash label');
+  } },
+  { name: 'round 9 · E16 · without the space setting Approve needs no code', path: 'demo', run: async ({ page, expect }) => {
+    await tickLast(page);
+    expect.equal(await page.locator('.rail .code-input').count(), 0, 'no code field');
+    expect.true(!(await page.locator('.rail button:text-is("Approve this wording")').isDisabled()), 'enabled');
   } },
   { name: 'round 9 · E18 · Grace · Must read at each due date on screen', path: 'demo&report', viewports: ['1280', '390'], run: async ({ text, expect }) => {
     const t = await text('table.due-results');

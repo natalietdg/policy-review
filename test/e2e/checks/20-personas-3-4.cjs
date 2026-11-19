@@ -13,11 +13,10 @@ const mustReadBlock = (page) => page.locator('.rail-block', { has: page.locator(
 const pickerFor = (page, label) => page.locator('.picker', { has: page.locator(`button:text-is("${label}")`) });
 // Dana has ticked sentence 1; this ticks sentence 2, so every sentence has a verdict.
 const tickLast = async (page) => { await page.locator('#change-1 .verdict-ok').click(); await page.waitForTimeout(150); };
-const approveAll = async (page) => { await tickLast(page); await signAs(page); await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(200); };
+const approveAll = async (page) => { await tickLast(page); await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(200); };
 const inView = (page, sel) => page.evaluate((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? r.top >= -1 && r.top < window.innerHeight : false; }, sel);
 const waitInView = (page, sel) => page.waitForFunction((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r && r.top >= -1 && r.top < window.innerHeight; }, sel, { timeout: 2500 }).then(() => true, () => false);
 
-const signAs = async (page) => { const i = page.locator('.sign-input:visible').first(); if (await i.count()) await i.fill((await i.getAttribute('placeholder')).split(' · ').pop()); };
 module.exports = [
   // ---- Round three · auditor
   {
@@ -85,7 +84,7 @@ module.exports = [
       await click('button:text-is("Next")');
       await click('button:text-is("Send for approval")');
       for (let i = 0; i < 2; i++) { await page.locator('.verdict-ok').first().click(); await page.waitForTimeout(150); }
-      await signAs(page); await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(200);
+      await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(200);
       await click('.modes .tab:text-is("Current")');
       const { body } = await download('button:text-is("Download CSV")');
       const self = rowsOf(body, 'approval').filter((r) => r.includes('Training fee and the support fee'));
@@ -698,7 +697,7 @@ module.exports = [
     path: 'demo', viewports: ALL,
     run: async ({ page, expect }) => {
       await tickLast(page);
-      await signAs(page); await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(150);
+      await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(150);
       const pos = await page.evaluate(() => { const d = document.querySelector('.done-line').getBoundingClientRect(); const s = document.querySelector('.strip').getBoundingClientRect(); return { top: d.top, bottom: d.bottom, strip: Math.max(0, s.bottom), h: window.innerHeight }; });
       expect.atLeast(pos.top, pos.strip, 'done line top against the strip bottom');
       expect.atLeast(pos.top, pos.h / 2, 'done line in the lower half');
@@ -728,7 +727,7 @@ module.exports = [
     run: async ({ page, text, expect }) => {
       await tickLast(page);
       expect.equal(await text('.strip-approve'), 'Go to approve', 'strip link before approving');
-      await signAs(page); await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(150);
+      await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(150);
       expect.equal(await page.locator('.strip-approve').count(), 0, 'strip link after approving');
     },
   },

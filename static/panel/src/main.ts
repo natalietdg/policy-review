@@ -2,7 +2,17 @@
 // reviewed; approvals bind to the exact wording; the merge writes the page once, with a receipt and an effective date.
 // Rule for every screen: the context for the next action is already there on arrival.
 import './panel.css';
-import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, attestationMatches as attestationMatchesUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped } from '../../../src/proposals.js';
+import qrcode from 'qrcode-generator';
+import { intentLine as intentLineUntyped, verifyCode as verifyCodeUntyped, base32Encode as base32EncodeUntyped, otpauthUri as otpauthUriUntyped, SIGN_ERRORS } from '../../../src/signing.js';
+const intentLine = intentLineUntyped as (r: { role: string; name: string }) => string;
+type Hmac = (key: Uint8Array, msg: Uint8Array) => Promise<Uint8Array>;
+const verifyCode = verifyCodeUntyped as (a: { secret: string | null; code: string; now: number; lastStep: number | null }, hmac: Hmac) => Promise<{ ok: boolean; step?: number; reason?: string }>;
+const base32Encode = base32EncodeUntyped as (b: Uint8Array) => string;
+const otpauthUri = otpauthUriUntyped as (a: { secret: string; account: string; issuer: string }) => string;
+const signErrors = SIGN_ERRORS as Record<string, string>;
+// Web Crypto HMAC-SHA1, for the demo's own check; the live check runs on the server.
+const hmacSha1: Hmac = async (key, msg) => new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', key as BufferSource, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']), msg as BufferSource));
+import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped } from '../../../src/proposals.js';
 type Check = NonNullable<Data['receiptsCheck']>;
 const railWarnings = railWarningsUntyped as (a: { receiptsCheck: Data['receiptsCheck'] | undefined; outside: Outside[] }) => { receipts: string[] | null; outside: Outside[] };
 const receiptsCheckText = receiptsCheckTextUntyped as (c: Check) => string;
@@ -11,7 +21,6 @@ const overdueTone = overdueToneUntyped as (dueDate: string | null, today: string
 const mustReadState = mustReadStateUntyped as (ack: Ack | undefined, version: number, due: string | null, today: string) => string;
 const mustReadChange = mustReadChangeUntyped as (log: AudienceLogEntry[] | undefined) => AudienceLogEntry | null;
 const keepInPeriod = keepInPeriodUntyped as (row: { type: string; at: string }, range: { from: string; to: string }, today: string) => boolean;
-const attestationMatches = attestationMatchesUntyped as (typed: string, name: string) => boolean;
 interface DueItem { pageId: string; pageTitle: string; snapshot: MustReadSnapshot }
 interface DueResult { pageId: string; pageTitle: string; dueDate: string; version: number; total: number; onTime: number; notRead: string[]; groups: { name: string; members: string[]; read: boolean }[] }
 const dueDateResults = dueDateResultsUntyped as (items: DueItem[]) => DueResult[];
@@ -68,9 +77,9 @@ interface Change { oldText: string | null; newText: string; after?: string; occu
 interface Clash { proposalId: string; title: string; sentence: string; kept?: string }
 // The page's publish queue, in the order the app will write it.
 interface QueueItem { proposalId: string; title: string; effectiveDate: string; position: number }
-interface Approval { name: string; revision: number; at: string; via?: string; byId?: string; for?: string; signature?: { typed: string } }
+interface Approval { name: string; revision: number; at: string; via?: string; byId?: string; for?: string; signature?: { method: string; intent: string } }
 interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string; reason?: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; withdrawn?: { at: string; by: string; byId: string; reason?: string } | null; required?: Reviewer[] }
-interface Signoff { name: string; role: string; at: string; via?: string; accountId?: string; for?: string }
+interface Signoff { name: string; role: string; at: string; via?: string; accountId?: string; for?: string; signature?: { method: string; intent: string } }
 interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; approvedBy: Signoff[]; mergedBy: string; mergedById?: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string; reviewedBy?: { name: string; role: string; at: string }[]; revision?: number }
 // One edit to the Must read list or its date, as the backend logs it.
 // Must read as of a due date, written once by the hourly job; the register keeps every row of it.
@@ -84,7 +93,7 @@ interface Person { accountId: string; name: string }
 interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
 // The version in force and the sign-offs that put it there; null when the page has no merge on record.
 interface InForce { version: number; approvals: Signoff[]; effectiveDate: string | null; title: string }
-interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null; receiptsCheck?: { state: 'match' | 'mismatch' | 'missing' | 'unknown' | 'none'; differing: string[] } | null; controlId?: string | null; audienceGroups?: Group[]; lock?: { on: boolean; locked: boolean; error: string | null } }
+interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null; receiptsCheck?: { state: 'match' | 'mismatch' | 'missing' | 'unknown' | 'none'; differing: string[] } | null; controlId?: string | null; audienceGroups?: Group[]; lock?: { on: boolean; locked: boolean; error: string | null }; signing?: { required: boolean; state: 'none' | 'active' | 'expired'; expires: string | null } }
 // A page version written outside a proposal: no receipt, no sign-offs, so the board says so.
 interface Outside { version: number; by: string; at: string; message?: string }
 type Notify = { type: 'issue'; key: string } | { type: 'user'; accountId: string; name: string }
@@ -104,6 +113,9 @@ let data: Data | null = null;
 // Surfaces: the byline popup (a summary that opens the board) and the board itself (a global page the app owns).
 let surface: 'popup' | 'board' | 'admin' = 'board';
 let integrity: Outside[] = []; // versions published outside a proposal, newest first
+let signingSetupOpen = false; // the signing-code setup is unfolded on Current
+// The demo's signing code: a secret made in the browser and checked with Web Crypto; live, both stay on the server.
+const demoSigning: { state: 'none' | 'active' | 'expired'; secret: string | null; lastStep: number | null } = { state: 'none', secret: null, lastStep: null };
 let chainCheck: ChainCheck | null = null; // the page's audit chain re-hashed; null: not read
 let demoChain: ChainRecord[] = []; // the demo page's chain, built in the browser
 // The demo's chain: one record per receipt, approval and the October due date, as the server writes them.
@@ -328,6 +340,7 @@ async function load(): Promise<void> {
     // Integrity states the demo cannot reach on its own: edited receipts, a version published outside, a failed read.
     if (params.has('receiptsedited')) DEMO.receiptsCheck = { state: 'mismatch', differing: ['1-2:0'] };
     if (params.has('propertyunknown')) DEMO.receiptsCheck = { state: 'unknown', differing: [] };
+    if (params.has('signing')) DEMO.signing = { required: true, state: 'none', expires: null };
     if (params.has('outside')) integrity = [{ version: 6, by: 'Sam Lee', at: '2026-08-01T09:00:00.000Z', message: 'Fixed a typo' }];
     if (params.has('mine')) { const p = DEMO.proposals[0]; p.authorId = DEMO.me.accountId; p.author = DEMO.me.displayName; p.stale = true; p.baseVersion = 6; delete p.verdicts?.dana; p.clashes = [{ proposalId: '1-5', title: 'Answer disputed invoices within 10 days', sentence: 'The support fee is RM 40 per seat a month.' }]; }
     restoreDemoState();
@@ -352,7 +365,7 @@ async function load(): Promise<void> {
   try { await (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.theme?.enable(); } catch { /* older host: the light fallbacks stand */ }
   const context = (await getContext()) as { localId?: string; siteUrl?: string; extension?: { type?: string; content?: { id?: string }; space?: { id?: string } } };
   siteUrl = context.siteUrl ?? '';
-  if (context.extension?.type === 'confluence:globalSettings') { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Channels'), channelsAdmin(), el('h2', undefined, 'Sample page'), seedButton()); return; }
+  if (context.extension?.type === 'confluence:globalSettings') { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Channels'), channelsAdmin(), el('h2', undefined, 'Signing codes'), signingAdmin(), el('h2', undefined, 'Sample page'), seedButton()); return; }
   const m = /extension\/([^/]+)\/([^/]+)\//.exec(context.localId ?? '');
   if (m) appPath = `/wiki/apps/${m[1]}/${m[2]}`;
   pageId = context.extension?.content?.id ?? '';
@@ -903,7 +916,7 @@ function boardView(): HTMLElement[] {
   } else if (boardMode.kind === 'propose') {
     rail.append(...proposeRail());
   } else {
-    rail.append(readReceipts(), decisionsBlock(), audienceBlock(), periodicBlock(), usualBlock(), exportBlock(), channelsMine());
+    rail.append(readReceipts(), decisionsBlock(), audienceBlock(), periodicBlock(), usualBlock(), exportBlock(), signingBlock(), channelsMine());
   }
   board.append(rail);
   return [board];
@@ -1118,6 +1131,15 @@ function usualBlock(): HTMLElement {
   });
   lockBox.append(lk, document.createTextNode(' Lock the page while a change is under review'));
   block.append(lockBox);
+  // Signing codes for the space: every approval here then takes the intent line and a code from the approver's app.
+  const signBox = el('label', 'small signing-toggle'); const sg = el('input'); sg.type = 'checkbox'; sg.checked = Boolean(data!.signing?.required);
+  sg.addEventListener('change', async () => {
+    if (!demo()) { const res = (await invoke('signingSpace', { pageId, on: sg.checked })) as { error?: string; required?: boolean }; if (res.error) { note.textContent = res.error; sg.checked = !sg.checked; return; } }
+    data!.signing = { state: data!.signing?.state ?? 'none', expires: data!.signing?.expires ?? null, required: sg.checked };
+    say(sg.checked ? 'Approvals in this space need a signing code' : 'Approvals in this space need no signing code'); render();
+  });
+  signBox.append(sg, document.createTextNode(' Approvals need a signing code'));
+  block.append(signBox);
   if (lock.on) block.append(el('p', lock.error ? 'small warn-text' : 'small muted', lock.error ?? (lock.locked ? 'Locked now · only the app and the proposer can edit' : 'Not locked · nothing under review')));
   const saveRow = el('div', 'compose-actions'); saveRow.style.display = usualDraft || requiredDraft !== null ? '' : 'none';
   saveRow.append(button('Save usual approvers', async () => {
@@ -1174,7 +1196,7 @@ function registerRows(d: Data, outside: Outside[]): string[][] {
   const rows: string[][] = [];
   const title = d.page.title;
   const stateOf = (p: Proposal): string => (p.merged ? 'published' : p.withdrawn ? 'withdrawn' : p.scheduled ? (p.scheduled.error ? 'publish stopped' : 'scheduled') : p.held ? 'draft' : 'open');
-  const signed = (a: Signoff): string => `${a.name}${a.for ? ` for ${a.for}` : ''} (${a.role}, ${a.accountId ?? ''}, ${a.at}${a.via === 'slack' ? ', from Slack' : ''})`;
+  const signed = (a: Signoff): string => `${a.name}${a.for ? ` for ${a.for}` : ''} (${a.role}, ${a.accountId ?? ''}, ${a.at}${a.via === 'slack' ? ', from Slack' : ''}${a.signature ? `, signed with ${a.signature.method}: ${a.signature.intent}` : ''})`;
   const f = d.inForce;
   if (f && f.version === d.page.version) { const rec = d.receipts.find((r) => r.version === f.version); rows.push(['version', title, String(f.version), rec?.proposalId ?? '', rec?.revision ? String(rec.revision) : '', f.title, '', '', '', rec?.proposedBy ?? '', f.approvals.map(signed).join('; '), rec ? `${rec.mergedBy}${rec.mergedById ? ` (${rec.mergedById})` : ''}` : '', rec?.mergedAt ?? '', f.effectiveDate ?? 'on publish', '', '', '', rec?.mergedAt ?? '', 'in force']); }
   for (const o of outside) rows.push(['outside', title, String(o.version), '', '', o.message ?? '', 'published without approval', '', '', '', '', o.by, o.at, '', '', '', '', o.at, 'in history']);
@@ -1187,7 +1209,7 @@ function registerRows(d: Data, outside: Outside[]): string[][] {
     for (const c of p.cancelled ?? []) rows.push(['publish cancelled', title, String(p.baseVersion), p.id, String(p.revision), p.title, `was to publish ${c.was}${c.reason ? ` · ${c.reason}` : ''}`, '', '', p.author, '', '', '', c.was, `${c.by} (${c.byId})`, '', '', c.at, state]);
     for (const [id, a] of Object.entries(p.approvals)) {
       const self = p.authorId === id && p.reviewers.length === 1;
-      rows.push(['approval', title, String(p.baseVersion), p.id, String(a.revision), p.title, `wording ${a.revision}${a.revision !== p.revision ? ' (earlier)' : ''}${a.via === 'slack' ? ' · from Slack' : ''}${a.for ? ` · by ${a.name} for ${a.for}` : ''}${self ? ' · self-approved · sole approver' : ''}`, (wordingAt(p, a.revision) ?? []).map((c) => c.newText).join(' | '), '', p.author, a.for ? `${a.name} (${a.byId ?? ''}) for ${roleFor(id)}` : roleFor(id), '', '', '', roleFor(id), '', '', a.at, state]);
+      rows.push(['approval', title, String(p.baseVersion), p.id, String(a.revision), p.title, `wording ${a.revision}${a.revision !== p.revision ? ' (earlier)' : ''}${a.via === 'slack' ? ' · from Slack' : ''}${a.for ? ` · by ${a.name} for ${a.for}` : ''}${self ? ' · self-approved · sole approver' : ''}${a.signature ? ` · signed with ${a.signature.method}: ${a.signature.intent}` : ''}`, (wordingAt(p, a.revision) ?? []).map((c) => c.newText).join(' | '), '', p.author, a.for ? `${a.name} (${a.byId ?? ''}) for ${roleFor(id)}` : roleFor(id), '', '', '', roleFor(id), '', '', a.at, state]);
     }
     for (const [id, o] of Object.entries(p.objections ?? {})) rows.push(['objection', title, String(p.baseVersion), p.id, String(p.revision), p.title, o.reason, '', '', p.author, '', '', '', '', roleFor(id), '', '', o.at, state]);
     for (const [id, v] of Object.entries(p.verdicts ?? {})) for (const [i, sv] of Object.entries(v.sentences)) if (sv.verdict === 'wording' || sv.verdict === 'no') rows.push([sv.verdict === 'wording' ? 'suggestion' : 'objection', title, String(p.baseVersion), p.id, String(v.revision), p.title, sv.verdict === 'wording' ? sv.wording ?? '' : sv.reason ?? 'not this', p.changes[Number(i)]?.newText ?? '', '', p.author, '', '', '', '', roleFor(id), '', '', sv.at, state]);
@@ -1362,6 +1384,61 @@ function seedButton(): HTMLElement {
   }, 'button'), note);
   return box;
 }
+// The QR for an otpauth URI, drawn as SVG squares: no image service, nothing leaves the page.
+function qrSvg(text: string): SVGSVGElement {
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(), ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `-2 -2 ${n + 4} ${n + 4}`); svg.setAttribute('class', 'qr'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'QR code for your authenticator app');
+  const bg = document.createElementNS(ns, 'rect'); bg.setAttribute('x', '-2'); bg.setAttribute('y', '-2'); bg.setAttribute('width', String(n + 4)); bg.setAttribute('height', String(n + 4)); bg.setAttribute('fill', '#fff'); svg.append(bg);
+  let d = ''; for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
+  const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); path.setAttribute('fill', '#000'); svg.append(path);
+  return svg;
+}
+// Your signing code: set up once by scanning a QR into an authenticator app, then a six-digit code signs each approval.
+let signingSetup: { uri: string; secret: string } | null = null;
+function signingBlock(): HTMLElement {
+  const block = el('div', 'rail-block signing');
+  const state = demo() ? demoSigning.state : data!.signing?.state ?? 'none';
+  block.append(el('p', 'label', 'Your signing code'));
+  block.append(el('p', 'small', state === 'active' ? `Set up · approvals that need a code take the one from your authenticator app${data!.signing?.expires ? ` · expires ${longDate(data!.signing.expires)}` : ''}` : state === 'expired' ? 'Expired · set it up again' : data!.signing?.required ? 'Not set up · approvals on this page need one' : 'Not set up'));
+  const note = el('p', 'small error');
+  if (!signingSetupOpen) { block.append(button(state === 'active' ? 'Set up again' : 'Set up your signing code', () => { signingSetupOpen = true; signingSetup = null; render(); }, 'link')); return block; }
+  if (!signingSetup) {
+    if (demo()) { const secret = base32Encode(crypto.getRandomValues(new Uint8Array(20))); signingSetup = { secret, uri: otpauthUri({ secret, account: data!.me.displayName, issuer: APP_NAME }) }; }
+    else { block.append(el('p', 'small muted', 'Making your code…')); void (invoke('signingStart') as Promise<{ uri: string; secret: string; error?: string }>).then((r) => { if (!r.error) signingSetup = r; render(); }); return block; }
+  }
+  block.append(el('p', 'small', 'Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password), then type the code it shows.'), qrSvg(signingSetup.uri));
+  const key = el('p', 'small muted signing-secret', signingSetup.secret.replace(/(.{4})/g, '$1 ').trim()); key.title = 'Type this instead of scanning';
+  const code = el('input', 'code-input'); code.inputMode = 'numeric'; code.maxLength = 6; code.placeholder = '6-digit code'; code.autocomplete = 'one-time-code'; code.setAttribute('aria-label', 'Code from your authenticator app');
+  const validate = button('Validate', async () => {
+    const value = code.value.trim();
+    if (demo()) { const r = await verifyCode({ secret: signingSetup!.secret, code: value, now: Date.now(), lastStep: null }, hmacSha1); if (!r.ok) { note.textContent = signErrors[r.reason ?? 'wrong']; return; } Object.assign(demoSigning, { state: 'active', secret: signingSetup!.secret, lastStep: r.step ?? null }); }
+    else { const r = (await invoke('signingValidate', { code: value })) as { error?: string; state?: 'active'; expires?: string | null }; if (r.error) { note.textContent = r.error; return; } data!.signing = { required: data!.signing?.required ?? false, state: r.state ?? 'active', expires: r.expires ?? null }; }
+    signingSetupOpen = false; signingSetup = null; say('Signing code set up · the setup code is not shown again'); render();
+  }, 'button primary');
+  const row = el('div', 'compose-actions'); row.append(code, validate, button('Cancel', () => { signingSetupOpen = false; signingSetup = null; render(); }, 'link'));
+  block.append(key, row, note);
+  return block;
+}
+// Admin: reset a person's signing code (their next approval asks them to set up again) or set when it expires.
+function signingAdmin(): HTMLElement {
+  const block = el('div', 'rail-block signing-admin');
+  block.append(el('p', 'label', 'Signing codes'));
+  const note = el('p', 'small');
+  let who: { accountId: string; displayName: string } | null = null;
+  const picked$ = el('p', 'small', 'Nobody picked');
+  const expires = el('input'); expires.type = 'date'; expires.setAttribute('aria-label', 'Expires on');
+  const run = async (action: 'reset' | 'expires'): Promise<void> => {
+    if (!who) { note.textContent = 'Pick a person first.'; return; }
+    if (demo()) { note.textContent = action === 'reset' ? `Reset · ${who.displayName} sets up again at their next approval` : `Expires ${expires.value || 'never'}`; return; }
+    const r = (await invoke('signingAdmin', { accountId: who.accountId, action, expires: expires.value || null })) as { error?: string; state?: string; expires?: string | null };
+    note.textContent = r.error ?? (action === 'reset' ? `Reset · ${who.displayName} sets up again at their next approval` : `${who.displayName} · expires ${r.expires ? longDate(r.expires) : 'never'}`);
+  };
+  block.append(peoplePicker('Pick a person', 'Name', (u) => { who = u; picked$.textContent = u.displayName; }), picked$);
+  const row = el('div', 'compose-actions'); row.append(button('Reset their setup', () => run('reset'), 'link'), el('label', 'small', 'Expires on'), expires, button('Save expiry', () => run('expires'), 'link'));
+  block.append(row, note);
+  return block;
+}
 function channelsAdmin(): HTMLElement {
   const block = el('div', 'rail-block');
   block.append(el('p', 'label', 'Channels · site'));
@@ -1478,9 +1555,10 @@ function proposalRail(p: Proposal): HTMLElement[] {
     const approveButton = button(clean ? 'Approve this wording' : done ? 'Object with my notes' : `Approve · ${prog.unreviewed} sentence${prog.unreviewed === 1 ? '' : 's'} to go`, async () => {
       if (clean) {
         const hadObjection = Boolean(myObjection);
-        const typed = signInput.value.trim();
-        if (!attestationMatches(typed, me.displayName)) { note.textContent = `Type your name as Confluence shows it (${me.displayName}) to sign.`; return; }
-        const err = await act('approve', { proposalId: p.id, signature: typed }, () => { if (p.objections) delete p.objections[mineId]; p.approvals[mineId] = { name: me.displayName, byId: me.accountId, ...(slot?.delegate ? { for: mine.name } : {}), revision: p.revision, at: new Date().toISOString(), signature: { typed } }; });
+        const code = codeInput.value.trim();
+        const signature = signingRequired ? { method: 'signing code', intent } : undefined;
+        if (signingRequired && demo()) { const r = await verifyCode({ secret: demoSigning.secret, code, now: Date.now(), lastStep: demoSigning.lastStep }, hmacSha1); if (!r.ok) { note.textContent = signErrors[r.reason ?? 'wrong']; return; } demoSigning.lastStep = r.step ?? null; }
+        const err = await act('approve', { proposalId: p.id, ...(signingRequired ? { code, intent } : {}) }, () => { if (p.objections) delete p.objections[mineId]; p.approvals[mineId] = { name: me.displayName, byId: me.accountId, ...(slot?.delegate ? { for: mine.name } : {}), revision: p.revision, at: new Date().toISOString(), ...(signature ? { signature } : {}) }; });
         if (err) { note.textContent = err; return; }
         const fresh = data!.proposals.find((x) => x.id === p.id) ?? p; const left = reviewState(fresh).pending;
         const next = report.find((r) => r.proposalId !== p.id && waitsOnMe(r));
@@ -1490,12 +1568,22 @@ function proposalRail(p: Proposal): HTMLElement[] {
       if (err) { note.textContent = err; return; }
       say(`Sent to ${first} · ${notes.length} note${notes.length === 1 ? '' : 's'} · posted on the page`); render();
     }, done ? 'button primary' : 'button');
-    // The signature: the approver types their own name, kept with the approval and inside the signed copy's hash.
-    // Forge cannot ask for a re-login, so a typed name is the strongest intent statement the platform allows.
-    const signInput = el('input', 'sign-input'); signInput.placeholder = `Type your name to sign · ${me.displayName}`; signInput.autocomplete = 'off'; signInput.setAttribute('aria-label', 'Type your name to sign');
-    const signRow = el('label', 'sign small'); signRow.append(document.createTextNode('Type your name to sign'), signInput);
-    approveButton.disabled = !done || (clean && !attestationMatches(signInput.value, me.displayName));
-    if (clean) signInput.addEventListener('input', () => { approveButton.disabled = !attestationMatches(signInput.value, me.displayName); });
+    // A space that needs signing codes: the intent line and the six-digit code from the approver's authenticator app,
+    // the method Comala Cloud uses. Both are checked on the server; the intent line goes into the signed copy's hash.
+    const signingRequired = Boolean(data!.signing?.required);
+    const intent = intentLine(mine);
+    const codeInput = el('input', 'code-input'); codeInput.inputMode = 'numeric'; codeInput.autocomplete = 'one-time-code'; codeInput.maxLength = 6; codeInput.placeholder = '6-digit code'; codeInput.setAttribute('aria-label', 'Signing code');
+    const intentBox = el('input'); intentBox.type = 'checkbox'; intentBox.className = 'intent-check';
+    const signRow = el('div', 'sign small');
+    const signState = demo() ? demoSigning.state : data!.signing?.state ?? 'none';
+    const ready = (): boolean => intentBox.checked && /^\d{6}$/.test(codeInput.value.trim());
+    if (signingRequired && signState === 'active') {
+      const intentLabel = el('label', 'intent'); intentLabel.append(intentBox, document.createTextNode(` ${intent}`));
+      const codeLabel = el('label', 'code'); codeLabel.append(document.createTextNode('Signing code '), codeInput);
+      signRow.append(intentLabel, codeLabel);
+    } else if (signingRequired) signRow.append(el('p', 'small warn-text', signState === 'expired' ? 'Your signing code setup has expired · approvals here need one' : 'Approvals here need a signing code'), button('Set up your signing code', () => { signingSetupOpen = true; boardMode = { kind: 'read' }; render(); setTimeout(() => document.querySelector('.rail-block.signing')?.scrollIntoView({ block: 'center' }), 50); }, 'link'));
+    approveButton.disabled = !done || (clean && signingRequired && !(signState === 'active' && ready()));
+    if (clean && signingRequired) { const update = (): void => { approveButton.disabled = !(signState === 'active' && ready()); }; codeInput.addEventListener('input', update); intentBox.addEventListener('change', update); }
     if (!done) approveButton.title = 'Keys: j k next and previous · y looks right · n not this · s suggest wording';
     // An open question is not a blocker, but the approver sees it before pressing.
     const openQs = questions(p).filter((q) => !q.answer).length;
@@ -1510,7 +1598,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
     if (myObjection) { actions.append(button('Withdraw my objection', async () => { const err = await act('withdrawObjection', { proposalId: p.id }, () => { if (p.objections) delete p.objections[mineId]; }); if (err) note.textContent = err; else { say('Objection withdrawn'); render(); } }, 'link')); if (clean) actions.append(approveButton); }
     else actions.append(approveButton, button('Object', () => { objectForm.style.display = ''; reason.focus(); }, 'link'));
     // On a phone the signature and the button dock to the screen bottom while the block is in view: no jump, no half button.
-    const dock = el('div', clean ? 'approve-dock' : 'approve-row'); if (clean) dock.append(signRow); dock.append(actions);
+    const dock = el('div', clean ? 'approve-dock' : 'approve-row'); if (clean && signingRequired) dock.append(signRow); dock.append(actions);
     box.append(dock, objectForm, note);
     // Away for a while: hand every approval to someone until a date; their press is recorded in their name, for you.
     if (!slot?.delegate && mine.accountId === me.accountId) {

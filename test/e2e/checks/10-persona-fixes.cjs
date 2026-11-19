@@ -16,7 +16,6 @@ const pickPerson = async (page, scope, toggle, query, name) => {
   await page.waitForTimeout(200);
 };
 
-const signAs = async (page) => { const i = page.locator('.sign-input:visible').first(); if (await i.count()) await i.fill((await i.getAttribute('placeholder')).split(' · ').pop()); };
 module.exports = [
   // ---- 01 · round 1 · shared findings ----
   {
@@ -24,7 +23,7 @@ module.exports = [
     path: 'demo', viewports: ['1280', '390'],
     run: async ({ page, toast, expect }) => {
       await tickLast(page);
-      await signAs(page); await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
+      await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Approved · Legal still to go', 'done line');
     },
   },
@@ -116,7 +115,7 @@ module.exports = [
     path: 'demo',
     run: async ({ page, toast, expect }) => {
       await tickLast(page);
-      await signAs(page); await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
+      await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
       await page.locator('.my-verdict button', { hasText: 'Change' }).first().click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Your approval is taken back · tick every sentence to approve again', 'done line');
       expect.match((await approvalsBlock(page).innerText()).replace(/\s+/g, ' '), /Dana Ong Waiting/i, 'Dana row');
@@ -342,7 +341,7 @@ module.exports = [
       await page.locator('.rail .compose.form textarea').first().fill('Too steep');
       await page.locator('.rail .compose.form button.button', { hasText: 'Object' }).click(); await page.waitForTimeout(200);
       await tickLast(page);
-      await signAs(page); await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
+      await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Approved · your objection is withdrawn · Legal still to go', 'done line');
     },
   },
@@ -558,7 +557,7 @@ module.exports = [
     path: 'demo',
     run: async ({ page, toast, expect }) => {
       await tickLast(page);
-      await signAs(page); await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
+      await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Next for you · “Count public holidays in leave”', 'done line');
     },
   },

@@ -22,7 +22,7 @@ const rowsOf = (body, type) => csvRows(body).filter((r) => r.startsWith(`"${type
 // Dana ticks the second sentence and approves: the one approval the demo has left for her.
 const approveAsDana = async ({ page, click }) => {
   await click('#change-1 .verdict-ok');
-  await signAs(page); await approvalBlock(page).getByRole('button', { name: 'Approve this wording' }).click();
+  await approvalBlock(page).getByRole('button', { name: 'Approve this wording' }).click();
   await page.waitForTimeout(200);
 };
 const setRange = async (page, from, to) => {
@@ -30,7 +30,6 @@ const setRange = async (page, from, to) => {
   await page.locator('label.range-field:has-text("To") input').fill(to);
 };
 
-const signAs = async (page) => { const i = page.locator('.sign-input:visible').first(); if (await i.count()) await i.fill((await i.getAttribute('placeholder')).split(' · ').pop()); };
 module.exports = [
   // ---- Owner · Dana Ong
   {
