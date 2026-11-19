@@ -72,7 +72,7 @@ Where this app differs, and only there:
 2. **An approval is pinned to the exact wording, and a reword keeps it on record as earlier wording.** Approval Path also re-asks on change, so going stale is not ours alone. What is ours: the old approval stays visible with the sentences it signed, struck where they changed, and a tick on a sentence that did not change carries over.
 3. **The Jira issues a page names are asked "still complies".** On schedule and on publish each named issue gets a comment quoting the change and asking the issue to confirm it still complies; a Jira decision newer than the version in force flags the page. None of the three listings, nor Confluence's own approvals, claims a Jira loop.
 
-They do things this app does not. AURA keeps a separate reader space; Approval Path has sequential stages; AppFox and AURA have years of reviews. Comala Document Management has e-signatures with a one-time code from an authenticator app (https://support.appfire.com/space/CDMC/2192903044/E-signatures+(credentials)). Forge cannot ask a user to sign in again, so this app takes a typed name instead (below).
+They do things this app does not. AURA keeps a separate reader space; Approval Path has sequential stages; AppFox and AURA have years of reviews. Comala Document Management has e-signatures with a one-time code from an authenticator app (https://appfire.atlassian.net/wiki/spaces/CDML/pages/649661179/E-Signatures). This app now uses the same method, behind a space setting (below).
 
 ## Against Confluence's own approvals
 
@@ -112,7 +112,7 @@ Built and deployed to the dev site:
 - Merge that writes the page once with the version comment; the draft discarded after merge; the board flagging versions published outside a proposal.
 - A receipt per sentence, on the board, in the version comment and as a content property.
 - Must-read audience with due date and reminders; a Confluence group stays a group and its members are kept as of each due date; on time or late per reader on screen, and Must read at each due date in the report.
-- A typed-name signature on approve, kept with the approval and inside the signed copy's SHA-256. Forge cannot force a re-login, so this is the intent statement the platform allows.
+- Signing codes, behind a space setting: each person sets up once by scanning a QR into an authenticator app; an approval then takes the intent line ("I approve this wording as <role>") and the current six-digit code (RFC 6238, one step of drift either side, a used code refused). The secret is kept in Forge secret storage and shown only once. A site admin resets a setup or sets an expiry. The receipt, the signed copy's SHA-256 and the evidence pack record "signed with signing code" and the intent line. Forge apps never see Atlassian passwords, so password re-entry is not offered.
 - A control ID per page on every register and evidence-pack row; a hash chain over each page's audit records in Forge app storage, which page editors cannot reach, verified in the evidence pack ("chain verified · N records", or where it breaks).
 - Withdraw and cancel take a one-line reason, kept on the change, in the register and in the pack.
 - A space setting, "Lock the page while a change is under review", narrows edit rights to the app and the proposer. It needs one new Forge scope (write:content.restriction:confluence), so it works only after an admin approves the app's new permissions.
