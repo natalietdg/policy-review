@@ -600,3 +600,19 @@ body.popup .small p { margin: 0; }
   .doc-wrap a, .rail a, table.report a, .comment-preview a, .decision-flag a { display: inline-flex; align-items: center; min-height: 32px; }
   .rail select { min-height: 32px; }
 }
+/* Round 9 */
+.sign { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px; color: var(--muted); }
+.sign-input, .reason-input, .control-input { font: inherit; min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--fg); box-sizing: border-box; max-width: 100%; }
+.reason-input { flex: 1 1 180px; }
+.approve-dock { background: var(--next-bg, var(--card)); }
+/* A phone docks the signature and the button to the screen bottom once every sentence is ticked: on screen, no jump. */
+@media (max-width: 900px) {
+  .approve-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; padding: 8px 16px; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -2px 8px rgba(9, 30, 66, 0.15); }
+  .approve-dock .sign { flex-direction: row; align-items: center; margin: 0 0 6px; }
+  .approve-dock .sign-input { flex: 1; min-width: 0; }
+  body.docked { padding-bottom: 120px; }
+}
+.readers { list-style: none; margin: 4px 0; padding: 0; }
+.readers li { margin: 2px 0; }
+.integrity .label + .small { margin-top: 0; }
+.lock-toggle, .control-field { display: flex; align-items: center; gap: 6px; }

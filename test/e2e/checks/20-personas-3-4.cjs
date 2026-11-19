@@ -13,10 +13,11 @@ const mustReadBlock = (page) => page.locator('.rail-block', { has: page.locator(
 const pickerFor = (page, label) => page.locator('.picker', { has: page.locator(`button:text-is("${label}")`) });
 // Dana has ticked sentence 1; this ticks sentence 2, so every sentence has a verdict.
 const tickLast = async (page) => { await page.locator('#change-1 .verdict-ok').click(); await page.waitForTimeout(150); };
-const approveAll = async (page) => { await tickLast(page); await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(200); };
+const approveAll = async (page) => { await tickLast(page); await signAs(page); await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(200); };
 const inView = (page, sel) => page.evaluate((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? r.top >= -1 && r.top < window.innerHeight : false; }, sel);
 const waitInView = (page, sel) => page.waitForFunction((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r && r.top >= -1 && r.top < window.innerHeight; }, sel, { timeout: 2500 }).then(() => true, () => false);
 
+const signAs = async (page) => { const i = page.locator('.sign-input:visible').first(); if (await i.count()) await i.fill((await i.getAttribute('placeholder')).split(' · ').pop()); };
 module.exports = [
   // ---- Round three · auditor
   {
@@ -84,7 +85,7 @@ module.exports = [
       await click('button:text-is("Next")');
       await click('button:text-is("Send for approval")');
       for (let i = 0; i < 2; i++) { await page.locator('.verdict-ok').first().click(); await page.waitForTimeout(150); }
-      await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(200);
+      await signAs(page); await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(200);
       await click('.modes .tab:text-is("Current")');
       const { body } = await download('button:text-is("Download CSV")');
       const self = rowsOf(body, 'approval').filter((r) => r.includes('Training fee and the support fee'));
@@ -107,8 +108,8 @@ module.exports = [
     run: async ({ download, expect }) => {
       const { body } = await download('button:text-is("Download CSV")');
       const reads = rowsOf(body, 'read');
-      expect.true(reads.some((r) => r.includes('"Sam Lee (sam)"') && r.endsWith('"older version",""')), `Sam Lee read row: ${reads.join(' | ')}`);
-      expect.true(reads.some((r) => r.includes('"Lim Wei (lim)"') && r.endsWith('"current",""')), `Lim Wei read row: ${reads.join(' | ')}`);
+      expect.true(reads.some((r) => r.includes('"Sam Lee (sam)"') && r.endsWith('"older version","",""')), `Sam Lee read row: ${reads.join(' | ')}`);
+      expect.true(reads.some((r) => r.includes('"Lim Wei (lim)"') && r.endsWith('"current","",""')), `Lim Wei read row: ${reads.join(' | ')}`);
     },
   },
   {
@@ -127,7 +128,7 @@ module.exports = [
     run: async ({ page, click, toast, download, expect }) => {
       await click('button:text-is("Cancel the January 1, 2027 publish")');
       expect.includes(await page.locator('.compose-actions:visible', { hasText: 'Approvals stay' }).innerText(), 'Cancel the January 1, 2027 publish? Approvals stay.', 'confirm');
-      await click('button:text-is("Yes, cancel")');
+      await page.locator('.reason-input:visible').first().fill('Date moved'); await click('button:text-is("Yes, cancel")');
       expect.includes(await toast(), 'Publish cancelled · approvals stand · press Publish when ready', 'done line');
       await click('.modes .tab:text-is("Current")');
       const { body } = await download('button:text-is("Download CSV")');
@@ -145,7 +146,7 @@ module.exports = [
       const { body } = await download('button:text-is("Download CSV")');
       const dana = rowsOf(body, 'read').filter((r) => r.includes('"Dana Ong (dana)"'));
       expect.equal(dana.length, 2, `Dana read rows: ${dana.join(' | ')}`);
-      expect.true(dana.some((r) => r.includes('"6","2026-08-20') && r.endsWith('"older version",""')), 'earlier read of version 6 kept');
+      expect.true(dana.some((r) => r.includes('"6","2026-08-20') && r.endsWith('"older version","",""')), 'earlier read of version 6 kept');
     },
   },
   {
@@ -373,11 +374,11 @@ module.exports = [
     run: async ({ page, click, toast, text, expect }) => {
       await page.locator('input[placeholder="Add a group by name"]').fill('Sales');
       await click('.rail button:text-is("Sales")');
-      expect.includes(await toast(), 'Added 2 from Sales to Must read · by May 1, 2027', 'done line');
+      expect.includes(await toast(), 'Added group Sales to Must read · 3 people now', 'done line (round 9: a group stays a group)');
       expect.match(await mustReadBlock(page).locator('p.label').innerText(), /MUST READ · 6/, 'list size');
       await page.locator('input[placeholder="Add a group by name"]').fill('Sales');
       await click('.rail button:text-is("Sales")');
-      expect.includes(await text('input[placeholder="Add a group by name"] + .results'), 'Everyone in Sales is already on the list', 'repeat add');
+      expect.includes(await text('input[placeholder="Add a group by name"] + .results'), 'Sales is already on the list', 'repeat add');
     },
   },
   {
@@ -697,7 +698,7 @@ module.exports = [
     path: 'demo', viewports: ALL,
     run: async ({ page, expect }) => {
       await tickLast(page);
-      await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(150);
+      await signAs(page); await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(150);
       const pos = await page.evaluate(() => { const d = document.querySelector('.done-line').getBoundingClientRect(); const s = document.querySelector('.strip').getBoundingClientRect(); return { top: d.top, bottom: d.bottom, strip: Math.max(0, s.bottom), h: window.innerHeight }; });
       expect.atLeast(pos.top, pos.strip, 'done line top against the strip bottom');
       expect.atLeast(pos.top, pos.h / 2, 'done line in the lower half');
@@ -727,7 +728,7 @@ module.exports = [
     run: async ({ page, text, expect }) => {
       await tickLast(page);
       expect.equal(await text('.strip-approve'), 'Go to approve', 'strip link before approving');
-      await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(150);
+      await signAs(page); await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(150);
       expect.equal(await page.locator('.strip-approve').count(), 0, 'strip link after approving');
     },
   },
@@ -800,7 +801,7 @@ module.exports = [
     name: `${R4}owner · report toggle and export read apart`,
     path: 'demo&report', viewports: ALL,
     run: async ({ texts, expect }) => {
-      expect.equal(JSON.stringify(await texts('.report-controls button')), JSON.stringify(['Show everyone · 3', 'Download CSV']), 'controls');
+      expect.equal(JSON.stringify(await texts('.report-controls button')), JSON.stringify(['Show everyone · 3', 'Download CSV', 'Usual approvers ›']), 'controls');
     },
   },
   {

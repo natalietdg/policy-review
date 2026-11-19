@@ -4,6 +4,7 @@ const L = ['844x390'];
 const ALL = ['1280', '390', '844x390'];
 const showEveryone = async (page) => { const b = page.locator('button:has-text("Show everyone")'); if (await b.count()) { await b.click(); await page.waitForTimeout(100); } };
 
+const signAs = async (page) => { const i = page.locator('.sign-input:visible').first(); if (await i.count()) await i.fill((await i.getAttribute('placeholder')).split(' · ').pop()); };
 module.exports = [
   // ---- Round seven personas
   { name: 'round 7 · proposer · Waiting on you leaves out her own blocked change', path: 'demo&report', run: async ({ texts, expect }) => {
@@ -106,7 +107,7 @@ module.exports = [
     expect.includes(await page.locator('table.report tr').nth(1).innerText(), 'Raise the support fee', 'first card');
   } },
   { name: 'round 7 · CFO · landscape toast small and bottom-left', path: 'demo', viewports: L, run: async ({ page, toast, click, expect }) => {
-    await click('#change-1 button:has-text("Looks right")'); await click('.rail button:has-text("Approve this wording")');
+    await click('#change-1 button:has-text("Looks right")'); await signAs(page); await click('.rail button:has-text("Approve this wording")');
     expect.equal(await toast(), '✓ Approved · Legal still to go', 'toast');
     const t = await page.locator('.done-line').boundingBox();
     expect.atMost(t.x, 16, 'left'); expect.atMost(t.height, 32, 'height');
@@ -124,8 +125,8 @@ module.exports = [
     expect.equal(body.split('\n')[0].split(',').pop(), '"amount"', 'last column');
     expect.includes(body, '"RM 40 → RM 60"', 'amount value');
   } },
-  { name: 'overload · CFO · Next for you opens the Leave page', path: 'demo', run: async ({ text, click, expect }) => {
-    await click('#change-1 button:has-text("Looks right")'); await click('.rail button:has-text("Approve this wording")');
+  { name: 'overload · CFO · Next for you opens the Leave page', path: 'demo', run: async ({ page, text, click, expect }) => {
+    await click('#change-1 button:has-text("Looks right")'); await signAs(page); await click('.rail button:has-text("Approve this wording")');
     await click('.done-line .next-link');
     expect.equal(await text('.topbar .label'), 'LEAVE POLICY · VERSION 3 IN FORCE', 'page');
   } },
@@ -184,7 +185,7 @@ module.exports = [
     const swapped = await download('.rail button:has-text("Download CSV")');
     expect.equal(swapped.name, 'Service-fee-schedule-audit-register-2020-01-01-to-2030-01-01.csv', 'file');
     const head = swapped.body.split('\n')[0].split(',');
-    expect.equal(head[head.length - 1], '"due"', 'last column');
+    expect.equal(head[19], '"due"', 'due column'); expect.equal(head[head.length - 1], '"control"', 'last column (round 9 control ID)');
     const mr = swapped.body.split('\n').find((l) => l.startsWith('"must read at due date"')).split('","');
     expect.equal(mr[13], '', 'effective empty'); expect.match(mr[19], /^2026-10-15/, 'due column');
   } },

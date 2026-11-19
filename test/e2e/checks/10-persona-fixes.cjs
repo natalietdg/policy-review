@@ -16,6 +16,7 @@ const pickPerson = async (page, scope, toggle, query, name) => {
   await page.waitForTimeout(200);
 };
 
+const signAs = async (page) => { const i = page.locator('.sign-input:visible').first(); if (await i.count()) await i.fill((await i.getAttribute('placeholder')).split(' · ').pop()); };
 module.exports = [
   // ---- 01 · round 1 · shared findings ----
   {
@@ -23,7 +24,7 @@ module.exports = [
     path: 'demo', viewports: ['1280', '390'],
     run: async ({ page, toast, expect }) => {
       await tickLast(page);
-      await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
+      await signAs(page); await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Approved · Legal still to go', 'done line');
     },
   },
@@ -115,7 +116,7 @@ module.exports = [
     path: 'demo',
     run: async ({ page, toast, expect }) => {
       await tickLast(page);
-      await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
+      await signAs(page); await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
       await page.locator('.my-verdict button', { hasText: 'Change' }).first().click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Your approval is taken back · tick every sentence to approve again', 'done line');
       expect.match((await approvalsBlock(page).innerText()).replace(/\s+/g, ' '), /Dana Ong Waiting/i, 'Dana row');
@@ -205,7 +206,7 @@ module.exports = [
     run: async ({ page, toast, expect }) => {
       await button(page, 'Cancel the January 1, 2027 publish').click(); await page.waitForTimeout(150);
       expect.true(await page.getByText('Cancel the January 1, 2027 publish? Approvals stay.').isVisible(), 'confirm row');
-      await button(page, 'Yes, cancel').click(); await page.waitForTimeout(200);
+      await page.locator('.reason-input:visible').first().fill('Date moved'); await button(page, 'Yes, cancel').click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Publish cancelled · approvals stand · press Publish when ready', 'done line');
     },
   },
@@ -252,7 +253,7 @@ module.exports = [
     run: async ({ page, text, expect }) => {
       expect.includes(await text('.nav-row:has-text("Service fee schedule")'), '1 open · 2 queued', 'before');
       await button(page, 'Cancel the January 1, 2027 publish').click();
-      await button(page, 'Yes, cancel').click(); await page.waitForTimeout(200);
+      await page.locator('.reason-input:visible').first().fill('Date moved'); await button(page, 'Yes, cancel').click(); await page.waitForTimeout(200);
       expect.includes(await text('.nav-row:has-text("Service fee schedule")'), '2 open · 1 queued', 'after cancel');
     },
   },
@@ -341,7 +342,7 @@ module.exports = [
       await page.locator('.rail .compose.form textarea').first().fill('Too steep');
       await page.locator('.rail .compose.form button.button', { hasText: 'Object' }).click(); await page.waitForTimeout(200);
       await tickLast(page);
-      await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
+      await signAs(page); await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Approved · your objection is withdrawn · Legal still to go', 'done line');
     },
   },
@@ -455,7 +456,7 @@ module.exports = [
     path: 'demo&current',
     run: async ({ page, toast, download, expect }) => {
       const rows = csvRows((await download('button:has-text("Download CSV")')).body);
-      expect.equal(rows[0].length, 20, 'columns');
+      expect.equal(rows[0].length, 21, 'columns (round 9 adds control)');
       for (const col of ['proposal', 'wording']) expect.true(rows[0].includes(col), `column ${col}`);
       const approval = rows.find((r) => r[0] === 'approval');
       expect.match(approval.join(','), /\((Legal|HR|CFO), (lim|dana|mei)\)/, 'account id on approval row');
@@ -481,7 +482,7 @@ module.exports = [
     name: 'fixes · round 3 · owner · the report has Mine, Remind, Publishes soon and CSV',
     path: 'demo&report',
     run: async ({ page, text, expect }) => {
-      expect.equal(await page.getByRole('button', { name: 'Remind' }).count(), 2, 'Remind per row');
+      expect.equal(await page.getByRole('button', { name: 'Remind' }).count(), 3, 'Remind per row (round 9: and on the sent row)');
       expect.true(await button(page, 'Show everyone · 3').isVisible(), 'mine toggle');
       expect.true(await button(page, 'Download CSV').isVisible(), 'CSV');
       const body = await text('main, .board');
@@ -557,7 +558,7 @@ module.exports = [
     path: 'demo',
     run: async ({ page, toast, expect }) => {
       await tickLast(page);
-      await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
+      await signAs(page); await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Next for you · “Count public holidays in leave”', 'done line');
     },
   },
@@ -602,7 +603,7 @@ module.exports = [
     run: async ({ page, toast, expect }) => {
       await page.getByPlaceholder('Add a group by name').fill('Sal'); await page.waitForTimeout(150);
       await button(page, 'Sales').click(); await page.waitForTimeout(200);
-      expect.includes(await toast(), 'Added 2 from Sales to Must read · by May 1, 2027', 'done line');
+      expect.includes(await toast(), 'Added group Sales to Must read · 3 people now', 'done line (round 9: a group stays a group)');
     },
   },
   {

@@ -22,7 +22,7 @@ const rowsOf = (body, type) => csvRows(body).filter((r) => r.startsWith(`"${type
 // Dana ticks the second sentence and approves: the one approval the demo has left for her.
 const approveAsDana = async ({ page, click }) => {
   await click('#change-1 .verdict-ok');
-  await approvalBlock(page).getByRole('button', { name: 'Approve this wording' }).click();
+  await signAs(page); await approvalBlock(page).getByRole('button', { name: 'Approve this wording' }).click();
   await page.waitForTimeout(200);
 };
 const setRange = async (page, from, to) => {
@@ -30,6 +30,7 @@ const setRange = async (page, from, to) => {
   await page.locator('label.range-field:has-text("To") input').fill(to);
 };
 
+const signAs = async (page) => { const i = page.locator('.sign-input:visible').first(); if (await i.count()) await i.fill((await i.getAttribute('placeholder')).split(' · ').pop()); };
 module.exports = [
   // ---- Owner · Dana Ong
   {
@@ -215,7 +216,7 @@ module.exports = [
     run: async ({ download, toast, expect }) => {
       const { name, body } = await download('.signed-copy');
       expect.equal(name, 'Service-fee-schedule-1-3-Lim-Wei-signed.txt', 'file name');
-      for (const line of ['Page: Service fee schedule', 'Approver: Lim Wei', 'Account id: lim', 'Revision: 1 (current is 2)', '1. The support fee is RM 55 per seat a month.']) expect.includes(body, line, 'signed copy');
+      for (const line of ['Page: Service fee schedule', 'Approver: Lim Wei', 'Account id: lim', 'Version: 1 of the wording (current is 2)', '1. The support fee is RM 55 per seat a month.']) expect.includes(body, line, 'signed copy');
       expect.equal(await toast(), `✓ Downloaded ${name}`, 'download toast');
     },
   },
@@ -411,7 +412,7 @@ module.exports = [
       await page.waitForTimeout(150);
       const { body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
       const reads = rowsOf(body, 'read').filter((r) => r.includes('"Dana Ong (dana)"'));
-      expect.true(reads.some((r) => r.includes('"6","2026-08-20T09:00:00.000Z"') && r.endsWith('"older version",""')), `Dana's v6 read kept: ${JSON.stringify(reads)}`);
+      expect.true(reads.some((r) => r.includes('"6","2026-08-20T09:00:00.000Z"') && r.endsWith('"older version","",""')), `Dana's v6 read kept: ${JSON.stringify(reads)}`);
       expect.true(reads.some((r) => r.includes('"7"') && r.includes('"current"')), `Dana's v7 read: ${JSON.stringify(reads)}`);
     },
   },
