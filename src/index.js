@@ -6,11 +6,12 @@ import ResolverModule from '@forge/resolver';
 // The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage, startsWith } from '@forge/api';
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, chainAppend, verifyChain, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic } from './proposals.js';
+import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
+import { appendChain, chainState } from './chain.js';
 import { channelSettings, commentAll, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
@@ -35,7 +36,6 @@ const snapshotKey = (pageId, dueDate) => `mustReadSnapshot:${pageId}:${dueDate}`
 const delegateKey = (accountId) => `delegate:${accountId}`; // { accountId, name, until }: who approves in this person's place, on every change, until the date
 const controlKey = (pageId) => `control:${pageId}`; // the control ID an auditor maps this page to (SOC 2 CC5.3, ISO A.5.1)
 const groupsKey = (pageId) => `audienceGroups:${pageId}`; // Must read groups, kept as groups: [{ id, name }]
-const chainKey = (pageId) => `chain:${pageId}`; // the audit chain: app storage, out of reach of page editors
 const lockOnKey = (spaceId) => `lockOn:space:${spaceId}`; // true: lock pages in this space while a change is under review
 const lockKey = (pageId) => `lock:${pageId}`; // { added, at }: the people this app added to the page's edit restriction
 const signingOnKey = (spaceId) => `signingOn:space:${spaceId}`; // true: approvals in this space need a signing code
@@ -46,9 +46,8 @@ const hmacSha1 = (key, msg) => new Uint8Array(createHmac('sha1', Buffer.from(key
 const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for their effective date
 const readList = async (key) => (await storage.get(key)) ?? [];
 // One record on a page's audit chain. Best effort: a failed append never blocks the action it records.
-const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 async function record(pageId, entry) {
-  try { await storage.set(chainKey(pageId), await chainAppend(await readList(chainKey(pageId)), { ...entry, at: entry.at ?? new Date().toISOString() }, sha256)); } catch (e) { console.warn(`chain ${pageId}: ${e.message}`); }
+  try { await appendChain(pageId, { ...entry, at: entry.at ?? new Date().toISOString() }); } catch (e) { console.warn(`chain ${pageId}: ${e.message}`); }
 }
 // Every stored entry under a key prefix, through the query cursor: a board past 50 pages is still read whole.
 async function queryAll(prefix) {
@@ -267,7 +266,8 @@ resolver.define('pages', async () => {
     const proposals = withChanges.get(pageId) ?? [];
     let page;
     try { page = await readPage(pageId); } catch { return null; } // a page the viewer cannot read is left out: no title, no change, no count
-    const [audience, acks, review] = await Promise.all([readList(audienceKey(pageId)), storage.get(acksKey(pageId)), storage.get(reviewKey(pageId))]);
+    const [named, groups, acks, review] = await Promise.all([readList(audienceKey(pageId)), groupsWithMembers(pageId), storage.get(acksKey(pageId)), storage.get(reviewKey(pageId))]);
+    const audience = effectiveAudience(named, groups); // group members count too, once each
     const toRead = audience.filter((a) => acks?.[a.accountId]?.version !== page.version).length;
     return { pageId, title: page.title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held && !isQueued(p)).length, queued: proposals.filter(isQueued).length, total: proposals.length, audience: audience.length, toRead, dueDate: review?.dueDate ?? null };
   }));
@@ -320,7 +320,7 @@ resolver.define('receiptsProperty', async ({ payload }) => {
   return receiptsPropertyState({ stored, ok: res.ok, property });
 });
 // The audit chain re-hashed record by record: verified, or the first record that breaks it.
-resolver.define('chain', async ({ payload }) => { await readPage(payload.pageId); return verifyChain(await readList(chainKey(payload.pageId)), sha256); });
+resolver.define('chain', async ({ payload }) => { await readPage(payload.pageId); const { records: _records, ...check } = await chainState(payload.pageId); return check; });
 resolver.define('integrity', async ({ payload }) => {
   const { pageId } = payload;
   const [versions, receipts, proposals] = await Promise.all([pageVersions(pageId), readList(receiptsKey(pageId)), readList(proposalsKey(pageId))]);
