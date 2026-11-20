@@ -1,16 +1,18 @@
 # Policy Approvals for Confluence
 
-Policies go live on their effective date with signed approval of the exact wording, and every reader is told and tracked. The audit evidence, a receipt per sentence, is already on the page.
+- Policies go live on their effective date, with signed approval of the exact wording.
+- Every reader is told once and tracked.
+- The audit evidence, a receipt per sentence, is already on the page.
 
 Codegeist 2026 · Business Teams track · bonus: Rovo agent, Rovo MCP · built on Forge.
 
-Sections follow the standard Devpost shape (Inspiration, What it does, How we built it, Challenges, Accomplishments, What we learned, What's next). The Codegeist 2026 rules page on Devpost returned 403 to a fetch on 2026-11-16, so check its required fields and word limits before pasting.
-
 ## Summary
+
+Changes reach only the people who must act, and each of them once. Nobody is notified about something they do not have to do.
 
 A changed policy goes live on its effective date and not before. The published page stays in force until every reviewer has signed off and the effective date arrives. On that date the app publishes the change and notes who approved it, and why, in Confluence page history.
 
-The people who must act hear where they already work. Approvers, the proposer and every Must read reader are mentioned on the page, so Confluence's own notifications reach them, and each approver's signed copy lands on the page the moment they approve. The Slack or Teams post opens with the money line: what changed, what is needed and by when.
+They hear where they already work. Each approver is mentioned on the page once, when the change asks for their approval. The proposer is mentioned once, when everyone has approved, and that comment carries the SHA-256 of what each approver signed. Every Must read reader is mentioned once, when the version goes live. Confluence's own notifications deliver each mention. Events that need nobody (a publish scheduled, a publish done) go to the channel and the change's record, not to anyone's notifications. The Slack or Teams post opens with the money line: what changed, what is needed and by when.
 
 What reviewers approve is the exact sentences that changed, shown as a diff. If anyone rewords them, the old approval stays on record as stale and the new wording asks again.
 
@@ -34,7 +36,7 @@ Reviewers scroll past each change before Approve unlocks. An objection blocks. A
 
 On the effective date the app writes the page itself, or at once when the date is today. Every sentence gets a receipt (proposed by, approved by with role, version, effective date, reason), also written as the Confluence version comment. The board flags versions published outside a proposal. Must-read readers get a due date, are told on the page when the version goes live, and get reminders; after the due date the result goes to whoever set it.
 
-The board opens on where you stand, one line per role, before any queue: "You have 1 policy to read, due Fri" for a reader, "2 waiting on you, oldest 3 days" for an approver, "Live on 1 Dec, 1 approval to go" for an owner.
+The board opens on where you stand, one line per role, before any queue: "2 policies to read, first due Tue" for a reader, "2 changes to approve, oldest 3 days" for an approver, "“Training fee” needs CFO · effective 1 Dec 2026" for an owner, or "“Training fee” needs your approval" when the owner is the approver.
 
 ## How we built it
 
@@ -42,7 +44,7 @@ Forge, on Confluence. A content byline item opens a Custom UI board. A resolver 
 
 Proposals, receipts, read receipts and Slack pairings live in Forge storage. Receipts are also a page content property, so they survive uninstall. An hourly scheduled trigger publishes merges due that day, posts Must read results after each due date, and saves each quarter's evidence pack as a page.
 
-Each event that needs someone is a page comment that mentions them, posted once per event, so Confluence notifies them without a bot token or a new outbound address. Slack and Teams get one line per event through pasted webhooks, headed by what changed, what is needed and by when. One Slack-signed web trigger takes the Approve button, bound to the revision and refused after a reword.
+Each event that needs someone is a page comment that mentions only them, posted once per event, so Confluence notifies them without a bot token or a new outbound address. Slack and Teams get one line per event through pasted webhooks, headed by what changed, what is needed and by when. One Slack-signed web trigger takes the Approve button, bound to the revision and refused after a reword.
 
 A Rovo agent drafts a held proposal and answers "where did this sentence come from", also over Rovo MCP.
 
@@ -115,7 +117,7 @@ Built and deployed to the dev site:
 - The read gate before Approve, objections that block, approvals bound to the revision, reword that keeps approvals on record as stale, withdraw.
 - Merge that writes the page once with the version comment; the draft discarded after merge; the board flagging versions published outside a proposal.
 - A receipt per sentence, on the board, in the version comment and as a content property.
-- Delivery to the person: approvers are mentioned on every new change, each signer gets their signed copy with its SHA-256 on the page, the proposer hears when everything is approved, and the proposer and approvers hear when it is scheduled and when it publishes. Each is posted once per event. Channel posts open with the money line.
+- Delivery to the person, once: approvers are mentioned when a change asks for them; the proposer is mentioned when everyone has approved, in a comment that carries each approver's signed SHA-256 (also kept on the receipts on the page); Must read readers are mentioned when the version goes live, and the "due soon" reminder skips anyone that comment reached in the last 3 days. A scheduled or finished publish needs nobody, so it goes to the channel and the record, and to a page comment only when the site posts every event. For a 3-approver policy with 40 readers, a test counts 6 page comments over its whole life and 1 mention per approver. Channel posts open with the money line.
 - A status line above the board, by role: what you have to read and by when, what waits on you, when your own change goes live.
 - Must-read audience with due date and reminders; readers are told on the page when the version goes live (a site admin can turn this off); the result after each due date goes to whoever set it and to the channel; a Confluence group stays a group and its members are kept as of each due date; on time or late per reader on screen, and Must read at each due date in the report.
 - Signing codes, behind a space setting: each person sets up once by scanning a QR into an authenticator app; an approval then takes the intent line ("I approve this wording as <role>") and the current six-digit code (RFC 6238, one step of drift either side, a used code refused). The secret is kept in Forge secret storage and shown only once. A site admin resets a setup or sets an expiry. The receipt, the signed copy's SHA-256 and the evidence pack record "signed with signing code" and the intent line. Forge apps never see Atlassian passwords, so password re-entry is not offered.
