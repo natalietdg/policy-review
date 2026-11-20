@@ -12,6 +12,8 @@ const otpauthUri = otpauthUriUntyped as (a: { secret: string; account: string; i
 const signErrors = SIGN_ERRORS as Record<string, string>;
 // Web Crypto HMAC-SHA1, for the demo's own check; the live check runs on the server.
 const hmacSha1: Hmac = async (key, msg) => new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', key as BufferSource, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']), msg as BufferSource));
+import { headline as headlineUntyped } from '../../../src/delivery.js';
+const headline = headlineUntyped as (event: string, p: { changes: Change[]; reviewers: Reviewer[]; approvals: Record<string, unknown>; objections: Record<string, unknown>; revision: number; effectiveDate: string | null; author?: string }) => string;
 import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped } from '../../../src/proposals.js';
 type Check = NonNullable<Data['receiptsCheck']>;
 const railWarnings = railWarningsUntyped as (a: { receiptsCheck: Data['receiptsCheck'] | undefined; outside: Outside[] }) => { receipts: string[] | null; outside: Outside[] };
@@ -1975,14 +1977,17 @@ function proposeRail(): HTMLElement[] {
     out.push(el('p', undefined, s.reviewers.length ? `Approvers: ${s.reviewers.map(reviewerLine).join(', ')}` : 'No approvers yet'));
     if (told.length) out.push(el('p', 'small', `Also notified: ${told.join(', ')}`));
     const comment = el('blockquote', 'comment-preview');
-    if (s.message.trim() && s.reviewers.length) {
-      comment.append(el('p', undefined, s.message.trim()), el('p', undefined, `Approvers: ${s.reviewers.map((r) => `@${r.name}`).join(' ')}`));
+    if (s.reviewers.length) {
+      // The comment the server posts: each approver mentioned with the money line, then the proposer's words if typed.
+      const head = headline('proposed', { changes: tickedChanges(s), reviewers: s.reviewers, approvals: {}, objections: {}, revision: 1, effectiveDate: s.effective || null });
+      comment.append(el('p', undefined, `${s.reviewers.map((r) => `@${r.name}`).join(' ')} ${head}`));
+      if (s.message.trim()) comment.append(el('p', undefined, s.message.trim()));
       const users = s.extra.filter((x) => x.type === 'user');
       if (users.length) comment.append(el('p', undefined, `Also notified: ${users.map((u) => `@${u.name}`).join(' ')}`));
       const last = el('p', undefined, `“${title}” · ${changeCount(n)}${s.why.trim() ? ` · Why: ${s.why.trim()}` : ''}`);
       if (data!.board) { const a = el('a', undefined, 'board link'); a.href = data!.board; a.target = '_blank'; a.rel = 'noopener'; last.append(document.createTextNode(' · '), a); }
       comment.append(last);
-    } else comment.append(el('p', 'small', 'No message · approvers are not notified'));
+    } else comment.append(el('p', 'small', 'No approvers yet · nobody is notified'));
     const more = el('details', 'comment-details'); more.append(el('summary', 'small', 'Comment approvers will get'), comment);
     out.push(more);
     const rule = ownAndOthers(s);
@@ -2025,7 +2030,7 @@ function proposeRail(): HTMLElement[] {
     boardMode = result.proposal ? { kind: 'proposal', id: result.proposal.id } : { kind: 'read' };
     say(result.notified ? `${sentLine} · they are told on the page` : `${sentLine} · not notified, tell them yourself`);
     render();
-    if (!result.notified && payload.message) panel.prepend(el('p', 'error', 'Sent · approvers not notified · tell them yourself'));
+    if (!result.notified) panel.prepend(el('p', 'error', 'Sent · approvers not notified · tell them yourself'));
   };
   const actions = el('div', 'steps-actions');
   actions.append(button('Cancel', () => { boardMode = { kind: 'read' }; draft = null; forgetCompose(); render(); }, 'link'));
