@@ -14,7 +14,7 @@ import { answer, approve, delegateActive, object, withdrawObjection, blame, inFo
 import { headline, names, proposerAndApprovers, who } from './delivery.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { appendChain, chainState } from './chain.js';
-import { channelSettings, commentAll, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
+import { channelSettings, commentAll, tellReadersAtPublish, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
 const APP_NAME = 'Policy Approvals for Confluence';
@@ -675,17 +675,16 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
 // Merge: every reviewer approved this revision, the page is still at the base version, every old sentence is still there.
 // Then one page write, one receipt per change, and the proposal closes with the version it became.
 // If the effective date is still ahead, the approval is recorded and the write waits for publishDue on that date.
-// The Must read audience hears about each merge where they read: a page comment that mentions them. Without this
-// the audience list had no trigger and "who has not read version N" stayed at everyone.
+// The Must read audience hears about each merge where they read: a page comment that mentions them, so "on time"
+// counts from the day the version went live. On by default; a site admin can turn it off.
 async function tellAudience(p, page, merged, client) {
-  const audience = await readList(audienceKey(p.pageId));
+  const audience = effectiveAudience(await readList(audienceKey(p.pageId)), await groupsWithMembers(p.pageId, client));
   const told = notifiedUsers(p).filter((n) => !audience.some((a) => a.accountId === n.accountId));
-  // People the proposer named to be told always hear; the whole Must read list only when the site posts every event
-  // (the due-date reminders still reach whoever has not read).
-  const heard = [...((await commentAll()) ? audience : []), ...told];
+  // People the proposer named to be told always hear; the Must read list unless the site opted out.
+  const heard = [...((await tellReadersAtPublish()) ? audience : []), ...told];
   if (!heard.length) return audience;
   try {
-    await postComment(p.pageId, `<p>${heard.map((a) => mention(a.accountId)).join(' ')} version ${merged.version} of “${encode(page.title)}” is in force${p.effectiveDate ? ` from ${p.effectiveDate}` : ''}: “${encode(p.title)}” · press “I've read version ${merged.version}” on this page</p>`, client);
+    await deliverOnce(`${p.pageId}:readers:v${merged.version}`, p.pageId, `<p>${heard.map((a) => mention(a.accountId)).join(' ')} version ${merged.version} of “${encode(page.title)}” is in force${p.effectiveDate ? ` from ${p.effectiveDate}` : ''}: “${encode(p.title)}” · press “I've read version ${merged.version}” on this page</p>`, client);
   } catch { /* the merge is done; telling the audience is best effort */ }
   return audience;
 }

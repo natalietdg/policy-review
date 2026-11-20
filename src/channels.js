@@ -45,22 +45,23 @@ export async function channelSettings(accountId, appName = '') {
   const slackUserId = accountId ? (await kvs.get(reverseKey(accountId))) ?? null : null;
   const shared = accountId && !slackUserId ? await readSharedPair(accountId) : null;
   const suggested = shared?.slackUserId && shared.from && shared.from !== appName ? { slackUserId: shared.slackUserId, from: shared.from } : null;
-  return { slack: Boolean(c.slackUrl), teams: Boolean(c.teamsUrl), signing: Boolean(c.signingSecret), commentAll: Boolean(c.commentAll), inbound, slackUserId, suggested };
+  return { slack: Boolean(c.slackUrl), teams: Boolean(c.teamsUrl), signing: Boolean(c.signingSecret), commentAll: Boolean(c.commentAll), tellReaders: c.tellReaders !== false, inbound, slackUserId, suggested };
 }
 
 // Save or clear each field; an empty string clears it. A newly saved webhook gets one test line.
-export async function setChannels({ slackUrl, teamsUrl, signingSecret, siteUrl, appName, commentAll }) {
+export async function setChannels({ slackUrl, teamsUrl, signingSecret, siteUrl, appName, commentAll, tellReaders }) {
   const c = await read();
   const next = { ...c, siteUrl: siteUrl ?? c.siteUrl ?? null };
   if (slackUrl !== undefined) { if (slackUrl && !SLACK_HOOK.test(slackUrl.trim())) return { error: 'Not a Slack incoming-webhook URL (https://hooks.slack.com/services/…).' }; next.slackUrl = slackUrl.trim() || null; }
   if (teamsUrl !== undefined) { if (teamsUrl && !TEAMS_HOOK.test(teamsUrl.trim())) return { error: 'Not a Teams webhook URL (…webhook.office.com or …logic.azure.com).' }; next.teamsUrl = teamsUrl.trim() || null; }
   if (signingSecret !== undefined) next.signingSecret = signingSecret.trim() || null;
   if (typeof commentAll === 'boolean') next.commentAll = commentAll;
+  if (typeof tellReaders === 'boolean') next.tellReaders = tellReaders;
   await kvs.setSecret(CHANNELS, next);
   const delivered = {};
   if (slackUrl && next.slackUrl) delivered.slack = await post(next.slackUrl, { text: `${appName} will post updates here.` });
   if (teamsUrl && next.teamsUrl) delivered.teams = await post(next.teamsUrl, teamsCard(`${appName} will post updates here.`));
-  return { slack: Boolean(next.slackUrl), teams: Boolean(next.teamsUrl), signing: Boolean(next.signingSecret), commentAll: Boolean(next.commentAll), delivered };
+  return { slack: Boolean(next.slackUrl), teams: Boolean(next.teamsUrl), signing: Boolean(next.signingSecret), commentAll: Boolean(next.commentAll), tellReaders: next.tellReaders !== false, delivered };
 }
 
 // Pairing from Slack: an unpaired person gets a one-time code in Slack (Slack signed the request, so the Slack side is
@@ -121,6 +122,8 @@ export async function siteLink(path, label) {
 
 // Site setting, off by default: page comments for every event, not only the ones that ask someone to act.
 export async function commentAll() { return Boolean((await read()).commentAll); }
+// Site setting, on by default: Must read readers are mentioned when a version goes live. An admin can turn it off.
+export async function tellReadersAtPublish() { return (await read()).tellReaders !== false; }
 export async function siteUrl() { return (await read()).siteUrl ?? ''; }
 
 // The person's own page (My focus, the board), learned from the resolver context the first time the panel loads,

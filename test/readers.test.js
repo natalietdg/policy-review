@@ -1,0 +1,43 @@
+// Round 10 · outcome lens, item 5: Must read readers hear at publish by default, with a site opt-out.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { addPage, commentsOn, reset, state } from './forge-fake.js';
+
+vi.mock('@forge/api', async () => (await import('./forge-fake.js')).apiModule);
+vi.mock('@forge/kvs', async () => (await import('./forge-fake.js')).kvsModule);
+vi.mock('@forge/resolver', async () => (await import('./forge-fake.js')).resolverModule);
+const { handler } = await import('../src/index.js');
+const { channelSettings, setChannels } = await import('../src/channels.js');
+
+const change = { oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 60 per seat a month.' };
+const as = (accountId, displayName) => { state.me = { accountId, displayName }; };
+// A change with one approver, approved and published today, on a page whose Must read list is Sam.
+async function publishWithReaders() {
+  state.plain['audience:1'] = [{ accountId: 'sam', name: 'Sam Lee' }];
+  as('priya', 'Priya');
+  const { proposal } = await handler.propose({ payload: { pageId: '1', title: 'Raise the support fee', changes: [change], reviewers: [{ accountId: 'lim', name: 'Lim Wei', role: 'Legal' }], effectiveDate: null } });
+  as('lim', 'Lim Wei');
+  await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
+  await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+  as('priya', 'Priya');
+  return handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
+}
+
+beforeEach(() => { reset(); addPage(); });
+
+describe('Must read at publish', () => {
+  it('mentions every reader when the version goes live, with no site setting', async () => {
+    await publishWithReaders();
+    const told = commentsOn('1').find((c) => c.includes('@sam'));
+    expect(told).toContain('version 8 of “Service fee schedule” is in force');
+  });
+  it('stays quiet for readers when the site opts out', async () => {
+    await setChannels({ tellReaders: false, appName: 'x' });
+    await publishWithReaders();
+    expect(commentsOn('1').some((c) => c.includes('@sam'))).toBe(false);
+  });
+  it('reports the setting as on until someone turns it off', async () => {
+    expect((await channelSettings('priya')).tellReaders).toBe(true);
+    await setChannels({ tellReaders: false, appName: 'x' });
+    expect((await channelSettings('priya')).tellReaders).toBe(false);
+  });
+});

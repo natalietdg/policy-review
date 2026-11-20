@@ -360,6 +360,8 @@ async function load(): Promise<void> {
     // ?demo&sentence: a published sentence picked, so its record and its readers show.
     if (params.has('sentence')) { boardMode = { kind: 'read' }; const b = DEMO.page.blocks.find((x) => x.text.startsWith('Urgent tickets')); if (b) picked = { ...b }; if (window.innerWidth <= 900) setTimeout(() => document.getElementById('receipt-card')?.scrollIntoView({ block: 'start' }), 300); }
     if (params.has('current')) boardMode = { kind: 'read' };
+    // ?demo&admin: the site settings page, as a Confluence admin sees it.
+    if (params.has('admin')) { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
     await buildDemoChain(params.has('chainbreak')).catch(() => { chainCheck = null; });
     render(); landOnFirstSentence(); return;
   }
@@ -1370,7 +1372,7 @@ function exportBlock(): HTMLElement {
 }
 // Channels, two halves. Site half (admin page only): the Slack and Teams webhooks and the Slack signing secret.
 // Person half (board / My focus): link my Slack with the code Slack gave me. Nothing about who-is-who is inferred.
-interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; commentAll?: boolean; inbound: string | null; slackUserId: string | null; suggested?: { slackUserId: string; from: string } | null }
+interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; commentAll?: boolean; tellReaders?: boolean; inbound: string | null; slackUserId: string | null; suggested?: { slackUserId: string; from: string } | null }
 const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
 const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 // The judges' path: a real sample page with one published change, one waiting, one scheduled and a Must read list.
@@ -1453,6 +1455,7 @@ function channelsAdmin(): HTMLElement {
     status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.signing ? 'signing secret set' : 'no signing secret'}.`;
     inbound.textContent = s.inbound ? `Interactivity request URL: ${s.inbound}` : '';
     box.checked = s.commentAll === true;
+    readersBox.checked = s.tellReaders !== false;
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const save = linkButton('Save', async () => {
@@ -1474,7 +1477,10 @@ function channelsAdmin(): HTMLElement {
   // Off by default: page comments only where someone must act; every other event stays on the change's record.
   const every = el('label', 'small'); const box = el('input'); box.type = 'checkbox'; every.append(box, document.createTextNode(' Post every event as a page comment'));
   box.addEventListener('change', async () => { if (demo()) return; const r = (await invoke('channelSet', { siteUrl, commentAll: box.checked })) as { error?: string }; if (r.error) status.textContent = r.error; });
-  block.append(status, slack, teams, signing, row, every, inbound);
+  // On by default: Must read readers are mentioned on the page when a version goes live, so "on time" starts that day.
+  const readers = el('label', 'small readers-at-publish'); const readersBox = el('input'); readersBox.type = 'checkbox'; readersBox.checked = true; readers.append(readersBox, document.createTextNode(' Tell Must read readers on the page when a version goes live'));
+  readersBox.addEventListener('change', async () => { if (demo()) return; const r = (await invoke('channelSet', { siteUrl, tellReaders: readersBox.checked })) as { error?: string }; if (r.error) status.textContent = r.error; });
+  block.append(status, slack, teams, signing, row, readers, every, inbound);
   void refresh();
   return block;
 }

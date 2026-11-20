@@ -9,4 +9,10 @@ module.exports = [
     expect.includes(comment, '· needs ', 'what is needed');
     expect.excludes(comment, 'not notified', 'nobody left out');
   } },
+  { name: 'round 10 · item 5 · Sam · readers are told at publish by default, and the admin can opt out', path: 'demo&admin', viewports: ALL, run: async ({ page, expect }) => {
+    const box = page.locator('.readers-at-publish input[type="checkbox"]');
+    expect.includes(await page.locator('.readers-at-publish').innerText(), 'Tell Must read readers on the page when a version goes live', 'label');
+    expect.true(await box.isChecked(), 'on by default');
+    await box.uncheck(); expect.true(!(await box.isChecked()), 'can be turned off');
+  } },
 ];
