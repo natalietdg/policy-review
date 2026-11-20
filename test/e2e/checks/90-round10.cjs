@@ -17,21 +17,25 @@ module.exports = [
   } },
   { name: 'round 10 · item 3 · Dana · the board opens on where she stands, reader and approver, before the queue', path: 'demo', viewports: ALL, run: async ({ page, text, expect }) => {
     const line = await text('.status-line');
-    expect.match(line, /^You have 2 policies to read, (due|overdue)/, 'reader part');
-    expect.match(line, / · \d+ waiting on you, (oldest \d+ days?|since today)/, 'approver part');
+    expect.match(line, /^2 policies to read, (first due|overdue since)/, 'reader part');
+    expect.match(line, / · \d+ changes? to approve, (oldest \d+ days?|since today)/, 'approver part');
+    expect.excludes(line, 'waiting on you', 'a count without a noun');
     const y = await page.evaluate(() => ({ s: document.querySelector('.status-line').getBoundingClientRect().top, b: document.querySelector('.board').getBoundingClientRect().top }));
     expect.true(y.s < y.b, `status line above the board ${JSON.stringify(y)}`);
   } },
   { name: 'round 10 · item 3 · Sam · a reader sees only what he has to read', path: 'demo&reader', viewports: ALL, run: async ({ text, expect }) => {
     const line = await text('.status-line');
-    expect.match(line, /^You have 2 policies to read/, 'reader part'); expect.excludes(line, 'waiting on you', 'no approver part');
+    expect.match(line, /^2 policies to read/, 'reader part'); expect.excludes(line, 'to approve', 'no approver part');
   } },
   { name: 'round 10 · item 3 · Priya · an owner sees when her change goes live and what it needs', path: 'demo&mine', viewports: ALL, run: async ({ text, expect }) => {
-    expect.match(await text('.status-line'), /(Live on \d{1,2} [A-Z][a-z]{2}|approvals? to go|ready to publish|your move)/, 'owner part');
+    const line = await text('.status-line');
+    expect.match(line, /“[^”]+” (needs [A-Z]|live on \d{1,2} [A-Z][a-z]{2} \d{4}|is ready to publish|has an objection|needs your approval|names you as an approver beside others, replace yourself)/, 'owner part');
+    if (/needs [A-Z]/.test(line) && / · effective /.test(line)) expect.match(line, / · effective \d{1,2} [A-Z][a-z]{2} \d{4}/, 'effective date with its year');
+    expect.excludes(line, 'approvals to go', 'not live before approval');
   } },
   { name: 'round 10 · item 3 · reading the version updates the line', path: 'demo&current', run: async ({ page, click, text, expect }) => {
-    expect.match(await text('.status-line'), /^You have 2 policies/, 'before');
+    expect.match(await text('.status-line'), /^2 policies to read/, 'before');
     await click('button:has-text("I’ve read version 7")');
-    expect.match(await text('.status-line'), /^You have 1 policy to read/, 'after');
+    expect.match(await text('.status-line'), /^1 policy to read/, 'after');
   } },
 ];

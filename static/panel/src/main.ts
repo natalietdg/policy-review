@@ -177,9 +177,9 @@ const avatar = (name: string): HTMLElement => el('span', 'avatar', initials(name
 const screenKey = (): string => `${pageId}|${JSON.stringify(boardMode)}`;
 const say = (text: string, next?: { pageId: string; proposalId: string; title: string }): void => { said = { key: screenKey(), text, at: Date.now(), next }; live.textContent = text; };
 const SAID_FOR = 6000; // the done line fades out after six seconds
-// Rows that wait on the viewer: as an approver, a delegate, or the proposer with the ball.
-// A proposer's own approver slot never counts: they may not approve it, so nothing there waits on them.
-const waitsOnMe = (r: ReportRow): boolean => { const me = data?.me.accountId ?? ''; return (r.authorId !== me && r.pending.some((x) => x.accountId === me || x.delegate === me)) || (r.objectedBy?.length ? r.authorId === me : false); };
+// Changes the viewer must approve, as an approver or a delegate. A proposer's own change never counts here: the
+// status line's owner part says when it needs their approval or their move on an objection, so nothing counts twice.
+const waitsOnMe = (r: ReportRow): boolean => { const me = data?.me.accountId ?? ''; return r.authorId !== me && r.pending.some((x) => x.accountId === me || x.delegate === me); };
 // The approver's ten seconds: the amounts that moved, and whether this press is the last one.
 const currentApprovals = (p: Proposal): number => Object.values(p.approvals).filter((a) => a.revision === p.revision).length;
 const rewordNote = (p: Proposal): string => { const n = currentApprovals(p); return n ? ` ${n} approval${n === 1 ? '' : 's'} back to waiting` : ''; };
