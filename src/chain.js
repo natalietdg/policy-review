@@ -1,6 +1,6 @@
 // A page's audit chain in Forge app storage, out of reach of page editors. One record per key, claimed with
 // FAIL_IF_EXISTS: two events at once never share a slot, the later one chains onto the earlier and moves on.
-import kvs, { WhereConditions } from '@forge/kvs';
+import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { createHash } from 'node:crypto';
 import { chainAppend, verifyChain } from './proposals.js';
 
