@@ -10,8 +10,9 @@ import kvs, { WhereConditions } from '@forge/kvs';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedSentences } from './proposals.js';
+import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedSentences } from './proposals.js';
 import { headline, names, proposerAndApprovers, who } from './delivery.js';
+import { evidencePack, packStorage, previousQuarter } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { appendChain, chainState } from './chain.js';
 import { channelSettings, commentAll, tellReadersAtPublish, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
@@ -1000,6 +1001,7 @@ export async function remindAudiences(deadline = Date.now() + JOB_BUDGET_MS) {
         await kvs.set(snapshotKey(pageId, review.dueDate), snap);
         await record(pageId, { type: 'must read at due date', dueDate: review.dueDate, version, people: snap.people.map((x) => [x.accountId, x.state]), groups: snap.groups });
       }
+      await postDueResults(pageId, review);
       const daysLeft = Math.ceil((Date.parse(review.dueDate) - Date.now()) / DAY);
       // A week past the date, one more mention, and the person who set the date hears it too.
       const stage = daysLeft <= -7 ? 'overdue' : daysLeft <= 0 ? 'due' : daysLeft <= 3 ? 'soon' : null;
@@ -1017,6 +1019,21 @@ export async function remindAudiences(deadline = Date.now() + JOB_BUDGET_MS) {
     }
   });
 }
+
+// After the due date the result goes where people work: one comment to whoever set the date, one channel line. Once each.
+async function postDueResults(pageId, review) {
+  const snapshot = await kvs.get(snapshotKey(pageId, review.dueDate));
+  if (!snapshot || Date.now() - Date.parse(snapshot.takenAt) > 7 * DAY) return; // a result frozen long ago is on the board, not news
+  const sent = `posted:${pageId}:mustread-results:${review.dueDate}`;
+  if ((await kvs.get(sent)) && (!review.byId || (await kvs.get(`delivered:${pageId}:mustread-results:${review.dueDate}`)))) return;
+  const page = await readPage(pageId, api.asApp());
+  const [r] = dueDateResults([{ pageId, pageTitle: page.title, snapshot }]);
+  const line = `Must read for version ${r.version} of “${r.pageTitle}” closed ${r.dueDate}: ${r.onTime} of ${r.total} read on time${r.notRead.length ? ` · not read: ${r.notRead.join(', ')}` : ''}`;
+  if (review.byId) await deliverOnce(`${pageId}:mustread-results:${review.dueDate}`, pageId, `<p>${mention(review.byId)} ${encode(line)}</p>`, api.asApp());
+  if (await claim(sent)) await notify(withHead(line, await siteLink(`/wiki/pages/viewpage.action?pageId=${pageId}`, page.title)));
+}
+// True the first time a key is claimed, false after: a channel line that must go out once.
+async function claim(key) { try { await kvs.set(key, new Date().toISOString(), { keyPolicy: 'FAIL_IF_EXISTS' }); return true; } catch { return false; } }
 
 // Late approvers: a change waiting seven days gets one page mention of whoever has not answered, then one a week.
 const REMIND_AFTER_DAYS = 7;
@@ -1044,6 +1061,43 @@ export async function publishDue() {
   await startReviews(deadline);
   await remindAudiences(deadline);
   await remindApprovers(deadline);
+  await saveEvidencePacks(deadline);
+}
+
+// Each quarter, once per space: the quarter's evidence pack saved as a page in the space, so an auditor is given one
+// page to read instead of waiting for someone to download a file. A space with nothing in the quarter gets no page.
+// A failed save is retried once a day, not every hour.
+const packKey = (spaceId, label) => `evidencePack:${spaceId}:${label}`;
+export async function saveEvidencePacks(deadline = Date.now() + JOB_BUDGET_MS, now = new Date().toISOString()) {
+  const quarter = previousQuarter(now);
+  const pass = `evidencePack:pass:${quarter.label}`; // every space handled this quarter: the hourly job stops reading pages
+  if (await kvs.get(pass)) return;
+  let complete = true;
+  const ids = [...new Set([...(await queryAll('proposals:')).map(({ key }) => key.slice('proposals:'.length)), ...(await readList(AUDIENCE_PAGES))])];
+  const bySpace = new Map();
+  for (const pageId of ids) {
+    const page = await readPage(pageId, api.asApp()).catch(() => null);
+    if (page?.spaceId) bySpace.set(page.spaceId, [...(bySpace.get(page.spaceId) ?? []), page]);
+  }
+  for (const [spaceId, pages] of bySpace) {
+    if (Date.now() > deadline) return;
+    const done = await kvs.get(packKey(spaceId, quarter.label));
+    if (done?.error) complete = false;
+    if (done && (!done.error || Date.parse(now) - Date.parse(done.at) < DAY)) continue;
+    const pack = evidencePack({ quarter, generatedAt: now, pages: await Promise.all(pages.map(packPage)) });
+    if (!pack.rows.length) continue;
+    const res = await api.asApp().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId, status: 'current', title: `Evidence pack ${quarter.label} · Policy Approvals`, body: { representation: 'storage', value: packStorage(pack) } }) });
+    const saved = res.ok ? { pageId: String((await res.json()).id), sha: pack.sha, at: now } : { error: `Confluence ${res.status} saving the pack`, at: now };
+    if (!res.ok) { complete = false; console.warn(`evidence pack ${spaceId} ${quarter.label}: ${saved.error}`); }
+    await kvs.set(packKey(spaceId, quarter.label), saved);
+  }
+  if (complete) await kvs.set(pass, now);
+}
+// What one page contributes to the pack: everything the app stored for it, its outside versions and its chain check.
+async function packPage(page) {
+  const pageId = page.id;
+  const [receipts, proposals, audienceLog, controlId, snapshots, chain, versions] = await Promise.all([readList(receiptsKey(pageId)), readList(proposalsKey(pageId)), readList(audienceLogKey(pageId)), kvs.get(controlKey(pageId)), queryAll(`mustReadSnapshot:${pageId}:`).then((r) => r.map((x) => x.value)), chainState(pageId).catch(() => null), pageVersions(pageId, api.asApp()).catch(() => [])]);
+  return { title: page.title, controlId, receipts, proposals: proposals.filter((p) => !p.held), snapshots, audienceLog, outside: outsideVersions(versions, receipts, proposals), chain };
 }
 async function publishScheduled(deadline) {
   const queue = await readList(SCHEDULED);
