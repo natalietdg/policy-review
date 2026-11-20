@@ -1,12 +1,14 @@
 # Policy Approvals for Confluence
 
-Approve the exact wording, publish on the effective date, keep a receipt per sentence.
+Policies go live on their effective date with signed approval of the exact wording, and every reader is told and tracked. The audit evidence, a receipt per sentence, is already on the page.
 
-Reviewers approve the exact sentences that changed, shown as a diff. If anyone rewords them, the old approval stays on record as stale and the new wording asks again.
+A changed policy goes live on its effective date and not before. The published page stays in force until every reviewer has signed off and the effective date arrives. On that date the app publishes the change and notes who approved it, and why, in Confluence page history.
 
-The published page stays in force until every reviewer has signed off and the effective date arrives. On that date the app publishes the change and notes who approved it, and why, in Confluence page history.
+The people who must act hear where they already work. Approvers, the proposer and every Must read reader are mentioned on the page, so Confluence's own notifications reach them, and each approver's signed copy lands on the page the moment they approve. The Slack or Teams post opens with the money line: what changed, what is needed and by when.
 
-Every live sentence has a receipt showing who proposed it, who approved it, from what date and why. The receipt stays on the page even if the app is removed.
+What reviewers approve is the exact sentences that changed, shown as a diff. If anyone rewords them, the old approval stays on record as stale and the new wording asks again.
+
+Every live sentence has a receipt showing who proposed it, who approved it, from what date and why. The receipt stays on the page even if the app is removed. After each Must read due date the result is posted to whoever set the date, and each quarter's evidence pack is saved as a page in the space.
 
 Read-and-confirm apps record that people have read a page. Atlassian's native Approvals beta (Premium and Enterprise) approves a whole page. This app approves the exact sentences that changed before they take effect, and keeps the record per sentence.
 
@@ -14,6 +16,7 @@ Built on Forge for Codegeist 2026 (Business Teams). Judges: [JUDGES.md](JUDGES.m
 
 ## What is in the app
 
+- **A status line by role** above the board: "You have 1 policy to read, due Fri", "2 waiting on you, oldest 3 days", "Live on 1 Dec, 1 approval to go".
 - **Proposals**, a byline item on every page: which version is in force, "I've read version N" for readers, who last read an older version, and each proposal with where it stands.
 - **A proposal page** opens with its status: Waiting on HR, Ready to publish, Approved · publishes December 1, Published as version 8. Then the reviewer's own sign-off box, the changes as before/after diffs, the sign-offs, and the merge.
 - **Propose from a draft.** Tickable changes from your unpublished draft, or one sentence by hand. Reviewers are real accounts found by name. One page comment mentions them, in your words. A Why line goes into the page history at merge.
@@ -48,9 +51,9 @@ From `manifest.yml`, every scope the consent screen asks for, and why:
 | `read:confluence-user`, `read:user:confluence` | Your name and account id on approvals; the people search for approvers and Must read |
 | `read:content-details:confluence` | Whether you can edit the page (`/operations`), which gates Must read, usual approvers and Replace |
 | `read:page:confluence` | Reading the page, its draft and its version history |
-| `write:page:confluence` | Publishing an approved change; the receipts content property |
+| `write:page:confluence` | Publishing an approved change; the receipts content property; the quarterly evidence pack page |
 | `delete:page:confluence` | Discarding the editor's stale draft after a publish, so it cannot put the old wording back. Nothing else is deleted; without it the board shows "Old draft still open · discard it" instead |
-| `write:comment:confluence` | Page comments that tell approvers, proposers and Must read readers |
+| `write:comment:confluence` | Page comments that tell approvers, proposers, signers and Must read readers |
 | `read:group:confluence` | Adding a group to Must read (expanded to its people when added) |
 | `storage:app` | Changes, receipts, reads and settings in Forge storage |
 | `read:jira-user`, `read:jira-work`, `write:jira-work` | Telling the Jira issues a page names when it changes: one comment and one issue property per issue |
@@ -75,11 +78,13 @@ permissions:
         - address: '*.logic.azure.com'
 ```
 
-Every proposal, approval, rewording, merge and scheduled publish posts one line to the Slack and Teams webhooks you pasted. Inbound is one Slack-signed web trigger (`slack-events`) for the Approve button; a request that fails the signature is not read.
+Every proposal, approval, rewording, merge and scheduled publish posts one line to the Slack and Teams webhooks you pasted, headed by the money line: what changed, what is needed and by when. Inbound is one Slack-signed web trigger (`slack-events`) for the Approve button; a request that fails the signature is not read.
 
 ## Page comments
 
-A page comment is posted only where someone must act: approvers asked to approve (a new change, a reword, a replacement or a delegation), an objection or a question to the proposer, an answer to the person who asked, "ready to publish", a publish that did not run, reminders, Must read due dates and a periodic review. Everything else (a withdrawal, a "not this" or a suggested wording on one sentence, the Must read list on publish) stays on the change's own record on the board. A site admin can turn on "Post every event as a page comment" under Settings.
+Page comments are how the app reaches a person: each one mentions the people the event needs, so Confluence's own notifications deliver it, and each is posted once per event. A comment goes to approvers asked to approve (a new change, with or without a message, a reword, a replacement or a delegation), to the signer with their signed copy and its SHA-256, to the proposer on an objection, a question or "approved by everyone", to the proposer and approvers when a publish is scheduled and when it lands, to the Must read list when a version goes live, to whoever set a Must read due date with the result after it, and for a publish that did not run, reminders, Must read due dates and a periodic review. Everything else (a withdrawal, a "not this" or a suggested wording on one sentence) stays on the change's own record on the board. A site admin can turn on "Post every event as a page comment", or turn off "Tell Must read readers on the page when a version goes live", under Settings.
+
+Each quarter the hourly job also saves an evidence pack page, "Evidence pack Q3 2026 · Policy Approvals", in every space with events that quarter.
 
 ## Slack and Teams
 

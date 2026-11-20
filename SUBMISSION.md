@@ -1,6 +1,6 @@
 # Policy Approvals for Confluence
 
-Approve the exact wording, publish on the effective date, keep a receipt per sentence.
+Policies go live on their effective date with signed approval of the exact wording, and every reader is told and tracked. The audit evidence, a receipt per sentence, is already on the page.
 
 Codegeist 2026 · Business Teams track · bonus: Rovo agent, Rovo MCP · built on Forge.
 
@@ -8,11 +8,13 @@ Sections follow the standard Devpost shape (Inspiration, What it does, How we bu
 
 ## Summary
 
-Reviewers approve the exact sentences that changed, shown as a diff. If anyone rewords them, the old approval stays on record as stale and the new wording asks again.
+A changed policy goes live on its effective date and not before. The published page stays in force until every reviewer has signed off and the effective date arrives. On that date the app publishes the change and notes who approved it, and why, in Confluence page history.
 
-The published page stays in force until every reviewer has signed off and the effective date arrives. On that date the app publishes the change and notes who approved it, and why, in Confluence page history.
+The people who must act hear where they already work. Approvers, the proposer and every Must read reader are mentioned on the page, so Confluence's own notifications reach them, and each approver's signed copy lands on the page the moment they approve. The Slack or Teams post opens with the money line: what changed, what is needed and by when.
 
-Every live sentence has a receipt showing who proposed it, who approved it, from what date and why. The receipt stays on the page even if the app is removed.
+What reviewers approve is the exact sentences that changed, shown as a diff. If anyone rewords them, the old approval stays on record as stale and the new wording asks again.
+
+Every live sentence has a receipt showing who proposed it, who approved it, from what date and why. The receipt stays on the page even if the app is removed. After each Must read due date the result is posted to whoever set the date, and each quarter's evidence pack is saved as a page in the space, so an auditor reads one page instead of waiting for a download.
 
 Read-and-confirm apps record that people have read a page. Confluence's own approvals (Premium and Enterprise) approve a whole page. AURA, Approval Path and AppFox approve pages or sections. This app approves the exact sentences that changed before they take effect, and keeps the record per sentence.
 
@@ -30,15 +32,17 @@ Edit the page's draft and close it without publishing. The app compares the draf
 
 Reviewers scroll past each change before Approve unlocks. An objection blocks. An approval binds to that revision; a reword keeps it on record as "approved revision 1, not this one" and asks again. The author can reword or withdraw.
 
-On the effective date the app writes the page itself, or at once when the date is today. Every sentence gets a receipt (proposed by, approved by with role, version, effective date, reason), also written as the Confluence version comment. The board flags versions published outside a proposal. Must-read readers get a due date and reminders.
+On the effective date the app writes the page itself, or at once when the date is today. Every sentence gets a receipt (proposed by, approved by with role, version, effective date, reason), also written as the Confluence version comment. The board flags versions published outside a proposal. Must-read readers get a due date, are told on the page when the version goes live, and get reminders; after the due date the result goes to whoever set it.
+
+The board opens on where you stand, one line per role, before any queue: "You have 1 policy to read, due Fri" for a reader, "2 waiting on you, oldest 3 days" for an approver, "Live on 1 Dec, 1 approval to go" for an owner.
 
 ## How we built it
 
 Forge, on Confluence. A content byline item opens a Custom UI board. A resolver reads the page and its draft over Confluence REST v2 as the user, and writes the page once at merge, with a version message.
 
-Proposals, receipts, read receipts and Slack pairings live in Forge storage. Receipts are also a page content property, so they survive uninstall. An hourly scheduled trigger publishes merges due that day.
+Proposals, receipts, read receipts and Slack pairings live in Forge storage. Receipts are also a page content property, so they survive uninstall. An hourly scheduled trigger publishes merges due that day, posts Must read results after each due date, and saves each quarter's evidence pack as a page.
 
-Slack and Teams get one line per event through pasted webhooks. One Slack-signed web trigger takes the Approve button, bound to the revision and refused after a reword.
+Each event that needs someone is a page comment that mentions them, posted once per event, so Confluence notifies them without a bot token or a new outbound address. Slack and Teams get one line per event through pasted webhooks, headed by what changed, what is needed and by when. One Slack-signed web trigger takes the Approve button, bound to the revision and refused after a reword.
 
 A Rovo agent drafts a held proposal and answers "where did this sentence come from", also over Rovo MCP.
 
@@ -111,8 +115,11 @@ Built and deployed to the dev site:
 - The read gate before Approve, objections that block, approvals bound to the revision, reword that keeps approvals on record as stale, withdraw.
 - Merge that writes the page once with the version comment; the draft discarded after merge; the board flagging versions published outside a proposal.
 - A receipt per sentence, on the board, in the version comment and as a content property.
-- Must-read audience with due date and reminders; a Confluence group stays a group and its members are kept as of each due date; on time or late per reader on screen, and Must read at each due date in the report.
+- Delivery to the person: approvers are mentioned on every new change, each signer gets their signed copy with its SHA-256 on the page, the proposer hears when everything is approved, and the proposer and approvers hear when it is scheduled and when it publishes. Each is posted once per event. Channel posts open with the money line.
+- A status line above the board, by role: what you have to read and by when, what waits on you, when your own change goes live.
+- Must-read audience with due date and reminders; readers are told on the page when the version goes live (a site admin can turn this off); the result after each due date goes to whoever set it and to the channel; a Confluence group stays a group and its members are kept as of each due date; on time or late per reader on screen, and Must read at each due date in the report.
 - Signing codes, behind a space setting: each person sets up once by scanning a QR into an authenticator app; an approval then takes the intent line ("I approve this wording as <role>") and the current six-digit code (RFC 6238, one step of drift either side, a used code refused). The secret is kept in Forge secret storage and shown only once. A site admin resets a setup or sets an expiry. The receipt, the signed copy's SHA-256 and the evidence pack record "signed with signing code" and the intent line. Forge apps never see Atlassian passwords, so password re-entry is not offered.
+- Each quarter's evidence pack saved as a page in every space with events that quarter ("Evidence pack Q3 2026 · Policy Approvals"): receipts, approvals, objections, withdrawals, cancelled publishes, Must read at each due date and list changes, outside versions, the chain check, and a SHA-256 over the rows. The board's "Download evidence pack" stays the full register.
 - A control ID per page on every register and evidence-pack row; a hash chain over each page's audit records in Forge app storage, which page editors cannot reach, verified in the evidence pack ("chain verified · N records", or where it breaks).
 - Withdraw and cancel take a one-line reason, kept on the change, in the register and in the pack.
 - A space setting, "Lock the page while a change is under review", narrows edit rights to the app and the proposer. It needs one new Forge scope (write:content.restriction:confluence), so it works only after an admin approves the app's new permissions.

@@ -1,12 +1,12 @@
 # Judges' path · Policy Approvals for Confluence
 
-Ten minutes on a live Confluence site with the app installed. Everything below happens on a real page through the app; nothing is mocked.
+What you will see: a change goes live on its effective date with signed approval of the exact wording, the people who must act are told on the page where Confluence notifies them, and the audit evidence is already on the page. Ten minutes on a live Confluence site with the app installed. Everything below happens on a real page through the app; nothing is mocked.
 
 1. Open **Apps → Policy Approvals for Confluence** (or Settings → Policy Approvals for Confluence) and press **Create a sample page**.
    Expect: "Sample page created · one change waits on you". The app creates "Service fee schedule (sample <date>)" in the first space you can add pages to, publishes one approved change on it, and opens the board.
-2. Left list. Expect: "Service fee schedule (sample <date>)" with "1 open · 1 queued".
+2. Left list. Expect: "Service fee schedule (sample <date>)" with "1 open · 1 queued". Above the board, the status line: "You have 1 policy to read, due <date> · Live on <date>, 1 approval to go · 1 more of yours".
 3. Open the tab "“Raise the support fee” · waiting on Finance". Expect the page as it would read, with "was: The support fee is RM 40 per seat a month." under the changed sentence, and the line "RM 40 → RM 60 (+50%) · RM 90 new · you are the last approver".
-4. Press **Looks right** on the sentence, then **Approve this wording** in the rail. (To try signing codes first, see "Signing codes" below.) Expect: "Approved · ready to publish, effective <date in two weeks>". Press **Publish on <date>**. Expect "Publishes <date> · approvals stand until then". Nothing on the live page has changed yet.
+4. Press **Looks right** on the sentence, then **Approve this wording** in the rail. (To try signing codes first, see "Signing codes" below.) Expect: "Approved · ready to publish, effective <date in two weeks>". On the sample page, a comment mentioning you carries your signed copy with its SHA-256. Press **Publish on <date>**. Expect "Publishes <date> · approvals stand until then", and a page comment "RM 40 → RM 60 (+50%) · RM 90 new · approved by everyone · nothing needed · goes live <date>". Nothing on the live page has changed yet.
 5. Open the tab "“Premium tickets within two hours” · effective <date>". Expect "Approved · in force from <date>" over the page and "Publishes as version 3 on <date>." in the rail. The app writes it on that date.
 6. Press **Current**, then click "Support is available on working days, 9am to 6pm." Expect the receipt: "Support on working days", "Version 2, published <date> by <you>", "Approved by <you> (Owner, <date>)".
 7. In Confluence, open the sample page's **Page history**. Expect version 2's message: "Support on working days · Clients asked for help on Saturdays · proposal 1, approved by Owner (<you>), effective on publish". This is Confluence's own record, not the app's.
