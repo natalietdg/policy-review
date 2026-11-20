@@ -15,4 +15,23 @@ module.exports = [
     expect.true(await box.isChecked(), 'on by default');
     await box.uncheck(); expect.true(!(await box.isChecked()), 'can be turned off');
   } },
+  { name: 'round 10 · item 3 · Dana · the board opens on where she stands, reader and approver, before the queue', path: 'demo', viewports: ALL, run: async ({ page, text, expect }) => {
+    const line = await text('.status-line');
+    expect.match(line, /^You have 2 policies to read, (due|overdue)/, 'reader part');
+    expect.match(line, / · \d+ waiting on you, (oldest \d+ days?|since today)/, 'approver part');
+    const y = await page.evaluate(() => ({ s: document.querySelector('.status-line').getBoundingClientRect().top, b: document.querySelector('.board').getBoundingClientRect().top }));
+    expect.true(y.s < y.b, `status line above the board ${JSON.stringify(y)}`);
+  } },
+  { name: 'round 10 · item 3 · Sam · a reader sees only what he has to read', path: 'demo&reader', viewports: ALL, run: async ({ text, expect }) => {
+    const line = await text('.status-line');
+    expect.match(line, /^You have 2 policies to read/, 'reader part'); expect.excludes(line, 'waiting on you', 'no approver part');
+  } },
+  { name: 'round 10 · item 3 · Priya · an owner sees when her change goes live and what it needs', path: 'demo&mine', viewports: ALL, run: async ({ text, expect }) => {
+    expect.match(await text('.status-line'), /(Live on \d{1,2} [A-Z][a-z]{2}|approvals? to go|ready to publish|your move)/, 'owner part');
+  } },
+  { name: 'round 10 · item 3 · reading the version updates the line', path: 'demo&current', run: async ({ page, click, text, expect }) => {
+    expect.match(await text('.status-line'), /^You have 2 policies/, 'before');
+    await click('button:has-text("I’ve read version 7")');
+    expect.match(await text('.status-line'), /^You have 1 policy to read/, 'after');
+  } },
 ];

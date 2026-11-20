@@ -41,3 +41,18 @@ describe('Must read at publish', () => {
     expect((await channelSettings('priya')).tellReaders).toBe(false);
   });
 });
+
+describe('the board knows what the viewer still has to read', () => {
+  it('flags a page whose Must read lists the viewer and whose version they have not read', async () => {
+    state.plain.audiencePages = ['1'];
+    state.plain['audience:1'] = [{ accountId: 'sam', name: 'Sam Lee' }];
+    state.plain['review:1'] = { dueDate: '2026-12-01', by: 'Dana Ong', byId: 'dana' };
+    as('sam', 'Sam Lee');
+    expect((await handler.pages({})).pages[0]).toMatchObject({ pageId: '1', meToRead: true, dueDate: '2026-12-01' });
+    state.plain['acks:1'] = { sam: { name: 'Sam Lee', version: 7, at: '2026-11-20T09:00:00.000Z' } };
+    expect((await handler.pages({})).pages[0].meToRead).toBe(false);
+    as('lim', 'Lim Wei');
+    state.plain['acks:1'] = {};
+    expect((await handler.pages({})).pages[0].meToRead).toBe(false);
+  });
+});

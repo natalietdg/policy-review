@@ -263,10 +263,46 @@ export function sentBy(pages, accountId) {
       const stuck = !p.scheduled && (selfSlot || objected.length > 0) ? (selfSlot ? 'you are an approver on it' : 'an objection stands') : null;
       // Remind is the same nudge the report gives: only while someone else still has to answer.
       const remindable = !p.scheduled && pending.length > 0 && !ready;
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, state, stuck, publishesAt: p.scheduled && !p.scheduled.error ? p.scheduled.at : null, since: p.revisedAt ?? p.createdAt, remindable, remindedAt: p.remindedAt ?? null });
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, state, stuck, publishesAt: p.scheduled && !p.scheduled.error ? p.scheduled.at : null, effectiveDate: p.effectiveDate ?? null, toGo: pending.length, objected: objected.length > 0, since: p.revisedAt ?? p.createdAt, remindable, remindedAt: p.remindedAt ?? null });
     }
   }
   return rows.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
+}
+// Where the viewer stands, one phrase per role they hold, reader first: what to read and by when, what waits on them
+// as an approver, and when their own change goes live. `today` is a calendar date; dates are read as UTC days.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const dayMonth = (d) => { const x = new Date(`${d}T00:00:00Z`); return `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]}`; };
+const daysUntil = (d, today) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+function dueWord(d, today) {
+  const n = daysUntil(d, today);
+  if (n < 0) return `overdue since ${dayMonth(d)}`;
+  if (n === 0) return 'due today';
+  if (n === 1) return 'due tomorrow';
+  return n < 7 ? `due ${WEEKDAYS[new Date(`${d}T00:00:00Z`).getUTCDay()]}` : `due ${dayMonth(d)}`;
+}
+const ownLine = (r) => {
+  if (r.publishesAt) return `Live on ${dayMonth(r.publishesAt)}`;
+  if (r.objected) return `“${r.title}” has an objection, your move`;
+  if (!r.toGo) return `“${r.title}” is ready to publish`;
+  return `${r.effectiveDate ? `Live on ${dayMonth(r.effectiveDate)}, ` : ''}${r.toGo} approval${r.toGo === 1 ? '' : 's'} to go`;
+};
+export function statusLine({ toRead = [], waiting = [], mine = [], today }) {
+  const parts = [];
+  if (toRead.length) {
+    const due = toRead.map((r) => r.dueDate).filter(Boolean).sort()[0];
+    parts.push(`You have ${toRead.length} polic${toRead.length === 1 ? 'y' : 'ies'} to read${due ? `, ${dueWord(due, today)}` : ''}`);
+  }
+  if (waiting.length) {
+    const oldest = Math.max(...waiting.map((r) => r.days));
+    parts.push(`${waiting.length} waiting on you, ${oldest ? `oldest ${oldest} day${oldest === 1 ? '' : 's'}` : 'since today'}`);
+  }
+  if (mine.length) {
+    const live = (r) => r.publishesAt ?? r.effectiveDate ?? '9999';
+    const first = [...mine].sort((a, b) => (live(a) < live(b) ? -1 : live(a) > live(b) ? 1 : 0))[0];
+    parts.push(`${ownLine(first)}${mine.length > 1 ? ` · ${mine.length - 1} more of yours` : ''}`);
+  }
+  return parts.length ? parts : ['Nothing waits on you'];
 }
 // One departed approver swapped on every open, unscheduled change. A page the person cannot edit, or a change where the
 // new person proposed it or already approves, is skipped and counted.

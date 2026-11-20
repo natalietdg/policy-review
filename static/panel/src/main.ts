@@ -14,6 +14,8 @@ const signErrors = SIGN_ERRORS as Record<string, string>;
 const hmacSha1: Hmac = async (key, msg) => new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', key as BufferSource, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']), msg as BufferSource));
 import { headline as headlineUntyped } from '../../../src/delivery.js';
 const headline = headlineUntyped as (event: string, p: { changes: Change[]; reviewers: Reviewer[]; approvals: Record<string, unknown>; objections: Record<string, unknown>; revision: number; effectiveDate: string | null; author?: string }) => string;
+import { statusLine as statusLineUntyped } from '../../../src/proposals.js';
+const statusLine = statusLineUntyped as (a: { toRead: { title: string; dueDate: string | null }[]; waiting: { days: number }[]; mine: SentRow[]; today: string }) => string[];
 import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped } from '../../../src/proposals.js';
 type Check = NonNullable<Data['receiptsCheck']>;
 const railWarnings = railWarningsUntyped as (a: { receiptsCheck: Data['receiptsCheck'] | undefined; outside: Outside[] }) => { receipts: string[] | null; outside: Outside[] };
@@ -143,7 +145,7 @@ let askOpen = false; // the reader's question form on the record card
 let earlierFor: string | null = null; // the approver whose earlier-wording approval is unfolded in the Approvals block
 let siteUrl = ''; // https://site.atlassian.net, for the links in Slack posts
 let appPath = ''; // /wiki/apps/{appId}/{envId}, parsed from the extension id, for the popup to open the board
-interface PageRow { pageId: string; title: string; open: number; queued?: number; total: number; late?: number; audience?: number; toRead?: number; dueDate?: string | null }
+interface PageRow { pageId: string; title: string; open: number; queued?: number; total: number; late?: number; audience?: number; toRead?: number; meToRead?: boolean; dueDate?: string | null }
 let report: ReportRow[] = []; // every open change across pages still waiting on someone
 let calendar: CalendarRow[] = []; // every approved change across pages waiting for its date
 let reportMine = false; // the report filtered to what waits on the viewer
@@ -326,7 +328,7 @@ async function load(): Promise<void> {
     data = DEMO; pageId = '1'; demoMode = true;
     if (params.get('view') === 'popup') { surface = 'popup'; render(); return; }
     // Every other demo link lands on the board; the old modal views are gone.
-    surface = 'board'; pagesList = [{ pageId: '1', title: 'Service fee schedule', open: 1, queued: 2, total: 4, audience: 4, toRead: 3, dueDate: '2027-05-01' }, { pageId: '2', title: 'Leave policy', open: 2, total: 3 }, { pageId: '3', title: 'Travel policy', open: 0, total: 0, audience: 12, toRead: 5, dueDate: '2026-12-01' }]; boardMode = { kind: 'proposal', id: '1-3' };
+    surface = 'board'; pagesList = [{ pageId: '1', title: 'Service fee schedule', open: 1, queued: 2, total: 4, audience: 4, toRead: 3, dueDate: '2027-05-01' }, { pageId: '2', title: 'Leave policy', open: 2, total: 3 }, { pageId: '3', title: 'Travel policy', open: 0, total: 0, audience: 12, toRead: 5, meToRead: true, dueDate: '2026-12-01' }]; boardMode = { kind: 'proposal', id: '1-3' };
     // ?demo&propose=N opens the propose form on step N; from step 3 on, the earlier steps are filled so they fold.
     const at = Number(params.get('propose'));
     if (at >= 1 && at <= 4) {
@@ -363,6 +365,7 @@ async function load(): Promise<void> {
     // ?demo&admin: the site settings page, as a Confluence admin sees it.
     if (params.has('admin')) { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
     await buildDemoChain(params.has('chainbreak')).catch(() => { chainCheck = null; });
+    if (surface === 'board') refreshPageRow(); // the demo page's row learns whether the viewer still has to read it
     render(); landOnFirstSentence(); return;
   }
   // Inside Confluence the panel takes the user's theme: Atlassian design tokens, light or dark.
@@ -438,7 +441,8 @@ function refreshPageRow(): void {
   report = [...report.filter((r) => String(r.pageId) !== String(pageId)), ...mine].sort((a, b) => b.days - a.days);
   calendar = [...calendar.filter((r) => String(r.pageId) !== String(pageId)), ...publishCalendar([{ pageId, title: data.page.title, proposals: ps }])].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   sent = [...sent.filter((r) => String(r.pageId) !== String(pageId)), ...sentBy([{ pageId, title: data.page.title, proposals: ps }], data.me.accountId)].sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
-  pagesList = pagesList.map((r) => (String(r.pageId) === String(pageId) ? { ...r, title: data!.page.title, open: ps.filter((x) => isOpen(x) && !x.scheduled).length, queued: queueOf().length, total: ps.length, late: mine.filter((x) => x.late).length } : r));
+  const meToRead = effectiveAudience(data.audience ?? [], data.audienceGroups ?? []).some((a) => a.accountId === data!.me.accountId) && (data.acks ?? {})[data.me.accountId]?.version !== data.page.version;
+  pagesList = pagesList.map((r) => (String(r.pageId) === String(pageId) ? { ...r, title: data!.page.title, open: ps.filter((x) => isOpen(x) && !x.scheduled).length, queued: queueOf().length, total: ps.length, late: mine.filter((x) => x.late).length, meToRead, dueDate: data!.review?.dueDate ?? r.dueDate ?? null } : r));
 }
 
 // Open: still under review. Merged, scheduled, withdrawn and held drafts are not.
@@ -874,6 +878,13 @@ function decisionFlag(): HTMLElement | null {
       say(`Version ${data!.page.version} still correct · recorded`); render();
     }, 'link'));
   }
+  return line;
+}
+// Where the viewer stands, by role, before any queue: what to read, what waits on them, when their own change goes live.
+function statusBar(): HTMLElement {
+  const parts = statusLine({ toRead: pagesList.filter((r) => r.meToRead).map((r) => ({ title: r.title, dueDate: r.dueDate ?? null })), waiting: report.filter(waitsOnMe), mine: sent, today: new Date().toISOString().slice(0, 10) });
+  const line = el('p', 'status-line', parts.join(' · '));
+  line.setAttribute('role', 'status');
   return line;
 }
 function boardView(): HTMLElement[] {
@@ -2274,7 +2285,7 @@ function render(): void {
     // On the same screen the page never shrinks under the reader: a fold at the page end would pull the scroll up.
     const key = screenKey(), y = window.scrollY;
     if (key !== heldFor) { panel.style.minHeight = ''; heldFor = key; } else panel.style.minHeight = `${Math.max(panel.offsetHeight, parseFloat(panel.style.minHeight) || 0)}px`;
-    panel.replaceChildren(el('p', 'crumbs', APP_NAME), ...boardView());
+    panel.replaceChildren(el('p', 'crumbs', APP_NAME), statusBar(), ...boardView());
     document.body.classList.toggle('docked', Boolean(panel.querySelector('.approve-dock')));
     if (key === heldFor && window.scrollY !== y) window.scrollTo(0, y);
     if (boardMode.kind === 'propose' && compose) saveCompose(); return;

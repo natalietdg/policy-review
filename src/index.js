@@ -285,6 +285,7 @@ resolver.define('pages', async () => {
   const results = await queryAll('proposals:');
   const withChanges = new Map(results.map(({ key, value }) => [key.slice('proposals:'.length), Array.isArray(value) ? value : []]));
   const ids = [...new Set([...withChanges.keys(), ...(await readList(AUDIENCE_PAGES))])];
+  const me = await currentUser();
   const pages = await Promise.all(ids.map(async (pageId) => {
     const proposals = withChanges.get(pageId) ?? [];
     let page;
@@ -292,10 +293,11 @@ resolver.define('pages', async () => {
     const [named, groups, acks, review] = await Promise.all([readList(audienceKey(pageId)), groupsWithMembers(pageId), kvs.get(acksKey(pageId)), kvs.get(reviewKey(pageId))]);
     const audience = effectiveAudience(named, groups); // group members count too, once each
     const toRead = audience.filter((a) => acks?.[a.accountId]?.version !== page.version).length;
-    return { pageId, title: page.title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held && !isQueued(p)).length, queued: proposals.filter(isQueued).length, total: proposals.length, audience: audience.length, toRead, dueDate: review?.dueDate ?? null };
+    // Whether the viewer is on Must read and has not read the version in force: the board's status line counts these.
+    const meToRead = audience.some((a) => a.accountId === me.accountId) && acks?.[me.accountId]?.version !== page.version;
+    return { pageId, title: page.title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held && !isQueued(p)).length, queued: proposals.filter(isQueued).length, total: proposals.length, audience: audience.length, toRead, meToRead, dueDate: review?.dueDate ?? null };
   }));
   const readable = pages.filter(Boolean);
-  const me = await currentUser();
   const last = await kvs.get(`lastPage:${me.accountId}`);
   const standing = await standingFor(readable.flatMap((pg) => pg.proposals.flatMap((p) => p.reviewers)));
   // Every open change still waiting on someone, across pages, oldest wait first; the left list carries each page's late count.
