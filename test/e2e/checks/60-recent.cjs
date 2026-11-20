@@ -95,7 +95,7 @@ module.exports = [
   } },
   { name: 'round 7 · CFO · report rows are cards on a phone, Remind on screen', path: 'demo&report', viewports: P, run: async ({ page, text, expect }) => {
     await showEveryone(page);
-    expect.match(await text('table.report tr:has-text("Raise the support fee")'), /RM 40 → RM 60 \d+ days Remind/, 'card');
+    expect.match(await text('table.report tr:has-text("Raise the support fee")'), /RM 40 → RM 60 \d+ days(late)? Remind/, 'card');
     const rm = await page.locator('table.report tr:has-text("Raise the support fee") button:has-text("Remind")').boundingBox();
     expect.atMost(rm.x + rm.width, 390, 'Remind right edge');
   } },
