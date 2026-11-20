@@ -53,45 +53,52 @@ describe('a new change reaches each approver', () => {
   });
 });
 
-describe('approvals reach the signer and the proposer', () => {
-  it('puts the signer\'s copy on the page with the SHA-256 of what they signed', async () => {
+describe('approvals: one action comment, to the proposer, carrying every signature', () => {
+  it('an approval that leaves others pending posts nothing on the page', async () => {
     const p = await propose();
+    const before = commentsOn('1').length;
     await approveAs(p.id, 'lim', 'Lim Wei');
-    const copy = commentsOn('1').find((c) => c.includes('signed copy'));
-    expect(copy).toContain('@lim');
-    expect(copy).toContain('The support fee is RM 60 per seat a month.');
-    expect(copy).toMatch(/SHA-256 [0-9a-f]{64}/);
+    expect(commentsOn('1')).toHaveLength(before);
   });
-  it('tells the proposer once everyone approved, with the money line and what is needed', async () => {
+  it('tells the proposer once everyone approved, with the money line and each approver\'s SHA-256', async () => {
     const p = await propose();
     await approveAs(p.id, 'lim', 'Lim Wei');
     await approveAs(p.id, 'dana', 'Dana Ong');
     const ready = commentsOn('1').filter((c) => c.startsWith('@priya'));
     expect(ready).toHaveLength(1);
     expect(ready[0]).toContain('RM 40 → RM 60 (+50%) · approved by everyone · needs Priya to press Publish');
+    expect(ready[0]).toMatch(/Legal \(Lim Wei\) signed SHA-256 [0-9a-f]{64}/);
+    expect(ready[0]).toMatch(/HR \(Dana Ong\) signed SHA-256 [0-9a-f]{64}/);
+    expect(ready[0]).not.toContain('@lim');
     expect(slackTexts().at(-1).split('\n')[0]).toContain('approved by everyone');
   });
 });
 
-describe('scheduling and publishing reach the proposer and approvers', () => {
-  it('a publish scheduled for a later date tells them it goes live with nothing to do', async () => {
-    const p = await propose();
+describe('scheduling and publishing go the quiet path', () => {
+  const approved = async (date) => {
+    const p = await propose(date);
     await approveAs(p.id, 'lim', 'Lim Wei'); await approveAs(p.id, 'dana', 'Dana Ong');
     as('priya', 'Priya');
+    const before = commentsOn('1').length;
     await handler.merge({ payload: { pageId: '1', proposalId: p.id } });
-    const live = commentsOn('1').find((c) => c.includes('goes live 2099-12-01'));
-    expect(live).toContain('@priya'); expect(live).toContain('@lim'); expect(live).toContain('@dana');
-    expect(live).toContain('nothing needed');
+    return commentsOn('1').slice(before);
+  };
+  it('a publish scheduled for later posts no comment by default, and the channel still hears', async () => {
+    expect(await approved('2099-12-01')).toEqual([]);
     expect(slackTexts().at(-1).split('\n')[0]).toBe('RM 40 → RM 60 (+50%) · approved by everyone · nothing needed · goes live 2099-12-01');
   });
-  it('a publish today tells them the new version', async () => {
-    const p = await propose(null);
-    await approveAs(p.id, 'lim', 'Lim Wei'); await approveAs(p.id, 'dana', 'Dana Ong');
-    as('priya', 'Priya');
-    await handler.merge({ payload: { pageId: '1', proposalId: p.id } });
-    const done = commentsOn('1').find((c) => c.includes('now version 8'));
-    expect(done).toContain('@priya'); expect(done).toContain('@lim'); expect(done).toContain('@dana');
+  it('with every event on, the scheduled comment mentions nobody', async () => {
+    state.secrets.channels.commentAll = true;
+    const said = await approved('2099-12-01');
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('goes live 2099-12-01'); expect(said[0]).not.toContain('@');
+  });
+  it('a publish today posts no mention, and the receipts on the page carry each signed SHA-256', async () => {
+    expect((await approved(null)).filter((c) => c.includes('@'))).toEqual([]);
     expect(slackTexts().at(-1).split('\n')[0]).toBe('RM 40 → RM 60 (+50%) · now version 8 · nothing needed');
+    const [receipt] = state.properties['1'].value.receipts;
+    expect(receipt.signed.map((x) => x.for)).toEqual(['lim', 'dana']);
+    expect(receipt.signed[0].sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 

@@ -328,6 +328,10 @@ export function signedSentences(proposal, accountId) {
   if (a.signature?.intent) lines.push(`Signed with ${a.signature.method}: ${a.signature.intent}`);
   return lines.join('\n');
 }
+// Per approver of the current wording, the SHA-256 of the sentences they signed; sha256 is a sync function passed in.
+export function signedHashes(proposal, sha256) {
+  return proposal.reviewers.filter((r) => proposal.approvals?.[r.accountId]?.revision === proposal.revision).map((r) => ({ for: r.accountId, name: proposal.approvals[r.accountId].name, role: r.role ?? '', sha256: sha256(signedSentences(proposal, r.accountId)) }));
+}
 // The approver's own copy of what they signed: the sentences of the wording they approved, word for word.
 export function signedCopy({ pageTitle, proposal, accountId, sha256 = null }) {
   const a = proposal.approvals?.[accountId];

@@ -1,10 +1,10 @@
 // A fake Forge runtime for driving src/index.js end to end: app storage, one Confluence site and the webhooks.
 // Each test file mocks @forge/api, @forge/kvs and @forge/resolver with these, then resets them per test.
-export const state = { plain: {}, secrets: {}, pages: {}, versions: {}, comments: [], created: [], posts: [], me: { accountId: 'priya', displayName: 'Priya' } };
+export const state = { plain: {}, secrets: {}, pages: {}, versions: {}, comments: [], created: [], posts: [], properties: {}, me: { accountId: 'priya', displayName: 'Priya' } };
 
 export function reset() {
   state.plain = {}; state.secrets = { channels: { slackUrl: 'https://hooks.slack.com/services/T/B/x', siteUrl: 'https://x.atlassian.net' } };
-  state.pages = {}; state.versions = {}; state.comments = []; state.created = []; state.posts = [];
+  state.pages = {}; state.versions = {}; state.comments = []; state.properties = {}; state.created = []; state.posts = [];
   state.me = { accountId: 'priya', displayName: 'Priya' };
 }
 
@@ -44,7 +44,7 @@ async function confluence(path, init = {}) {
     return json(200, { id, _links: { webui: `/spaces/x/pages/${id}` } });
   }
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\/versions/.exec(path))) return json(200, { results: state.versions[m[1]] ?? [], _links: {} });
-  if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\/properties/.exec(path))) return method === 'GET' ? json(200, { results: [] }) : json(200, {});
+  if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\/properties/.exec(path))) { if (method === 'GET') return json(200, { results: [] }); state.properties[m[1]] = body; return json(200, {}); }
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\?draft=true/.exec(path))) return json(204, {});
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\?body-format=storage&get-draft=true/.exec(path))) return json(404, {});
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\/operations/.exec(path))) return json(200, { operations: [{ operation: 'update' }] });

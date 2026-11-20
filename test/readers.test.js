@@ -56,3 +56,19 @@ describe('the board knows what the viewer still has to read', () => {
     expect((await handler.pages({})).pages[0].meToRead).toBe(false);
   });
 });
+
+describe('the "soon" reminder after a fresh publish', () => {
+  it('skips readers the publish comment reached in the last 3 days, and still reminds the others', async () => {
+    const { remindAudiences } = await import('../src/index.js');
+    const due = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+    state.plain['review:1'] = { dueDate: due, by: 'Dana Ong', byId: 'dana' };
+    state.plain.audiencePages = ['1'];
+    await publishWithReaders(); // Sam told at publish, version 8
+    state.plain['audience:1'] = [{ accountId: 'sam', name: 'Sam Lee' }, { accountId: 'kim', name: 'Kim Ho' }]; // Kim added after
+    const before = commentsOn('1').length;
+    await remindAudiences();
+    const soon = commentsOn('1').slice(before);
+    expect(soon).toHaveLength(1);
+    expect(soon[0]).toContain('@kim'); expect(soon[0]).not.toContain('@sam');
+  });
+});

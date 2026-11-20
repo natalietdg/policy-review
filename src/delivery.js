@@ -24,6 +24,3 @@ export function headline(event, p, { version = null, audience = 0, dueDate = nul
   if (event === 'published') return `${what} · now version ${version} · ${audience ? `${people(audience)} must read${dueDate ? ` by ${dueDate}` : ''}` : 'nothing needed'}`;
   throw new Error(`unknown event ${event}`);
 }
-
-// The people one event needs, once each: the proposer and every approver, in that order.
-export const proposerAndApprovers = (p) => [...new Set([p.authorId, ...p.reviewers.map((r) => r.accountId)].filter((id) => id && id !== 'rovo'))];
