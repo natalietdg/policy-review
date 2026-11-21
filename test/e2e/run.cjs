@@ -7,7 +7,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const DIST = path.join(__dirname, '../../static/panel/dist');
-const VIEWPORTS = { 1280: { width: 1280, height: 900 }, 768: { width: 768, height: 1024 }, popup: { width: 328, height: 150 }, 390: { width: 390, height: 844 }, '844x390': { width: 844, height: 390 } };
+const VIEWPORTS = { 1280: { width: 1280, height: 900 }, 768: { width: 768, height: 1024 }, popup: { width: 328, height: 112 }, 390: { width: 390, height: 844 }, '844x390': { width: 844, height: 390 } };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 
 function serve() {

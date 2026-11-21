@@ -331,7 +331,10 @@ body.demo .panel { padding: 12px 0 24px; }
 body.popup .panel { padding: 12px 14px 14px; display: grid; gap: 8px; }
 body.popup .acks { margin: 0; padding: 8px 10px; }
 .popup-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; } /* two buttons wrap in the 328px popup, never squeeze */
-.popup-row .button { white-space: nowrap; }
+.popup-row .button, .popup-row .link { white-space: nowrap; }
+body.popup .popup-row { column-gap: 6px; }
+body.popup .popup-row .button, body.popup .popup-row .link { font-size: 13px; } /* read button and board link share one row at 328px */
+body.popup .popup-row .link { padding-left: 2px; padding-right: 2px; }
 
 .rail-block .compose-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .rail-block .compose-actions .link { text-align: left; }

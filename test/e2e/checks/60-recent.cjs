@@ -147,7 +147,7 @@ module.exports = [
     expect.true(!(await page.locator('#change-1 button:has-text("Send wording")').isDisabled()), 'enabled after edit');
   } },
   { name: 'qa8 #4 · a scheduled change says when it is in force', path: 'demo&page=1&change=1-5', run: async ({ text, expect }) => expect.equal(await text('.doc-wrap > .doc-note:has-text("force")'), 'Approved · in force from January 1, 2027', 'note') },
-  { name: 'qa8 #5 · popup counts match the board', path: 'demo&view=popup', run: async ({ text, expect }) => expect.equal(await text('.popup-row button:has-text("Open the board")'), 'Open the board · 1 open · 2 queued', 'popup button') },
+  { name: 'qa8 #5 · popup counts match the board', path: 'demo&view=popup', run: async ({ text, expect }) => expect.equal(await text('.popup-row button:has-text("Board")'), 'Board · 1 open · 2 queued', 'popup board link') },
   { name: 'qa8 #6 · sentences reachable by keyboard, Enter opens the card', path: 'demo&current', run: async ({ page, text, expect }) => {
     await page.locator('.board-nav button').last().focus();
     let reached = '';

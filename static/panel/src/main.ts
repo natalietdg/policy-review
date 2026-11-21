@@ -2304,7 +2304,10 @@ function popupView(): HTMLElement[] {
   const ackNow = async (): Promise<void> => { await act('ack', { version: v }, () => { ackLocal(v); }); render(); };
   // A Must read reader reads and confirms here, in the popup's first row: the popup has a fixed height, so lower is cut off.
   if (listedHere) row.append(button(`I’ve read version ${v}`, ackNow, 'button primary'));
-  row.append(button(open.length || queued ? `Open the board · ${[open.length ? `${open.length} open` : '', queued ? `${queued} queued` : ''].filter(Boolean).join(' · ')}` : 'Open the board', () => void openBoard(), listedHere ? 'button' : 'button primary'));
+  const counts = [open.length ? `${open.length} open` : '', queued ? `${queued} queued` : ''].filter(Boolean).join(' · ');
+  // Beside the read button the board is a short link: two full buttons need two rows, more than the 112px frame shows.
+  if (listedHere) row.append(button(counts ? `Board · ${counts}` : 'Open the board', () => void openBoard(), 'link'));
+  else row.append(button(counts ? `Open the board · ${counts}` : 'Open the board', () => void openBoard(), 'button primary'));
   // One line per open change, not one run-on line.
   const status = el('div', 'small');
   if (!open.length) status.append(el('p', undefined, 'No open changes'));
