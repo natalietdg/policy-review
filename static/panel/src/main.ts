@@ -2314,7 +2314,8 @@ function popupView(): HTMLElement[] {
   const ack = mine?.version === v ? el('p', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`) : listedHere ? null : button(`I’ve read version ${v}`, ackNow, 'link');
   const decisions = data!.decisions?.length ?? 0;
   if (decisions) status.append(el('p', undefined, `${decisions} Jira decision${decisions === 1 ? '' : 's'}`));
-  return [inForce, sinceLine, row, status, ack].filter((x): x is HTMLElement => x !== null);
+  // A Must read reader gets the buttons right under the version: the popup frame is 150px tall.
+  return (listedHere ? [inForce, row, sinceLine, status, ack] : [inForce, sinceLine, row, status, ack]).filter((x): x is HTMLElement => x !== null);
 }
 
 let heldFor = ''; // the screen whose height the panel holds

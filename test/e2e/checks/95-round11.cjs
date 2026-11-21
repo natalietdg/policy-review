@@ -48,4 +48,10 @@ module.exports = [
     const amounts = await page.locator('table.report:not(.sent) tr:has(td) td.amount').allInnerTexts();
     expect.true(amounts.length > 0 && amounts.every((t) => t.trim()), `every Amount cell filled ${JSON.stringify(amounts)}`);
   } },
+  { name: 'round 11 · 3 · at the live popup size both buttons fit whole, the read button first', path: 'demo&view=popup', viewports: ['popup'], run: async ({ page, expect }) => {
+    // Live, 328 by 150: the row overflowed, "I've read version 6" wrapped out of sight and the board button ran off the edge.
+    const r = await page.evaluate(() => [...document.querySelectorAll('.popup-row button')].map((b) => { const x = b.getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(b); return { text: b.textContent, right: x.right, bottom: x.bottom, lines: new Set([...range.getClientRects()].map((q) => Math.round(q.top))).size }; }));
+    expect.equal(r[0]?.text, 'I’ve read version 7', 'read button first');
+    for (const b of r) { expect.equal(b.lines, 1, `${b.text} on one line`); expect.atMost(b.right, 328, `${b.text} inside the width`); expect.atMost(b.bottom, 150, `${b.text} inside the height`); }
+  } },
 ];
