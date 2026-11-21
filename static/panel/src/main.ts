@@ -29,7 +29,7 @@ interface DueItem { pageId: string; pageTitle: string; snapshot: MustReadSnapsho
 interface DueResult { pageId: string; pageTitle: string; dueDate: string; version: number; total: number; onTime: number; notRead: string[]; groups: { name: string; members: string[]; read: boolean }[] }
 const dueDateResults = dueDateResultsUntyped as (items: DueItem[]) => DueResult[];
 interface ChainRecord { n: number; prev: string | null; entry: Record<string, unknown>; hash: string }
-interface ChainCheck { ok: boolean; count: number; brokenAt: number | null }
+interface ChainCheck { ok: boolean; count: number; brokenAt: number | null; earlier?: number }
 const chainAppend = chainAppendUntyped as (chain: ChainRecord[], entry: Record<string, unknown>, sha: (t: string) => Promise<string>) => Promise<ChainRecord[]>;
 const verifyChain = verifyChainUntyped as (chain: ChainRecord[], sha: (t: string) => Promise<string>) => Promise<ChainCheck>;
 interface Group { id: string; name: string; members?: Person[] | null }
@@ -69,7 +69,7 @@ const objectionText = objectionTextUntyped as (p: Proposal, accountId: string) =
 const objectionNotes = objectionNotesUntyped as (p: Proposal, accountId: string) => { index: number; verdict: 'no' | 'wording'; text: string }[];
 const waitingReport = waitingReportUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[], now: string, days?: number, standing?: Record<string, Delegate>) => ReportRow[];
 // One open change still waiting on someone, from the pages resolver; late after seven days.
-interface ReportRow { pageId: string; pageTitle: string; proposalId: string; title: string; author: string; authorId?: string; pending: { name: string; role: string; accountId?: string; delegate?: string | null }[]; objectedBy?: string[]; since: string; days: number; late: boolean; remindedAt?: string | null; amount?: { text: string; delta: number } | null }
+interface ReportRow { pageId: string; pageTitle: string; proposalId: string; title: string; author: string; authorId?: string; pending: { name: string; role: string; accountId?: string; delegate?: string | null }[]; objectedBy?: string[]; since: string; days: number; late: boolean; remindedAt?: string | null; amount?: { text: string; delta: number } | null; what?: string }
 import { blocksOf as blocksOfUntyped, diffBlocks as diffBlocksUntyped } from '../../../src/storage-text.js';
 const blocksOf = blocksOfUntyped as (storage: string) => Block[];
 const diffBlocks = diffBlocksUntyped as (before: Block[], after: Block[]) => Change[];
@@ -97,7 +97,7 @@ interface Person { accountId: string; name: string }
 interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
 // The version in force and the sign-offs that put it there; null when the page has no merge on record.
 interface InForce { version: number; approvals: Signoff[]; effectiveDate: string | null; title: string }
-interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null; receiptsCheck?: { state: 'match' | 'mismatch' | 'missing' | 'unknown' | 'none'; differing: string[] } | null; controlId?: string | null; audienceGroups?: Group[]; lock?: { on: boolean; locked: boolean; error: string | null }; signing?: { required: boolean; state: 'none' | 'active' | 'expired'; expires: string | null } }
+interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; jiraIssues?: string[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null; receiptsCheck?: { state: 'match' | 'mismatch' | 'missing' | 'unknown' | 'none'; differing: string[] } | null; controlId?: string | null; audienceGroups?: Group[]; lock?: { on: boolean; locked: boolean; error: string | null }; signing?: { required: boolean; state: 'none' | 'active' | 'expired'; expires: string | null } }
 // A page version written outside a proposal: no receipt, no sign-offs, so the board says so.
 interface Outside { version: number; by: string; at: string; message?: string }
 type Notify = { type: 'issue'; key: string } | { type: 'user'; accountId: string; name: string }
@@ -237,6 +237,7 @@ const DEMO: Data = {
       clashes: [{ proposalId: '1-4', title: 'Align response times with the new budget', sentence: 'Urgent tickets are answered within six hours.' }] },
   ],
   acks: { lim: { name: 'Lim Wei', version: 7, at: '2026-10-02T09:00:00.000Z' }, sam: { name: 'Sam Lee', version: 6, at: '2026-08-14T09:00:00.000Z' }, dana: { name: 'Dana Ong', version: 6, at: '2026-08-20T09:00:00.000Z' } },
+  jiraIssues: ['PAY-512', 'PAY-530'],
   decisions: [{ issueKey: 'PAY-512', commentId: 'c4', text: 'Decided: retries use the payout budget; invoices over RM 60 need a purchase order', by: 'Arjun', at: '2026-11-04T10:12:00.000Z' }],
   audience: [{ accountId: 'lim', name: 'Lim Wei' }, { accountId: 'sam', name: 'Sam Lee' }, { accountId: 'dana', name: 'Dana Ong' }, { accountId: 'priya', name: 'Priya' }],
   review: { dueDate: '2027-05-01', by: 'Dana Ong' },
@@ -302,18 +303,25 @@ async function loadDraft(): Promise<void> {
   render();
 }
 // Side facts the board shows when they exist; a missing resolver or an error means unknown, and unknown shows nothing.
+// The facts beside the page: each its own call, all at once, and alongside the page call itself.
+type SideFacts = { outside: Outside[]; status: { stale?: boolean; basedOnVersion?: number; changes?: number } | null; chain: ChainCheck | null; receipts: Data['receiptsCheck'] };
+const fetchSideFacts = (id: string): Promise<SideFacts> => Promise.all([
+  invoke('integrity', { pageId: id }).then((r) => (r as { outside?: Outside[] }).outside ?? [], () => [] as Outside[]),
+  invoke('draftStatus', { pageId: id }).then((r) => (r as { stale?: boolean; basedOnVersion?: number; changes?: number }), () => null),
+  invoke('chain', { pageId: id }).then((x) => x as ChainCheck, () => null),
+  invoke('receiptsProperty', { pageId: id }).then((x) => x as Data['receiptsCheck'], () => null),
+]).then(([outside, status, chain, receipts]) => ({ outside, status, chain, receipts }));
+async function applySideFacts(side: SideFacts): Promise<void> {
+  if (!data) return;
+  integrity = [...side.outside].sort((a, b) => b.version - a.version);
+  chainCheck = side.chain;
+  data.receiptsCheck = side.receipts;
+  draftStatus = side.status && typeof side.status.stale === 'boolean' ? { stale: side.status.stale, basedOnVersion: side.status.basedOnVersion ?? 0, changes: side.status.changes ?? 0 } : null;
+  if (data.inForce === undefined) data.inForce = await invoke('inForce', { pageId }).then((r) => (r as { inForce?: InForce | null }).inForce ?? null, () => null);
+}
 async function loadSideFacts(): Promise<void> {
   if (demo() || !data) return;
-  const [outside, status, inForce] = await Promise.all([
-    invoke('integrity', { pageId }).then((r) => (r as { outside?: Outside[] }).outside ?? [], () => [] as Outside[]),
-    invoke('draftStatus', { pageId }).then((r) => (r as { stale?: boolean; basedOnVersion?: number; changes?: number }), () => null),
-    data.inForce === undefined ? invoke('inForce', { pageId }).then((r) => (r as { inForce?: InForce | null }).inForce ?? null, () => null) : Promise.resolve(data.inForce),
-  ]);
-  integrity = [...outside].sort((a, b) => b.version - a.version);
-  chainCheck = await invoke('chain', { pageId }).then((x) => x as ChainCheck, () => null);
-  data.receiptsCheck = await invoke('receiptsProperty', { pageId }).then((x) => x as Data['receiptsCheck'], () => null);
-  draftStatus = status && typeof status.stale === 'boolean' ? { stale: status.stale, basedOnVersion: status.basedOnVersion ?? 0, changes: status.changes ?? 0 } : null;
-  data.inForce = inForce;
+  await applySideFacts(await fetchSideFacts(pageId));
 }
 
 async function load(): Promise<void> {
@@ -427,8 +435,9 @@ async function openBoard(): Promise<void> {
 
 async function reload(): Promise<void> {
   if (demo()) { data = pageId === '1' ? DEMO : demoPage(pagesList.find((r) => r.pageId === pageId) ?? { pageId, title: `Page ${pageId}` }); refreshPageRow(); render(); return; }
-  data = (await invoke('page', { pageId })) as Data;
-  await loadSideFacts();
+  const [page, side] = await Promise.all([invoke('page', { pageId }) as Promise<Data>, fetchSideFacts(pageId)]);
+  data = page;
+  await applySideFacts(side);
   refreshPageRow();
   render();
 }
@@ -881,10 +890,19 @@ function decisionFlag(): HTMLElement | null {
   return line;
 }
 // Where the viewer stands, by role, before any queue: what to read, what waits on them, when their own change goes live.
+// The reader part is a link to the first page to read, soonest due first, opened on its Current tab.
 function statusBar(): HTMLElement {
-  const parts = statusLine({ toRead: pagesList.filter((r) => r.meToRead).map((r) => ({ title: r.title, dueDate: r.dueDate ?? null })), waiting: report.filter(waitsOnMe), mine: sent, today: new Date().toISOString().slice(0, 10) });
-  const line = el('p', 'status-line', parts.join(' · '));
+  const toRead = pagesList.filter((r) => r.meToRead).sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
+  const parts = statusLine({ toRead: toRead.map((r) => ({ title: r.title, dueDate: r.dueDate ?? null })), waiting: report.filter(waitsOnMe), mine: sent, today: new Date().toISOString().slice(0, 10) });
+  const line = el('p', 'status-line');
   line.setAttribute('role', 'status');
+  parts.forEach((part, k) => {
+    if (k) line.append(document.createTextNode(' · '));
+    if (k > 0 || !toRead.length) { line.append(document.createTextNode(part)); return; }
+    const go = el('a', 'status-read', part); go.href = '#'; go.title = `Open “${toRead[0].title}” to read it`;
+    go.addEventListener('click', async (e) => { e.preventDefault(); pageId = toRead[0].pageId; picked = null; await reload(); boardMode = { kind: 'read' }; render(); window.scrollTo(0, 0); });
+    line.append(go);
+  });
   return line;
 }
 function boardView(): HTMLElement[] {
@@ -939,6 +957,15 @@ function boardView(): HTMLElement[] {
 // The page's publish queue: approved proposals in the order the app will write them, each onto the version before it.
 // The demo computes it from its proposals so a local schedule shows up; Confluence sends it with the page.
 const queueOf = (): QueueItem[] => (demo() ? queueFor(data!.proposals) : data!.queue ?? []);
+// "2 records · 2 in the older format": records hashed before format 2 are verified by the rule they were written with.
+const chainCount = (c: ChainCheck): string => `${c.count} record${c.count === 1 ? '' : 's'}${c.earlier ? ` · ${c.earlier} in the older format` : ''}`;
+// The rail's Audit register link: opens the page's Current view and brings the register block into sight.
+function showRegister(): void {
+  boardMode = { kind: 'read' }; picked = null; render();
+  const block = document.querySelector<HTMLElement>('.rail-block.register');
+  if (!block) return;
+  block.scrollIntoView({ block: 'center' }); block.classList.add('arrived'); block.focus({ preventScroll: true });
+}
 // Versions written past the proposals, newest first: the page changed with no sign-off and no receipt.
 function integrityBanner(): HTMLElement | null {
   // The receipts copy on the page was edited around the app: said in the rail, listed in the register.
@@ -950,16 +977,24 @@ function integrityBanner(): HTMLElement | null {
   if (broken) box.append(el('p', 'label', 'Audit chain broken'), el('p', 'small', `Record ${broken.brokenAt} of ${broken.count} does not match the one before it`));
   if (w.receipts) box.append(el('p', 'label', 'Receipts on the page edited'), el('p', 'small', `${w.receipts.length} differ from the app’s record`));
   if (w.outside.length) { box.append(el('p', 'label', 'Published without approval')); for (const o of w.outside) box.append(el('p', undefined, `Version ${o.version} · ${when(o.at)} · ${o.by}`)); }
-  box.append(button('Audit register', downloadRegister, 'link'));
+  box.append(button('Audit register', showRegister, 'link'));
   return box;
 }
 // Must read: the owner names who has to read this page; the block then says who has, and who has not.
-// Decisions made in Jira that someone picked as touching this page. Flora wrote them; nothing is inferred.
+// Jira, two lists: the issues this page names or a change told (the ones Flora shows the page changing under), and
+// decisions made in Jira that someone picked as touching this page. Flora wrote the decisions; nothing is inferred.
 function decisionsBlock(): HTMLElement {
-  const block = el('div', 'rail-block');
+  const block = el('div', 'rail-block jira');
   const list = data!.decisions ?? [];
-  block.append(el('p', 'label', `Jira decisions · ${list.length}`));
-  if (!list.length) block.append(el('p', 'small', 'None yet'));
+  const issues = data!.jiraIssues ?? [];
+  block.append(el('p', 'label', `Jira · ${issues.length} issue${issues.length === 1 ? '' : 's'} · ${list.length} decision${list.length === 1 ? '' : 's'}`));
+  if (issues.length) {
+    const line = el('p', 'small jira-issues');
+    line.append(document.createTextNode('Told when this page changes · '));
+    issues.forEach((key, k) => { const a = el('a', 'key', key); a.href = `${siteUrl}/browse/${key}`; a.target = '_blank'; a.rel = 'noopener'; line.append(...(k ? [document.createTextNode(', '), a] : [a])); });
+    block.append(line);
+  }
+  if (!list.length) block.append(el('p', 'small', 'No decisions picked for this page yet'));
   // One decision per row: the issue, what was decided, who and when.
   for (const d of list.slice(-5).reverse()) {
     const a = el('a', 'key', d.issueKey); a.href = `${siteUrl}/browse/${d.issueKey}`; a.target = '_blank'; a.rel = 'noopener';
@@ -1351,13 +1386,15 @@ async function downloadEvidencePack(): Promise<void> {
   const excluded = !r.from && !r.to ? 'nothing excluded' : `excluded: rows dated outside the period; undated current state${inPeriod(today) ? '' : ', including today’s live Must read (Must read at each due date in the period is kept)'}`;
   const brokenChains = chains.filter((c) => c.check && !c.check.ok);
   const unread = chains.filter((c) => !c.check).length;
-  const chainLine = brokenChains.length ? `chain BROKEN: ${brokenChains.map((c) => `${c.title} at record ${c.check!.brokenAt} of ${c.check!.count}`).join('; ')}` : `chain verified · ${chains.reduce((n, c) => n + (c.check?.count ?? 0), 0)} records${unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : ''}`;
+  const chainLine = brokenChains.length ? `chain BROKEN: ${brokenChains.map((c) => `${c.title} at record ${c.check!.brokenAt} of ${c.check!.count}`).join('; ')}` : `chain verified · ${chainCount({ ok: true, brokenAt: null, count: chains.reduce((n, c) => n + (c.check?.count ?? 0), 0), earlier: chains.reduce((n, c) => n + (c.check?.earlier ?? 0), 0) })}${unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : ''}`;
   const cover = `# Evidence pack · ${pagesList.length} page${pagesList.length === 1 ? '' : 's'} · period ${r.from || 'start'} to ${r.to || 'today'} · generated ${new Date().toISOString()} by ${data!.me.displayName} (${data!.me.accountId}) · ${kept.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${excluded} · ${chainLine} · SHA-256 of the lines below: ${sha}`;
   downloadText(`evidence-pack-${periodName()}.csv`, `${cover}\n${body}`);
 }
 function exportBlock(): HTMLElement {
-  const block = el('div', 'rail-block');
+  const block = el('div', 'rail-block register');
+  block.tabIndex = -1;
   block.append(el('p', 'label', 'Audit register'));
+  if (chainCheck && chainCheck.count) block.append(el('p', chainCheck.ok ? 'small' : 'small error', chainCheck.ok ? `Audit chain verified · ${chainCount(chainCheck)}` : `Audit chain broken at record ${chainCheck.brokenAt} of ${chainCheck.count}`));
   const from = el('input'); from.type = 'date'; from.value = registerRange.from; from.title = 'From';
   const to = el('input'); to.type = 'date'; to.value = registerRange.to; to.title = 'To';
   from.addEventListener('input', () => setRange({ ...registerRange, from: from.value })); to.addEventListener('input', () => setRange({ ...registerRange, to: to.value }));
@@ -1366,6 +1403,7 @@ function exportBlock(): HTMLElement {
   const row = el('div', 'compose-actions');
   row.append(button('Download CSV', downloadRegister, 'link'), button(`All pages · ${pagesList.length}`, () => downloadRegisterAll(), 'link'), button('Download evidence pack', () => downloadEvidencePack(), 'link'));
   block.append(range, row);
+  if (said?.text.startsWith('Downloaded') && said.key === screenKey()) block.append(el('p', 'small ok', `✓ ${said.text}`)); // said where the button is, not only at the page top
   // The control this page evidences (SOC 2 CC5.3, ISO 27001 A.5.1): one column on every register and pack row.
   const cnote = el('p', 'small error');
   if (data!.canEdit !== false) {
@@ -2143,7 +2181,7 @@ function reportView(): HTMLElement {
   const controls = el('div', 'compose-actions report-controls');
   controls.append(button(reportMine ? `Show everyone · ${report.length}` : `Show mine · ${report.filter(waitsOnMe).length}`, () => { reportMine = !reportMine; render(); }, 'link'));
   controls.append(button('Download CSV', () => {
-    const rows = shown.map((r) => ['waiting', r.pageTitle, '', r.proposalId, '', r.title, '', '', '', r.author, '', '', '', '', r.pending.map((x) => `${x.name} (${x.role}, ${x.accountId ?? ''})`).join('; '), '', '', r.since, r.late ? `late · ${r.days} days` : `${r.days} days`, '', '', r.amount?.text ?? '']);
+    const rows = shown.map((r) => ['waiting', r.pageTitle, '', r.proposalId, '', r.title, '', '', '', r.author, '', '', '', '', r.pending.map((x) => `${x.name} (${x.role}, ${x.accountId ?? ''})`).join('; '), '', '', r.since, r.late ? `late · ${r.days} days` : `${r.days} days`, '', '', r.amount?.text ?? r.what ?? '']);
     for (const c of calendar) rows.push(['publishes', c.pageTitle, '', c.proposalId, '', c.title, '', '', '', c.author, '', '', '', c.at, '', '', '', '', 'scheduled', '', '', '']);
     saveCsv('waiting-on-someone.csv', rows, [...REGISTER_HEAD, 'amount']);
   }, 'link'));
@@ -2164,7 +2202,7 @@ function reportView(): HTMLElement {
       tr.append(el('td', undefined, r.pageTitle));
       const td = el('td'); const link = el('a', undefined, `“${r.title}” · ${r.author}`); link.href = '#'; link.addEventListener('click', open(r)); td.append(link); tr.append(td);
       tr.append(el('td', undefined, `${r.pending.map((x) => x.role ? `${x.role} (${x.name})` : x.name).join(', ')}${r.objectedBy?.length ? ` · objection from ${andList(r.objectedBy)}` : ''}`));
-      tr.append(el('td', 'amount', r.amount?.text ?? ''));
+      tr.append(el('td', 'amount', r.amount?.text ?? r.what ?? '')); // the largest move; with no amount, what moved
       const days = el('td', 'days', String(r.days)); days.append(el('span', 'unit', ' days')); if (r.late) days.append(el('span', 'late', 'late')); tr.append(days);
       // One nudge from the row: the pending approvers are mentioned on the page; once a day.
       tr.append(remindCell(r, r.pending.map((x) => x.name)));
@@ -2263,17 +2301,20 @@ function popupView(): HTMLElement[] {
     if (listedHere) sinceLine.append(document.createTextNode(`${since ? ' · ' : ''}${mustReadLine(data!.page.version)}`));
   }
   const row = el('div', 'popup-row');
-  row.append(button(open.length || queued ? `Open the board · ${[open.length ? `${open.length} open` : '', queued ? `${queued} queued` : ''].filter(Boolean).join(' · ')}` : 'Open the board', () => void openBoard(), 'button primary'));
+  const ackNow = async (): Promise<void> => { await act('ack', { version: v }, () => { ackLocal(v); }); render(); };
+  // A Must read reader reads and confirms here, in the popup's first row: the popup has a fixed height, so lower is cut off.
+  if (listedHere) row.append(button(`I’ve read version ${v}`, ackNow, 'button primary'));
+  row.append(button(open.length || queued ? `Open the board · ${[open.length ? `${open.length} open` : '', queued ? `${queued} queued` : ''].filter(Boolean).join(' · ')}` : 'Open the board', () => void openBoard(), listedHere ? 'button' : 'button primary'));
   // One line per open change, not one run-on line.
   const status = el('div', 'small');
   if (!open.length) status.append(el('p', undefined, 'No open changes'));
   for (const p of open) status.append(el('p', undefined, `“${p.title}” · ${p.author} · ${p.scheduled ? `effective ${longDate(p.scheduled.at)}` : reviewState(p).ready ? 'ready to publish' : `waiting on ${andList(reviewState(p).pending.map(roleOf))}`}`));
   // One line for the read receipt: the popup has a fixed height, so the full box lives on the board.
   const mine = (data!.acks ?? {})[data!.me.accountId];
-  const ack = mine?.version === v ? el('p', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`) : button(`I’ve read version ${v}`, async () => { await act('ack', { version: v }, () => { ackLocal(v); }); render(); }, 'link');
+  const ack = mine?.version === v ? el('p', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`) : listedHere ? null : button(`I’ve read version ${v}`, ackNow, 'link');
   const decisions = data!.decisions?.length ?? 0;
   if (decisions) status.append(el('p', undefined, `${decisions} Jira decision${decisions === 1 ? '' : 's'}`));
-  return sinceLine ? [inForce, sinceLine, row, status, ack] : [inForce, row, status, ack];
+  return [inForce, sinceLine, row, status, ack].filter((x): x is HTMLElement => x !== null);
 }
 
 let heldFor = ''; // the screen whose height the panel holds

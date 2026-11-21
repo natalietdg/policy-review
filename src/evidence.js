@@ -35,6 +35,7 @@ function pageRows({ title, receipts = [], proposals = [], snapshots = [], audien
   return rows;
 }
 
+const earlierNote = (pages) => { const n = pages.reduce((k, pg) => k + (pg.chain?.earlier ?? 0), 0); return n ? ` · ${n} in the older format` : ''; };
 const quote = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 // The pack for one quarter: rows dated inside it, a body in the same CSV shape the board downloads, and a cover line
 // carrying the SHA-256 of that body, so a copy taken from the page can be checked against it.
@@ -46,7 +47,7 @@ export function evidencePack({ quarter, generatedAt, pages }) {
   const counts = new Map(); for (const r of rows) counts.set(r[0], (counts.get(r[0]) ?? 0) + 1);
   const broken = pages.filter((pg) => pg.chain && !pg.chain.ok);
   const unread = pages.filter((pg) => !pg.chain).length;
-  const chainLine = broken.length ? `chain BROKEN: ${broken.map((pg) => `${pg.title} at record ${pg.chain.brokenAt} of ${pg.chain.count}`).join('; ')}` : `chain verified · ${pages.reduce((n, pg) => n + (pg.chain?.count ?? 0), 0)} records${unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : ''}`;
+  const chainLine = broken.length ? `chain BROKEN: ${broken.map((pg) => `${pg.title} at record ${pg.chain.brokenAt} of ${pg.chain.count}`).join('; ')}` : `chain verified · ${pages.reduce((n, pg) => n + (pg.chain?.count ?? 0), 0)} records${earlierNote(pages)}${unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : ''}`;
   const cover = `# Evidence pack · ${quarter.label} · ${pages.length} page${pages.length === 1 ? '' : 's'} · period ${quarter.from} to ${quarter.to} · generated ${generatedAt} by Policy Approvals (scheduled) · ${rows.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${chainLine} · SHA-256 of the rows below: ${sha}`;
   return { rows, body, cover, sha };
 }

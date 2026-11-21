@@ -11,6 +11,35 @@ const recordPrefix = (pageId) => `chain:${pageId}:r:`;
 const recordKey = (pageId, n) => `${recordPrefix(pageId)}${String(n).padStart(7, '0')}`;
 export const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
+// Before format 2 a record's hash covered its entry in the order record() was called with, plus `at` last. Storage
+// sorts keys on the way back, so each order the code ever wrote is listed here and tried: the values must still match.
+const EARLIER_ORDERS = [
+  ['type', 'by', 'byId', 'added', 'removed', 'at'], // must read changed, from the audience setter
+  ['type', 'added', 'removed', 'by', 'byId', 'at'], // must read changed, from propose
+  ['type', 'dueDate', 'by', 'byId', 'at'],
+  ['type', 'value', 'by', 'byId', 'at'], // control id
+  ['type', 'proposalId', 'revision', 'sentences', 'by', 'byId', 'at'],
+  ['type', 'proposalId', 'revision', 'reason', 'by', 'byId', 'at'], // withdrawn, objection
+  ['type', 'proposalId', 'revision', 'for', 'signedWith', 'intent', 'by', 'byId', 'at'],
+  ['type', 'proposalId', 'revision', 'for', 'signedAs', 'by', 'byId', 'at'],
+  ['type', 'proposalId', 'revision', 'for', 'signedAs', 'via', 'by', 'byId', 'at'], // approval from Slack
+  ['type', 'proposalId', 'revision', 'version', 'receipts', 'by', 'byId', 'at'],
+  ['type', 'users', 'at'], // page locked, page unlocked
+  ['type', 'proposalId', 'revision', 'effective', 'by', 'byId', 'at'],
+  ['type', 'proposalId', 'was', 'reason', 'by', 'byId', 'at'],
+  ['type', 'dueDate', 'version', 'people', 'groups', 'at'],
+];
+const GROUP_ORDER = ['id', 'name', 'members', 'read']; // a due-date snapshot's groups
+const inOrder = (obj, order) => Object.fromEntries(order.filter((k) => k in obj).map((k) => [k, obj[k]]));
+export function earlierEntries(entry) {
+  const keys = Object.keys(entry).sort().join();
+  return EARLIER_ORDERS.filter((order) => [...order].sort().join() === keys).map((order) => {
+    const out = inOrder(entry, order);
+    if (Array.isArray(out.groups)) out.groups = out.groups.map((g) => inOrder(g, GROUP_ORDER));
+    return out;
+  });
+}
+
 // The last record before the first free slot, starting from the head's hint.
 async function endOf(pageId) {
   const legacy = (await kvs.get(legacyKey(pageId))) ?? [];
@@ -55,9 +84,9 @@ export async function chainState(pageId) {
   const legacy = (await kvs.get(legacyKey(pageId))) ?? [];
   const keyed = await queryAll(recordPrefix(pageId));
   const records = [...legacy, ...keyed.sort((a, b) => a.key.localeCompare(b.key)).map(({ value }) => value)];
-  const check = await verifyChain(records, sha256);
+  const check = await verifyChain(records, sha256, earlierEntries);
   const counted = (await kvs.get(headKey(pageId)))?.count ?? 0;
-  if (check.ok && counted > records.length) return { ok: false, count: records.length, brokenAt: records.length + 1, records };
+  if (check.ok && counted > records.length) return { ok: false, count: records.length, brokenAt: records.length + 1, earlier: check.earlier, records };
   return { ...check, records };
 }
 

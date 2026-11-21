@@ -136,6 +136,11 @@ export function moneyChanges(changes) {
   }
   return out;
 }
+// "RM 40 → RM 60 (+50%) · RM 90 new": the amounts that moved, the same words the board shows; otherwise a count.
+export function whatChanged(changes) {
+  const money = moneyChanges(changes).map((m) => (m.from ? `${m.from} → ${m.to}${m.pct === null ? '' : ` (${m.pct > 0 ? '+' : ''}${m.pct}%)`}` : `${m.to} new`));
+  return money.length ? money.join(' · ') : `${changes.length} sentence${changes.length === 1 ? '' : 's'} changed`;
+}
 // The one amount a report row ranks by: the biggest move of an existing figure; a brand-new figure only when nothing moved.
 export function largestMoneyChange(changes) {
   let best = null;
@@ -245,7 +250,7 @@ export function waitingReport(pages, now, days = 7, standing = {}) {
       const waitingOn = objected.length
         ? [{ name: p.author, role: 'proposer', accountId: p.authorId, delegate: null }]
         : pending.map((r) => ({ name: r.name, role: r.role, accountId: r.accountId, delegate: delegateActive(standing[r.accountId], today) ? standing[r.accountId].accountId : null }));
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, authorId: p.authorId, pending: waitingOn, objectedBy: objected.map((r) => r.role || r.name), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null, amount: largestMoneyChange(p.changes) });
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, authorId: p.authorId, pending: waitingOn, objectedBy: objected.map((r) => r.role || r.name), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null, amount: largestMoneyChange(p.changes), what: whatChanged(p.changes) });
     }
   }
   return rows.sort((a, b) => b.days - a.days);
@@ -507,7 +512,7 @@ export function outsideVersions(versions, receipts, proposals) {
 // Two writers on one page's list: each read the list, changed it, and writes back. Without a transaction the second
 // write would drop the first, so the writer merges onto the list as it is now: per change, what this writer changed wins,
 // what it left alone comes from the fresh list; inside approvals, verdicts, objections and answers, per person.
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const same = (a, b) => canonicalJson(a) === canonicalJson(b); // key order differs between storage and fresh objects
 const PER_PERSON = ['approvals', 'verdicts', 'objections', 'answers'];
 export function mergeProposal(base, ours, theirs) {
   const out = { ...theirs };
@@ -642,20 +647,35 @@ export function effectiveAudience(named, groups) {
 }
 // The audit chain: each record carries the hash of the one before it, so an edit, a removal or a reorder breaks the
 // chain at that record. `sha256` is passed in (node crypto on the server, Web Crypto in the browser) and may be async.
-const chainBody = (r) => JSON.stringify({ n: r.n, prev: r.prev, entry: r.entry });
+// Keys sorted at every depth: Forge storage returns objects with their keys in alphabetical order, so a hash over
+// the order the app wrote them in cannot be recomputed from what storage hands back.
+export const canonicalJson = (v) => JSON.stringify(sortKeys(v));
+const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v);
+const CHAIN_FORMAT = 2; // records before format 2 hashed the entry in the order the app wrote its keys
+const chainBody = (r) => canonicalJson({ v: CHAIN_FORMAT, n: r.n, prev: r.prev, entry: r.entry });
+const earlierChainBody = (r, entry) => JSON.stringify({ n: r.n, prev: r.prev, entry });
 export async function chainAppend(chain, entry, sha256) {
   const last = chain[chain.length - 1];
-  const record = { n: (last?.n ?? 0) + 1, prev: last?.hash ?? null, entry };
+  const record = { v: CHAIN_FORMAT, n: (last?.n ?? 0) + 1, prev: last?.hash ?? null, entry };
   return [...chain, { ...record, hash: await sha256(chainBody(record)) }];
 }
-export async function verifyChain(chain, sha256) {
+// `earlierEntries(entry)` lists the key orders an earlier-format entry may have been written in; one must match.
+// `earlier` counts the records verified that way.
+export async function verifyChain(chain, sha256, earlierEntries = (entry) => [entry]) {
   const list = chain ?? [];
+  let earlier = 0;
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
     const prev = i ? list[i - 1].hash : null;
-    if (r.n !== i + 1 || r.prev !== prev || r.hash !== await sha256(chainBody(r))) return { ok: false, count: list.length, brokenAt: i + 1 };
+    if (r.n !== i + 1 || r.prev !== prev) return { ok: false, count: list.length, brokenAt: i + 1, earlier };
+    if (r.v === CHAIN_FORMAT ? r.hash === await sha256(chainBody(r)) : await matchesAny(r, earlierEntries(r.entry), sha256)) { if (r.v !== CHAIN_FORMAT) earlier += 1; continue; }
+    return { ok: false, count: list.length, brokenAt: i + 1, earlier };
   }
-  return { ok: true, count: list.length, brokenAt: null };
+  return { ok: true, count: list.length, brokenAt: null, earlier };
+}
+async function matchesAny(r, entries, sha256) {
+  for (const entry of entries) if (r.hash === await sha256(earlierChainBody(r, entry))) return true;
+  return false;
 }
 // Page lock while a change is under review: only the app and the open changes' proposers keep edit rights, so nobody
 // publishes around the review. Unlock removes only the people the lock added. No app account: never lock (it would

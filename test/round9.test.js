@@ -185,20 +185,20 @@ describe('E20b · audit hash chain', () => {
   const build = async (entries) => { let chain = []; for (const e of entries) chain = await chainAppend(chain, e, sha); return chain; };
   it('verifies an intact chain and counts its records', async () => {
     const chain = await build([{ type: 'approval', at: 't1' }, { type: 'receipt', at: 't2' }, { type: 'withdrawn', at: 't3' }]);
-    expect(await verifyChain(chain, sha)).toEqual({ ok: true, count: 3, brokenAt: null });
+    expect(await verifyChain(chain, sha)).toEqual({ ok: true, count: 3, brokenAt: null, earlier: 0 });
     expect(chain[1].prev).toBe(chain[0].hash);
     expect(chain[0].n).toBe(1);
   });
   it('detects an edited record, a removed record and a reordered record', async () => {
     const chain = await build([{ type: 'a', at: '1' }, { type: 'b', at: '2' }, { type: 'c', at: '3' }]);
     const edited = chain.map((r, i) => (i === 1 ? { ...r, entry: { ...r.entry, type: 'x' } } : r));
-    expect(await verifyChain(edited, sha)).toEqual({ ok: false, count: 3, brokenAt: 2 });
+    expect(await verifyChain(edited, sha)).toEqual({ ok: false, count: 3, brokenAt: 2, earlier: 0 });
     expect((await verifyChain([chain[0], chain[2]], sha)).brokenAt).toBe(2);
     expect((await verifyChain([chain[1], chain[0], chain[2]], sha)).brokenAt).toBe(1);
   });
   it('an empty chain verifies with zero records', async () => {
-    expect(await verifyChain([], sha)).toEqual({ ok: true, count: 0, brokenAt: null });
-    expect(await verifyChain(undefined, sha)).toEqual({ ok: true, count: 0, brokenAt: null });
+    expect(await verifyChain([], sha)).toEqual({ ok: true, count: 0, brokenAt: null, earlier: 0 });
+    expect(await verifyChain(undefined, sha)).toEqual({ ok: true, count: 0, brokenAt: null, earlier: 0 });
   });
 });
 

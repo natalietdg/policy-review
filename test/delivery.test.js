@@ -119,3 +119,24 @@ describe('one delivery per event', () => {
     expect(commentsOn('1').filter((c) => c.startsWith('@priya'))).toHaveLength(1);
   });
 });
+
+// Round 11 · Expense policy, 16 Nov: "please approve again" posted twice, 9.5 s apart, by two reword calls.
+describe('a reword is told once', () => {
+  const reworded = { oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 65 per seat a month.' };
+  it('two reword presses at once post one page comment and one channel post', async () => {
+    const p = await propose();
+    const before = { comments: commentsOn('1').length, posts: slackTexts().length };
+    as('priya', 'Priya');
+    await Promise.all([handler.revise({ payload: { pageId: '1', proposalId: p.id, changes: [reworded] } }), handler.revise({ payload: { pageId: '1', proposalId: p.id, changes: [reworded] } })]);
+    expect(commentsOn('1').slice(before.comments).filter((c) => c.includes('please approve again'))).toHaveLength(1);
+    expect(slackTexts().slice(before.posts).filter((t) => t.includes('reworded'))).toHaveLength(1);
+  });
+  it('a second press with the same wording, after the first landed, is refused and posts nothing', async () => {
+    const p = await propose();
+    as('priya', 'Priya');
+    await handler.revise({ payload: { pageId: '1', proposalId: p.id, changes: [reworded] } });
+    const before = { comments: commentsOn('1').length, posts: slackTexts().length };
+    expect(await handler.revise({ payload: { pageId: '1', proposalId: p.id, changes: [{ ...reworded }] } })).toMatchObject({ error: 'Same wording as now · nothing to reword' });
+    expect([commentsOn('1').length, slackTexts().length]).toEqual([before.comments, before.posts]);
+  });
+});

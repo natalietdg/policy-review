@@ -10,7 +10,7 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
+import { canonicalJson, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
@@ -74,7 +74,7 @@ async function writeProposals(pageId, base, ours) {
     merged = mergeLists(base, ours, await readList(key));
     await kvs.set(key, merged);
     await pause(100 + Math.floor(Math.random() * 150));
-    if (JSON.stringify(await readList(key)) === JSON.stringify(merged)) return merged;
+    if (canonicalJson(await readList(key)) === canonicalJson(merged)) return merged; // storage sorts keys
   }
   return merged;
 }
@@ -181,13 +181,16 @@ async function postComment(pageId, value, client = api.asUser()) {
 // Otherwise the event stays on the change's own record on the board.
 async function postEvent(pageId, value, client = api.asUser()) { return (await commentAll()) ? postComment(pageId, value, client) : false; }
 const mention = (accountId) => `<ac:link><ri:user ri:account-id="${accountId}" /></ac:link>`;
+// True for the one caller that claims `key` first; everyone after gets false.
+async function claimOnce(key) {
+  try { await kvs.set(`delivered:${key}`, new Date().toISOString(), { keyPolicy: 'FAIL_IF_EXISTS' }); return true; } catch { return false; }
+}
 // A comment for the people one event needs, posted once per event: a retry, a replay or a second press never posts it
 // again. The mention is what makes Confluence notify them. A post that fails frees the key so the next try delivers.
 export async function deliverOnce(key, pageId, value, client = api.asUser()) {
-  const slot = `delivered:${key}`;
-  try { await kvs.set(slot, new Date().toISOString(), { keyPolicy: 'FAIL_IF_EXISTS' }); } catch { return false; }
+  if (!(await claimOnce(key))) return false;
   const ok = await postComment(pageId, value, client).catch(() => false);
-  if (!ok) await kvs.delete(slot);
+  if (!ok) await kvs.delete(`delivered:${key}`);
   return ok;
 }
 const eventKey = (p, event, extra = '') => `${p.pageId}:${p.id}:${event}:r${p.revision}${extra ? `:${extra}` : ''}`;
@@ -227,6 +230,8 @@ async function readDecisions(pageId) {
 const POLICY_FLAGS = 'policy-review-flags';
 const notifiedIssues = (p, page) => [...new Set([...issueKeysOn(page.storage), ...(p.notify ?? []).filter((n) => n.type === 'issue').map((n) => n.key)])];
 const notifiedUsers = (p) => (p.notify ?? []).filter((n) => n.type === 'user');
+// Every issue this page has told or will tell: the set Flora lists under "Changed under you" for the page.
+const pageJiraIssues = (page, proposals) => [...new Set([...issueKeysOn(page.storage), ...proposals.flatMap((p) => notifiedIssues(p, page))])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 async function tellJira(p, page, { state, version, at, by }, client) {
   const when = p.effectiveDate ? `, effective ${p.effectiveDate}` : '';
   const approved = names(reviewState(p).approved) || 'nobody';
@@ -279,6 +284,9 @@ resolver.define('pages', async () => {
   const withChanges = new Map(results.map(({ key, value }) => [key.slice('proposals:'.length), Array.isArray(value) ? value : []]));
   const ids = [...new Set([...withChanges.keys(), ...(await readList(AUDIENCE_PAGES))])];
   const me = await currentUser();
+  // Read while the pages load. The empty catch only marks them handled meanwhile; the awaits below still throw.
+  const lastP = kvs.get(`lastPage:${me.accountId}`), snapshotsP = queryAll('mustReadSnapshot:');
+  lastP.catch(() => {}); snapshotsP.catch(() => {});
   const pages = await Promise.all(ids.map(async (pageId) => {
     const proposals = withChanges.get(pageId) ?? [];
     let page;
@@ -291,13 +299,13 @@ resolver.define('pages', async () => {
     return { pageId, title: page.title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held && !isQueued(p)).length, queued: proposals.filter(isQueued).length, total: proposals.length, audience: audience.length, toRead, meToRead, dueDate: review?.dueDate ?? null };
   }));
   const readable = pages.filter(Boolean);
-  const last = await kvs.get(`lastPage:${me.accountId}`);
+  const last = await lastP;
   const standing = await standingFor(readable.flatMap((pg) => pg.proposals.flatMap((p) => p.reviewers)));
   // Every open change still waiting on someone, across pages, oldest wait first; the left list carries each page's late count.
   const report = waitingReport(readable, new Date().toISOString(), 7, standing);
   // Must read at each due date, for the report: only pages the viewer can read.
   const titles = new Map(readable.map((pg) => [pg.pageId, pg.title]));
-  const dueResults = (await queryAll('mustReadSnapshot:')).map(({ key, value }) => ({ pageId: key.split(':')[1], snapshot: value })).filter((x) => titles.has(x.pageId)).map((x) => ({ ...x, pageTitle: titles.get(x.pageId) }));
+  const dueResults = (await snapshotsP).map(({ key, value }) => ({ pageId: key.split(':')[1], snapshot: value })).filter((x) => titles.has(x.pageId)).map((x) => ({ ...x, pageTitle: titles.get(x.pageId) }));
   return { pages: readable.map(({ proposals, ...row }) => ({ ...row, late: report.filter((r) => r.pageId === row.pageId && r.late).length })), report, calendar: publishCalendar(readable), sent: sentBy(readable, me.accountId), last: last ?? null, dueResults };
 });
 // The byline popup remembers which page to open the board on.
@@ -308,13 +316,18 @@ resolver.define('page', async ({ payload }) => {
   const { pageId } = payload;
   const [page, proposals, receipts, me, acks, audience, review, decisions, sentenceAcks, canEdit, pageUsual, audienceLog] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), kvs.get(acksKey(pageId)), readList(audienceKey(pageId)), kvs.get(reviewKey(pageId)), readDecisions(pageId), kvs.get(sentenceAcksKey(pageId)), canEditPage(pageId), readList(usualKey(pageId)), readList(audienceLogKey(pageId))]);
   // Usual approvers: this page's last change, or the space's when the page has none or the space list was set later.
-  const [spaceUsual, pageAt, spaceAt] = page.spaceId ? await Promise.all([readList(spaceUsualKey(page.spaceId)), kvs.get(usualAtKey(usualKey(pageId))), kvs.get(usualAtKey(spaceUsualKey(page.spaceId)))]) : [[], null, null];
-  const [requiredOn, cycle, periodic, reviews, decisionCheck] = await Promise.all([page.spaceId ? kvs.get(requiredKey(page.spaceId)) : null, kvs.get(cycleKey(pageId)), kvs.get(periodicKey(pageId)), readList(reviewsKey(pageId)), kvs.get(decisionCheckKey(pageId))]);
+  // Everything else needs only the page's space, the viewer or the list read above: one round, not five in a row.
+  const space = (keyOf) => (page.spaceId ? kvs.get(keyOf(page.spaceId)) : null);
+  const [spaceUsual, pageAt, spaceAt, requiredOn, cycle, periodic, reviews, decisionCheck, signingOn, mySetup, controlId, audienceGroups, lockOn, lock, standing, mine, snapshots, board] = await Promise.all([
+    page.spaceId ? readList(spaceUsualKey(page.spaceId)) : [], kvs.get(usualAtKey(usualKey(pageId))), page.spaceId ? kvs.get(usualAtKey(spaceUsualKey(page.spaceId))) : null,
+    space(requiredKey), kvs.get(cycleKey(pageId)), kvs.get(periodicKey(pageId)), readList(reviewsKey(pageId)), kvs.get(decisionCheckKey(pageId)),
+    space(signingOnKey), kvs.get(signingSetupKey(me.accountId)),
+    kvs.get(controlKey(pageId)), groupsWithMembers(pageId), space(lockOnKey), kvs.get(lockKey(pageId)),
+    standingFor(proposals.flatMap((p) => p.reviewers)), kvs.get(delegateKey(me.accountId)), queryAll(`mustReadSnapshot:${pageId}:`).then((r) => r.map((x) => x.value), () => []),
+    homeUrl(),
+  ]);
   const spaceWins = spaceUsual.length > 0 && (!pageUsual.length || (spaceAt && (!pageAt || spaceAt > pageAt)));
-  const [signingOn, mySetup] = await Promise.all([page.spaceId ? kvs.get(signingOnKey(page.spaceId)) : null, kvs.get(signingSetupKey(me.accountId))]);
-  const [controlId, audienceGroups, lockOn, lock] = await Promise.all([kvs.get(controlKey(pageId)), groupsWithMembers(pageId), page.spaceId ? kvs.get(lockOnKey(page.spaceId)) : null, kvs.get(lockKey(pageId))]);
-  const [standing, mine, snapshots] = await Promise.all([standingFor(proposals.flatMap((p) => p.reviewers)), kvs.get(delegateKey(me.accountId)), queryAll(`mustReadSnapshot:${pageId}:`).then((r) => r.map((x) => x.value), () => [])]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, inForce: inForce(proposals), board: await homeUrl(), sentenceAcks: sentenceAcks ?? {}, canEdit, usual: spaceWins ? spaceUsual : pageUsual, usualFrom: spaceWins ? 'space' : pageUsual.length ? 'page' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots, required: requiredOn ? spaceUsual : [], cycle: cycle ?? null, periodic: periodic ?? null, reviews, decisionCheck: decisionCheck ?? null, controlId: controlId ?? null, audienceGroups, lock: { on: Boolean(lockOn), locked: Boolean(lock && !lock.error), error: lock?.error ?? null }, signing: { required: Boolean(signingOn), state: signingState(mySetup, today()), expires: mySetup?.expires ?? null } };
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, jiraIssues: pageJiraIssues(page, proposals), inForce: inForce(proposals), board, sentenceAcks: sentenceAcks ?? {}, canEdit, usual: spaceWins ? spaceUsual : pageUsual, usualFrom: spaceWins ? 'space' : pageUsual.length ? 'page' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots, required: requiredOn ? spaceUsual : [], cycle: cycle ?? null, periodic: periodic ?? null, reviews, decisionCheck: decisionCheck ?? null, controlId: controlId ?? null, audienceGroups, lock: { on: Boolean(lockOn), locked: Boolean(lock && !lock.error), error: lock?.error ?? null }, signing: { required: Boolean(signingOn), state: signingState(mySetup, today()), expires: mySetup?.expires ?? null } };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -579,7 +592,7 @@ resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.
   const { page, changes } = payload.changes ? { page: await readPage(p.pageId), changes: payload.changes } : await draftChanges(p.pageId);
   if (!changes.length) return { error: 'No unpublished changes to reword from.' };
   // The same wording again would reset every approval for nothing.
-  if (JSON.stringify(changes) === JSON.stringify(p.changes)) return { error: 'Same wording as now · nothing to reword' };
+  if (canonicalJson(changes) === canonicalJson(p.changes)) return { error: 'Same wording as now · nothing to reword' };
   // A reword from the page draft was diffed against the page as it is now, so the change is no longer behind it.
   const reworded = { ...revise(p, changes, new Date().toISOString()), ...(payload.changes ? {} : { baseVersion: page.version }) };
   // New sentences, new clashes: this proposal's list from scratch, and its entry on the others replaced.
@@ -590,7 +603,7 @@ resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.
     await deliverOnce(eventKey(next, 'reworded'), p.pageId, `<p>${next.reviewers.map((r) => mention(r.accountId)).join(' ')} “${encode(p.title)}” was reworded · ${encode(head)} · please approve again${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p>`);
   }
   const line = withHead(head, `${await slackPage(p, page.title)} · “${p.title}” reworded · waiting on ${names(next.reviewers)}`);
-  await notify(line, { blocks: await approveBlocks(line, next) });
+  if (await claimOnce(`${eventKey(next, 'reworded')}:channel`)) await notify(line, { blocks: await approveBlocks(line, next) }); // two presses at once post once
   return { proposal: next, proposals: list };
 }));
 

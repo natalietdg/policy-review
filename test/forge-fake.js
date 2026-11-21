@@ -9,11 +9,13 @@ export function reset() {
 }
 
 const clone = (v) => (v === undefined ? undefined : structuredClone(v));
+// Forge KVS returns objects with their keys in alphabetical order (seen live on 2026-11-21); stored values do here too.
+const sortedKeys = (v) => (Array.isArray(v) ? v.map(sortedKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortedKeys(v[k])])) : v);
 export const kvs = {
   get: async (k) => clone(state.plain[k]),
   set: async (k, v, options) => {
     if (options?.keyPolicy === 'FAIL_IF_EXISTS' && state.plain[k] !== undefined) { const e = new Error('key exists'); e.code = 'KEY_ALREADY_EXISTS'; throw e; }
-    state.plain[k] = clone(v);
+    state.plain[k] = sortedKeys(clone(v));
   },
   delete: async (k) => { delete state.plain[k]; },
   getSecret: async (k) => clone(state.secrets[k]),

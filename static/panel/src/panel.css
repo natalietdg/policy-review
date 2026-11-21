@@ -303,6 +303,8 @@ body.demo .panel { padding: 12px 0 24px; }
 .tick { position: absolute; left: -28px; top: 12px; }
 .rail { position: sticky; top: 12px; display: grid; gap: 12px; }
 .rail-block { padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); display: grid; gap: 6px; }
+.rail-block.register.arrived { outline: 2px solid var(--brand); outline-offset: 2px; } /* the Audit register link landed here */
+.rail-block.register:focus { outline: 2px solid var(--brand); outline-offset: 2px; }
 .rail-block.status { border-left: 3px solid var(--next-bar); }
 .rail-block.review { border-left: 3px solid var(--next-bar); background: var(--next-bg); }   /* the one tinted block: the reader's job, once the reading is done */
 .rail-block.quiet { border-left: 3px solid var(--line); }   /* the same block while they are still reading: visible, not asking */
@@ -411,7 +413,9 @@ ul.people li.error { color: var(--blocked); }
 .topbar { display: grid; gap: 6px; margin: 0 0 14px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
 .topbar .label { margin: 0; }
 .topbar .modes .tab { flex: 0 1 auto; text-align: left; }
-.topbar-right { display: flex; justify-content: flex-end; }
+.topbar-right { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 12px; } /* the Must read line wraps above the button, never under it */
+.topbar-right > p { margin: 0; min-width: 0; }
+.status-line .status-read { color: var(--brand); }
 .strip { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 8px 0; margin: 0 0 10px; background: var(--bg, #fff); border-bottom: 1px solid var(--line); font: 600 13px/18px var(--ui); }
 .strip .segments { display: flex; gap: 4px; flex: 1; }
 .strip .seg { height: 8px; flex: 1; border: 0; border-radius: 4px; background: var(--chip, var(--line)); cursor: pointer; padding: 0; transition: background 200ms, transform 150ms; }
@@ -517,7 +521,7 @@ ul.people li.error { color: var(--blocked); }
 .picker { display: grid; gap: 4px; margin-top: 4px; }
 .picker input { font: 13px/18px var(--ui); }
 .done-line .next-link { color: inherit; font-weight: 700; text-decoration: underline; }
-.topbar-right .warn-text { margin: 0 12px 0 0; align-self: center; }
+.topbar-right .warn-text { margin: 0; }
 .picker .until { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
 /* Round four: thumb targets the 32px rule missed, the toast clear of the strip on a phone, a landscape first screen that shows the change. */
 @media (max-width: 900px) {
@@ -541,7 +545,8 @@ ul.people li.error { color: var(--blocked); }
 .doc .under-review:hover { color: var(--brand); text-decoration: underline; }
 .th-sort { background: none; border: 0; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; }
 .th-sort:hover, th.sorted .th-sort { color: var(--brand); }
-table.report td.amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.report td.amount { font-variant-numeric: tabular-nums; min-width: 9ch; }
+table.report th, table.report .th-sort, table.report td:last-child button { white-space: nowrap; } /* "Amount", "Remind" never break mid-word */
 .signed-now { display: flex; gap: 6px; margin: 0 0 4px; color: var(--muted); }
 .signed-now .row-tag { flex: 0 0 auto; }
 .signed-now mark { background: var(--decide-bg); color: var(--decide); }
@@ -598,7 +603,7 @@ body.popup .small p { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* Phones: every link and menu in the page, the rail and the report is a thumb target (the e2e cross check holds this). */
 @media (max-width: 900px) {
-  .doc-wrap a, .rail a, table.report a, .comment-preview a, .decision-flag a { display: inline-flex; align-items: center; min-height: 32px; }
+  .doc-wrap a, .rail a, table.report a, .comment-preview a, .decision-flag a, .status-line a { display: inline-flex; align-items: center; min-height: 32px; }
   .rail select { min-height: 32px; }
 }
 /* Round 9 */
