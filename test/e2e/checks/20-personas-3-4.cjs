@@ -409,7 +409,9 @@ module.exports = [
     name: `${R3}owner · Must read due date carries the year`,
     path: 'demo&current', viewports: ALL,
     run: async ({ page, expect }) => {
-      expect.equal(await mustReadBlock(page).locator('p.label').innerText(), 'MUST READ · 4 · BY MAY 1, 2027', 'Must read label');
+      // Round 12: the date is said once on Current, in the reader's own top bar line, with its year.
+      expect.equal(await mustReadBlock(page).locator('p.label').innerText(), 'MUST READ · 4', 'Must read label');
+      expect.equal((await page.locator('.topbar-right p.small').innerText()).trim(), 'You must read version 7 by May 1, 2027', 'the date, once, with its year');
     },
   },
   {
@@ -519,9 +521,9 @@ module.exports = [
     name: `${R3}proposer · Sent by you on the report`,
     path: 'demo&report', viewports: ALL,
     run: async ({ text, expect }) => {
-      expect.equal(await text('.doc-wrap h2:has-text("Sent by you")'), 'Sent by you · 1', 'heading');
-      expect.includes(await text('table.report.sent'), '“Carry over five unused leave days”', 'row');
-      expect.includes(await text('table.report.sent'), 'CAN’T PUBLISH you are an approver on it', 'stuck reason');
+      // Round 12: no Sent by you table; under Waiting on you, own changes waiting on others are one line each.
+      expect.includes(await text('.yours-elsewhere'), '“Carry over five unused leave days”', 'row');
+      expect.includes(await text('.yours-elsewhere'), 'CAN’T PUBLISH you are an approver on it', 'stuck reason');
     },
   },
 
@@ -638,7 +640,9 @@ module.exports = [
     name: `${R4}auditor · Must read line in the version box is grey until overdue`,
     path: 'demo&current', viewports: ALL,
     run: async ({ page, text, expect }) => {
-      expect.equal(await text('.acks p.small.muted'), 'You must read version 7 by May 1, 2027', 'version box line');
+      // Round 12: the line is said once, in the top bar, grey; the version box no longer repeats it.
+      expect.equal(await page.locator('.acks p:has-text("You must read")').count(), 0, 'version box line');
+      expect.equal(await text('.topbar-right p.small.muted'), 'You must read version 7 by May 1, 2027', 'top bar line');
       expect.equal(await page.locator('.acks .warn-text').count(), 0, 'amber lines in the version box');
     },
   },
@@ -827,7 +831,7 @@ module.exports = [
     path: 'demo&current&overdue', viewports: ALL,
     run: async ({ page, text, expect }) => {
       const line = mustReadBlock(page).locator('p.error:not(.small)');
-      expect.equal(await line.innerText(), 'Overdue since November 1, 2026 · 3 still to read', 'owner overdue line');
+      expect.equal(await line.innerText(), 'Overdue · 3 still to read', 'owner overdue line (round 12: the date is in the top bar)');
       expect.equal(await text('.topbar-right p.warn-text'), 'Version 7 · overdue since November 1, 2026', 'top bar line');
     },
   },
@@ -938,7 +942,7 @@ module.exports = [
     run: async ({ page, text, expect }) => {
       expect.equal(await text('.topbar-right p.warn-text'), 'Version 7 · overdue since November 1, 2026', 'top bar line');
       expect.equal(await mustReadBlock(page).locator('p.error:not(.small)').count(), 0, 'red lines for a reader');
-      expect.equal(await mustReadBlock(page).locator('p.small.muted:has-text("Overdue since")').innerText(), 'Overdue since November 1, 2026 · 3 still to read', 'grey overdue line');
+      expect.equal(await mustReadBlock(page).locator('p.small.muted:has-text("Overdue")').innerText(), 'Overdue · 3 still to read', 'grey overdue line (round 12: the date is in the top bar)');
     },
   },
 ];

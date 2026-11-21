@@ -69,7 +69,7 @@ module.exports = [
     const readers = await texts('.rail .readers li');
     expect.true(readers.some((r) => r.startsWith('Lim Wei · read on time')), `Lim on time: ${readers.join(' | ')}`);
     expect.true(readers.some((r) => r.startsWith('Sam Lee · not read · last read v6')), `Sam: ${readers.join(' | ')}`);
-    expect.includes(await text('.rail .due-line'), 'Due May 1, 2027', 'due line');
+    expect.includes(await text('.rail .due-line'), 'Due date set by Dana Ong', 'due line (round 12: the date is in the top bar)');
     expect.equal(await text('.rail .list-changed'), 'List changed Oct 20, 2026 by Dana Ong · removed Farah Lim', 'list changed');
   } },
   { name: 'round 9 · C10 · overdue reader reads late or overdue', path: 'demo&current&overdue', run: async ({ texts, expect }) => {
@@ -88,11 +88,12 @@ module.exports = [
     expect.equal(lines.filter((l) => l.startsWith('"page version"')).map((l) => col(l, 2)).join(','), '7', 'only v7 is dated in Q3');
   } },
   { name: 'round 9 · D13 · Priya · Remind on Sent by you', path: 'demo&report', viewports: ['1280', '390'], run: async ({ page, toast, expect }) => {
-    const remind = page.locator('table.sent button:has-text("Remind")').first();
+    // Round 12: the Sent by you rows became the own-changes lines under Waiting on you, nudge included.
+    const remind = page.locator('.yours-elsewhere button:has-text("Remind")').first();
     expect.equal(await remind.count(), 1, 'remind on a sent row');
     await remind.click(); await page.waitForTimeout(150);
     expect.includes(await toast(), 'Reminded', 'toast');
-    expect.includes(await page.locator('table.sent').innerText(), 'reminded', 'row after');
+    expect.includes(await page.locator('.yours-elsewhere').innerText(), 'reminded', 'row after');
   } },
   { name: 'round 9 · D14 · Marcus · Approve fully on screen at 390 after the tick', path: 'demo', viewports: ['390', '844x390'], run: async ({ page, expect }) => {
     await tickLast(page);

@@ -154,7 +154,8 @@ describe('waitingReport', () => {
   it('lists open changes with pending approvers, oldest first, and marks late after seven days', () => {
     const fresh = make('1-1', 'Alpha one.', 'Alpha new.');
     const old = { ...make('1-2', 'Beta two.', 'Beta new.'), createdAt: '2026-10-20T09:00:00.000Z' };
-    const half = { ...approve(make('1-3', 'Gamma three.', 'Gamma new.'), reviewers[0], '2026-11-10T10:00:00.000Z'), revisedAt: '2026-11-01T09:00:00.000Z' };
+    // First sent 1 Nov, reworded 15 Nov: Days counts from the first send (round 12), so it is still 15 and late.
+    const half = { ...approve(make('1-3', 'Gamma three.', 'Gamma new.'), reviewers[0], '2026-11-10T10:00:00.000Z'), createdAt: '2026-11-01T09:00:00.000Z', revisedAt: '2026-11-15T09:00:00.000Z' };
     const done = approved(make('1-4', 'Alpha one.', 'Alpha done.'));
     const rows = waitingReport([{ pageId: '1', title: 'Expense policy', proposals: [fresh, old, half, done] }], '2026-11-16T09:00:00.000Z');
     expect(rows.map((r) => r.proposalId)).toEqual(['1-2', '1-3', '1-1']);

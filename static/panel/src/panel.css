@@ -631,3 +631,11 @@ body.popup .small p { margin: 0; }
 .qr { display: block; width: 168px; height: 168px; margin: 8px 0; }
 .intent, .code { display: flex; align-items: center; gap: 6px; }
 .signing-toggle { display: flex; align-items: center; gap: 6px; }
+/* Round 12: every popup line is one line; a long one ends in an ellipsis and carries its full text as a tooltip. */
+body.popup .panel > p, body.popup .panel > .small > p { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.popup .panel > .small { min-width: 0; }
+.rail .chain-line { margin: 4px 0 0; color: var(--ok, var(--decide)); }
+.reword-confirm { display: grid; gap: 6px; margin-top: 6px; }
+.reword-confirm .reword-field { display: grid; gap: 2px; }
+.reword-confirm .reword-field input { width: 100%; box-sizing: border-box; }
+.reword-confirm .title-flag, .rail .title-flag { margin: 4px 0 0; }

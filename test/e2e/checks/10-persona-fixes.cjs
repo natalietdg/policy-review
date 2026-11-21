@@ -435,7 +435,7 @@ module.exports = [
     run: async ({ page, text, toast, expect }) => {
       const rail = await text('.rail');
       expect.includes(rail, 'Since you read version 6 · 1 sentence changed · marked on the page', 'since line');
-      expect.includes(rail, 'You must read version 7 by May 1, 2027', 'Must read line');
+      expect.includes(await text('.topbar'), 'You must read version 7 by May 1, 2027', 'Must read line (round 12: said once, in the top bar)');
       expect.atLeast(await page.locator('.doc .since').count(), 1, 'changed sentence marked');
       await button(page, 'I’ve read version 7').click(); await page.waitForTimeout(200);
       expect.match(await toast(), /Read version 7 · recorded \w{3} \d+, \d{4}/, 'ack line');

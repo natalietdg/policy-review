@@ -10,7 +10,7 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
+import { canonicalJson, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
@@ -311,9 +311,16 @@ resolver.define('pages', async () => {
 // The byline popup remembers which page to open the board on.
 resolver.define('openBoard', async ({ payload }) => { const me = await currentUser(); await kvs.set(`lastPage:${me.accountId}`, payload.pageId); return { ok: true }; });
 
+// The byline popup shows the version in force, open changes, the viewer's read and Jira count: one round of reads.
+async function popupPage(pageId) {
+  const [page, proposals, receipts, me, acks, audience, review, decisions, audienceGroups] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), kvs.get(acksKey(pageId)), readList(audienceKey(pageId)), kvs.get(reviewKey(pageId)), readDecisions(pageId), groupsWithMembers(pageId)]);
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me, acks: acks ?? {}, audience, audienceGroups, review: review ?? null, decisions, inForce: inForce(proposals) };
+}
+
 // Everything the panel needs in one call.
 resolver.define('page', async ({ payload }) => {
   const { pageId } = payload;
+  if (payload.view === 'popup') return popupPage(pageId);
   const [page, proposals, receipts, me, acks, audience, review, decisions, sentenceAcks, canEdit, pageUsual, audienceLog] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), kvs.get(acksKey(pageId)), readList(audienceKey(pageId)), kvs.get(reviewKey(pageId)), readDecisions(pageId), kvs.get(sentenceAcksKey(pageId)), canEditPage(pageId), readList(usualKey(pageId)), readList(audienceLogKey(pageId))]);
   // Usual approvers: this page's last change, or the space's when the page has none or the space list was set later.
   // Everything else needs only the page's space, the viewer or the list read above: one round, not five in a row.
@@ -591,18 +598,26 @@ resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   const { page, changes } = payload.changes ? { page: await readPage(p.pageId), changes: payload.changes } : await draftChanges(p.pageId);
   if (!changes.length) return { error: 'No unpublished changes to reword from.' };
-  // The same wording again would reset every approval for nothing.
-  if (canonicalJson(changes) === canonicalJson(p.changes)) return { error: 'Same wording as now · nothing to reword' };
+  // The proposer confirms the title and reason with the new sentences, so neither goes stale; left out, both stay.
+  const title = payload.title === undefined ? p.title : String(payload.title).trim().slice(0, 200);
+  if (!title) return { error: 'Give the change a title.' };
+  const reason = payload.reason === undefined ? (p.reason ?? '') : String(payload.reason).trim().slice(0, 300);
+  if (canonicalJson(changes) === canonicalJson(p.changes)) {
+    // The same wording again would reset every approval for nothing. A new title or reason alone is saved as it is:
+    // approvals bind to the sentences, so they stand, and the words replaced stay on the change.
+    if (title === p.title && reason === (p.reason ?? '')) return { error: 'Same wording as now · nothing to reword' };
+    return { proposal: { ...p, title, reason, retitles: [...(p.retitles ?? []), { at: new Date().toISOString(), by: me.displayName, byId: me.accountId, title: p.title, reason: p.reason ?? '' }] } };
+  }
   // A reword from the page draft was diffed against the page as it is now, so the change is no longer behind it.
-  const reworded = { ...revise(p, changes, new Date().toISOString()), ...(payload.changes ? {} : { baseVersion: page.version }) };
+  const reworded = { ...revise(p, changes, new Date().toISOString(), { title, reason }), ...(payload.changes ? {} : { baseVersion: page.version }) };
   // New sentences, new clashes: this proposal's list from scratch, and its entry on the others replaced.
   const list = withClashes(proposals.map((x) => (x.id === p.id ? reworded : x)), p.id);
   const next = list.find((x) => x.id === p.id);
   const head = headline('reworded', next);
   if (next.reviewers.length) {
-    await deliverOnce(eventKey(next, 'reworded'), p.pageId, `<p>${next.reviewers.map((r) => mention(r.accountId)).join(' ')} “${encode(p.title)}” was reworded · ${encode(head)} · please approve again${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p>`);
+    await deliverOnce(eventKey(next, 'reworded'), p.pageId, `<p>${next.reviewers.map((r) => mention(r.accountId)).join(' ')} “${encode(next.title)}” was reworded · ${encode(head)} · please approve again${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p>`);
   }
-  const line = withHead(head, `${await slackPage(p, page.title)} · “${p.title}” reworded · waiting on ${names(next.reviewers)}`);
+  const line = withHead(head, `${await slackPage(p, page.title)} · “${next.title}” reworded · waiting on ${names(next.reviewers)}`);
   if (await claimOnce(`${eventKey(next, 'reworded')}:channel`)) await notify(line, { blocks: await approveBlocks(line, next) }); // two presses at once post once
   return { proposal: next, proposals: list };
 }));
@@ -960,7 +975,7 @@ resolver.define('remind', async ({ payload }) => update(payload.pageId, payload.
 async function remindProposal(p, page, client) {
   const { pending, objected } = reviewState(p);
   const at = new Date().toISOString();
-  const days = waitingDays(p, at);
+  const days = sentDays(p, at); // the same count as the report's Days column
   const link = linkTo(await boardLink(p.pageId, p.id), 'Open the change');
   if (objected.length && p.authorId && p.authorId !== 'rovo') {
     await postComment(p.pageId, `<p>${mention(p.authorId)} “${encode(p.title)}” · objection from ${encode(names(objected))} · ${days} days · your move${link}</p>`, client);
@@ -1233,14 +1248,14 @@ resolver.define('seedSample', async ({ payload }) => {
   const at = new Date().toISOString();
   const later = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
   // 1. A first change, approved and published now: a real version 2 and a real receipt.
-  let first = newProposal({ id: newProposalId(pageId, 0), pageId, baseVersion: 1, title: 'Support on working days', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'Support is available on weekdays, 9am to 5pm.', newText: 'Support is available on working days, 9am to 6pm.' }], reviewers: meReviewer('Owner'), effectiveDate: null, reason: 'Clients asked for help on Saturdays.', at });
+  let first = newProposal({ id: newProposalId(pageId, 0), pageId, baseVersion: 1, title: 'Support until 6pm on working days', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'Support is available on weekdays, 9am to 5pm.', newText: 'Support is available on working days, 9am to 6pm.' }], reviewers: meReviewer('Owner'), effectiveDate: null, reason: 'Clients asked for help after 5pm.', at });
   first = review(first, first.reviewers[0], 0, { verdict: 'ok' }, at);
   first = approve(first, first.reviewers[0], at);
   await writeProposals(pageId, [], [first]);
   const merged = await writeMerge(first, await readPage(pageId), me, api.asUser());
   if (merged.error) return { error: merged.error };
   // 2. Waiting for review, and 3. approved and scheduled a month out.
-  const open = newProposal({ id: newProposalId(pageId, 1), pageId, baseVersion: 2, title: 'Raise the support fee', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 60 per seat a month, or RM 90 for premium seats.' }], reviewers: meReviewer('Finance'), effectiveDate: later(14), reason: 'Support costs rose.', at });
+  const open = newProposal({ id: newProposalId(pageId, 1), pageId, baseVersion: 2, title: 'Raise the support fee to RM 60', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 60 per seat a month, or RM 90 for premium seats.' }], reviewers: meReviewer('Finance'), effectiveDate: later(14), reason: 'Support costs rose; RM 40 no longer covers a seat, and premium seats need their own rate.', at });
   let scheduled = newProposal({ id: newProposalId(pageId, 2), pageId, baseVersion: 2, title: 'Premium tickets within two hours', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'Urgent tickets are answered within six hours.', newText: 'Urgent tickets are answered within six hours, and premium tickets within two.' }], reviewers: meReviewer('Finance'), effectiveDate: later(30), reason: 'Premium seats pay for a faster answer.', at });
   scheduled = approve(review(scheduled, scheduled.reviewers[0], 0, { verdict: 'ok' }, at), scheduled.reviewers[0], at);
   scheduled = { ...scheduled, scheduled: { at: scheduled.effectiveDate, since: at, by: me.displayName, byId: me.accountId, tzOffsetMinutes: 0 } };

@@ -273,8 +273,9 @@ module.exports = [
     name: `${R5}proposer · Sent by you lists my changes and flags the stuck one`,
     path: 'demo&report', viewports: ['1280', '390'],
     run: async ({ page, expect }) => {
-      expect.equal((await page.locator('h2', { hasText: 'Sent by you' }).innerText()).trim(), 'Sent by you · 1', 'heading');
-      const row = (await page.locator('table.report.sent tr', { hasText: 'Carry over five unused leave days' }).innerText()).replace(/\s+/g, ' ');
+      // Round 12: no Sent by you table; under Waiting on you, own changes waiting on others are one line each.
+      expect.equal(await page.locator('h2', { hasText: 'Sent by you' }).count(), 0, 'no Sent by you table');
+      const row = (await page.locator('.yours-elsewhere li', { hasText: 'Carry over five unused leave days' }).innerText()).replace(/\s+/g, ' ');
       expect.includes(row, 'Leave policy', 'sent row');
       expect.match(row, /can’t publish you are an approver on it/i, 'sent row');
     },
@@ -301,9 +302,10 @@ module.exports = [
     name: `${R6}proposer · stuck change shows Can't publish in Sent by you from the proposer seat`,
     path: 'demo&mine&report', viewports: ['1280'],
     run: async ({ page, expect }) => {
-      const sent = (await page.locator('table.report.sent').innerText()).replace(/\s+/g, ' ');
+      // Round 12: the own-changes lines under Waiting on you carry what Sent by you did.
+      const sent = (await page.locator('.yours-elsewhere').innerText()).replace(/\s+/g, ' ');
       expect.includes(sent, 'Raise the support fee and require purchase orders', 'sent rows');
-      expect.equal(await page.locator('table.report.sent .lozenge').count(), 2, 'Can’t publish flags');
+      expect.equal(await page.locator('.yours-elsewhere .lozenge').count(), 2, 'Can’t publish flags');
     },
   },
 
@@ -470,9 +472,8 @@ module.exports = [
       const top = page.locator('.topbar-right p', { hasText: 'overdue since' });
       expect.equal((await top.innerText()).trim(), 'Version 7 · overdue since November 1, 2026', 'top bar line');
       expect.includes(await top.getAttribute('class'), 'warn-text', 'top bar line class');
-      const box = page.locator('section.acks p', { hasText: 'overdue since' });
-      expect.equal((await box.innerText()).trim(), 'Version 7 · overdue since November 1, 2026', 'receipt box line');
-      expect.equal(await box.getAttribute('class'), 'small muted', 'receipt box line class');
+      // Round 12: said once; the receipt box no longer repeats it.
+      expect.equal(await page.locator('section.acks p', { hasText: 'overdue since' }).count(), 0, 'receipt box line');
     },
   },
   {
@@ -596,8 +597,8 @@ module.exports = [
     name: `${R5}reader · overdue count is grey for a reader`,
     path: 'demo&current&reader&overdue', viewports: ['1280'],
     run: async ({ page, expect }) => {
-      const line = page.locator('.rail-block p', { hasText: /^Overdue since/ });
-      expect.equal((await line.innerText()).trim(), 'Overdue since November 1, 2026 · 3 still to read', 'Must read block line');
+      const line = page.locator('.rail-block p', { hasText: /^Overdue/ });
+      expect.equal((await line.innerText()).trim(), 'Overdue · 3 still to read', 'Must read block line (round 12: the date is in the top bar)');
       expect.equal(await line.getAttribute('class'), 'small muted', 'Must read block line class');
       expect.equal(await page.locator('.rail .error:not(:empty)').count(), 0, 'red lines in the rail');
     },

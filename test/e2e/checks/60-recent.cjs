@@ -75,7 +75,7 @@ module.exports = [
   } },
   { name: 'round 7 · reader · own overdue amber, owner count grey for a reader', path: 'demo&current&reader&overdue', run: async ({ page, expect }) => {
     expect.includes(await page.locator('.topbar-right p').first().getAttribute('class'), 'warn-text', 'own line');
-    expect.includes(await page.locator('.rail-block:has(p.label:has-text("Must read")) p:has-text("Overdue since")').getAttribute('class'), 'muted', 'owner count');
+    expect.includes(await page.locator('.rail-block:has(p.label:has-text("Must read")) p:has-text("Overdue ·")').getAttribute('class'), 'muted', 'owner count');
   } },
   { name: 'round 7 · reader · since marks stay after the read, link opens the card', path: 'demo&current', run: async ({ page, text, click, expect }) => {
     await click('.acks button:has-text("I’ve read version 7")');

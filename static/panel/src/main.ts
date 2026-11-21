@@ -16,7 +16,7 @@ import { headline as headlineUntyped } from '../../../src/delivery.js';
 const headline = headlineUntyped as (event: string, p: { changes: Change[]; reviewers: Reviewer[]; approvals: Record<string, unknown>; objections: Record<string, unknown>; revision: number; effectiveDate: string | null; author?: string }) => string;
 import { statusLine as statusLineUntyped } from '../../../src/proposals.js';
 const statusLine = statusLineUntyped as (a: { toRead: { title: string; dueDate: string | null }[]; waiting: { days: number }[]; mine: SentRow[]; today: string }) => string[];
-import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped } from '../../../src/proposals.js';
+import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped, waitsOn as waitsOnUntyped, titleAmountMismatch as titleAmountMismatchUntyped, chainLine as chainLineUntyped } from '../../../src/proposals.js';
 type Check = NonNullable<Data['receiptsCheck']>;
 const railWarnings = railWarningsUntyped as (a: { receiptsCheck: Data['receiptsCheck'] | undefined; outside: Outside[] }) => { receipts: string[] | null; outside: Outside[] };
 const receiptsCheckText = receiptsCheckTextUntyped as (c: Check) => string;
@@ -35,7 +35,10 @@ const verifyChain = verifyChainUntyped as (chain: ChainRecord[], sha: (t: string
 interface Group { id: string; name: string; members?: Person[] | null }
 const effectiveAudience = effectiveAudienceUntyped as (named: Person[], groups: Group[]) => (Person & { via?: string })[];
 const shaHex = async (text: string): Promise<string> => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-const revise = reviseUntyped as (p: Proposal, changes: Change[], at: string) => Proposal;
+const revise = reviseUntyped as (p: Proposal, changes: Change[], at: string, restated?: { title?: string; reason?: string }) => Proposal;
+const waitsOn = waitsOnUntyped as (row: ReportRow, accountId: string) => boolean;
+const titleAmountMismatch = titleAmountMismatchUntyped as (p: { title: string; changes: Change[] }) => string[];
+const chainLine = chainLineUntyped as (c: ChainCheck | null) => string | null;
 const reviewerForRaw = reviewerForUntyped as (p: Proposal, accountId: string, standing?: Record<string, Delegate>) => { reviewer: Reviewer; delegate: Delegate | null } | null;
 const reviewerFor = (p: Proposal, accountId: string): { reviewer: Reviewer; delegate: Delegate | null } | null => reviewerForRaw(p, accountId, data?.standing ?? {});
 const questions = questionsUntyped as (p: Proposal) => { index: number; by: Reviewer; question: string; answer: Answer | null }[];
@@ -54,7 +57,7 @@ const addMonthsTo = addMonthsUntyped as (day: string, months: number) => string;
 const decisionsAfter = decisionsAfterUntyped as (d: Decision[], a: { version: number; versionAt?: string | null; check?: Data['decisionCheck'] }) => Decision[];
 const signedSentences = signedSentencesUntyped as (p: Proposal, accountId: string) => string | null;
 // The viewer's own live changes across pages; `stuck` says why one can never publish.
-interface SentRow { pageId: string; pageTitle: string; proposalId: string; title: string; state: string; stuck: string | null; publishesAt: string | null; since: string; remindable?: boolean; remindedAt?: string | null }
+interface SentRow { pageId: string; pageTitle: string; proposalId: string; title: string; state: string; stuck: string | null; publishesAt: string | null; since: string; sentAt?: string; remindable?: boolean; remindedAt?: string | null }
 const sentBy = sentByUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[], accountId: string) => SentRow[];
 // One verdict on one sentence; a question is not a verdict.
 interface Verdict { verdict: 'ok' | 'no' | 'wording' | 'ask'; reason?: string; wording?: string; question?: string; used?: boolean; at: string }
@@ -69,7 +72,7 @@ const objectionText = objectionTextUntyped as (p: Proposal, accountId: string) =
 const objectionNotes = objectionNotesUntyped as (p: Proposal, accountId: string) => { index: number; verdict: 'no' | 'wording'; text: string }[];
 const waitingReport = waitingReportUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[], now: string, days?: number, standing?: Record<string, Delegate>) => ReportRow[];
 // One open change still waiting on someone, from the pages resolver; late after seven days.
-interface ReportRow { pageId: string; pageTitle: string; proposalId: string; title: string; author: string; authorId?: string; pending: { name: string; role: string; accountId?: string; delegate?: string | null }[]; objectedBy?: string[]; since: string; days: number; late: boolean; remindedAt?: string | null; amount?: { text: string; delta: number } | null; what?: string }
+interface ReportRow { pageId: string; pageTitle: string; proposalId: string; title: string; author: string; authorId?: string; authorMayApprove?: boolean; pending: { name: string; role: string; accountId?: string; delegate?: string | null }[]; objectedBy?: string[]; since: string; days: number; late: boolean; remindedAt?: string | null; amount?: { text: string; delta: number } | null; what?: string }
 import { blocksOf as blocksOfUntyped, diffBlocks as diffBlocksUntyped } from '../../../src/storage-text.js';
 const blocksOf = blocksOfUntyped as (storage: string) => Block[];
 const diffBlocks = diffBlocksUntyped as (before: Block[], after: Block[]) => Change[];
@@ -179,7 +182,7 @@ const say = (text: string, next?: { pageId: string; proposalId: string; title: s
 const SAID_FOR = 6000; // the done line fades out after six seconds
 // Changes the viewer must approve, as an approver or a delegate. A proposer's own change never counts here: the
 // status line's owner part says when it needs their approval or their move on an objection, so nothing counts twice.
-const waitsOnMe = (r: ReportRow): boolean => { const me = data?.me.accountId ?? ''; return r.authorId !== me && r.pending.some((x) => x.accountId === me || x.delegate === me); };
+const waitsOnMe = (r: ReportRow): boolean => waitsOn(r, data?.me.accountId ?? '');
 // The approver's ten seconds: the amounts that moved, and whether this press is the last one.
 const currentApprovals = (p: Proposal): number => Object.values(p.approvals).filter((a) => a.revision === p.revision).length;
 const rewordNote = (p: Proposal): string => { const n = currentApprovals(p); return n ? ` ${n} approval${n === 1 ? '' : 's'} back to waiting` : ''; };
@@ -334,7 +337,7 @@ async function load(): Promise<void> {
   if (theme) document.documentElement.dataset.theme = theme;
   if (params.has('demo')) {
     data = DEMO; pageId = '1'; demoMode = true;
-    if (params.get('view') === 'popup') { surface = 'popup'; render(); return; }
+    if (params.get('view') === 'popup') { if (params.has('guest')) DEMO.me = { accountId: 'farah', displayName: 'Farah Lim' }; surface = 'popup'; render(); return; }
     // Every other demo link lands on the board; the old modal views are gone.
     surface = 'board'; pagesList = [{ pageId: '1', title: 'Service fee schedule', open: 1, queued: 2, total: 4, audience: 4, toRead: 3, dueDate: '2027-05-01' }, { pageId: '2', title: 'Leave policy', open: 2, total: 3 }, { pageId: '3', title: 'Travel policy', open: 0, total: 0, audience: 12, toRead: 5, meToRead: true, dueDate: '2026-12-01' }]; boardMode = { kind: 'proposal', id: '1-3' };
     // ?demo&propose=N opens the propose form on step N; from step 3 on, the earlier steps are filled so they fold.
@@ -435,6 +438,8 @@ async function openBoard(): Promise<void> {
 
 async function reload(): Promise<void> {
   if (demo()) { data = pageId === '1' ? DEMO : demoPage(pagesList.find((r) => r.pageId === pageId) ?? { pageId, title: `Page ${pageId}` }); refreshPageRow(); render(); return; }
+  // The popup shows no integrity, draft or chain facts: one lean read instead of five calls.
+  if (surface === 'popup') { data = (await invoke('page', { pageId, view: 'popup' })) as Data; render(); return; }
   const [page, side] = await Promise.all([invoke('page', { pageId }) as Promise<Data>, fetchSideFacts(pageId)]);
   data = page;
   await applySideFacts(side);
@@ -489,8 +494,7 @@ function readReceipts(): HTMLElement {
   // The viewer's own lines first: what moved since they last read, and whether they are on the list with a date.
   const since = sinceLastRead();
   if (since) { const line = el('p', 'small'); const go = el('a', undefined, `${changeCount(since.receipts.length)} changed`); go.href = '#'; go.addEventListener('click', (e) => { e.preventDefault(); openFirstSince(since); }); line.append(document.createTextNode(since.read ? `Changed since version ${since.version} · ` : `Since you read version ${since.version} · `), go, document.createTextNode(' · marked on the page')); left.append(line); }
-  const listed = (data!.audience ?? []).some((p) => p.accountId === data!.me.accountId);
-  if (listed && mine?.version !== v) left.append(el('p', 'small muted', mustReadLine(v)));
+  const chain = chainEvidence(); if (chain) left.append(chain);
   left.append(el('p', 'small', `Read version ${v}: ${current.length}${older.length ? ` · older version: ${older.map((a) => `${a.name} (v${a.version})`).join(', ')}` : ''}`));
   box.append(left);
   const note = el('p', 'small');
@@ -959,6 +963,8 @@ function boardView(): HTMLElement[] {
 const queueOf = (): QueueItem[] => (demo() ? queueFor(data!.proposals) : data!.queue ?? []);
 // "2 records · 2 in the older format": records hashed before format 2 are verified by the rule they were written with.
 const chainCount = (c: ChainCheck): string => `${c.count} record${c.count === 1 ? '' : 's'}${c.earlier ? ` · ${c.earlier} in the older format` : ''}`;
+// The audit chain's evidence line, in the version box and the approvals block; a break is the rail warning instead.
+const chainEvidence = (): HTMLElement | null => { const t = chainCheck?.ok ? chainLine(chainCheck) : null; return t ? el('p', 'small chain-line', t) : null; };
 // The rail's Audit register link: opens the page's Current view and brings the register block into sight.
 function showRegister(): void {
   boardMode = { kind: 'read' }; picked = null; render();
@@ -1015,11 +1021,14 @@ function audienceBlock(): HTMLElement {
   const notRead = everyone.filter((p) => acks[p.accountId]?.version !== v);
   const r = data!.review;
   const today = new Date().toISOString().slice(0, 10);
-  block.append(el('p', 'label', `Must read · ${everyone.length}${r ? ` · by ${longDate(r.dueDate)}` : ''}`));
+  block.append(el('p', 'label', `Must read · ${everyone.length}`));
+  // The date is said once on the board: in the viewer's own top bar line when they still have to read, else here.
+  const dateAbove = Boolean(r) && everyone.some((x) => x.accountId === data!.me.accountId) && acks[data!.me.accountId]?.version !== v;
   // Amber for the first week past the date, red after; a reader who cannot edit sees it grey.
   const tone = r ? overdueTone(r.dueDate, today) : null;
-  if (tone && notRead.length) block.append(el('p', data!.canEdit === false ? 'small muted' : tone === 'warn' ? 'small warn-text overdue' : 'error overdue', `Overdue since ${longDate(r!.dueDate)} · ${notRead.length} still to read`));
-  if (r) block.append(el('p', 'small due-line', `Due ${longDate(r.dueDate)} · set by ${r.by}`));
+  const overdueShown = Boolean(tone && notRead.length);
+  if (overdueShown) block.append(el('p', data!.canEdit === false ? 'small muted' : tone === 'warn' ? 'small warn-text overdue' : 'error overdue', `Overdue${dateAbove ? '' : ` since ${longDate(r!.dueDate)}`} · ${notRead.length} still to read`));
+  if (r) block.append(el('p', 'small due-line', dateAbove || overdueShown ? `Due date set by ${r.by}` : `Due ${longDate(r.dueDate)} · set by ${r.by}`));
   for (const g of groups) block.append(el('p', 'small group-line', g.members ? `Group ${g.name} · ${g.members.length} ${g.members.length === 1 ? 'person' : 'people'} now · kept as of each due date` : `Group ${g.name} · couldn’t read its members`));
   if (everyone.length) {
     block.append(el('p', 'small ok', `${read.length} read version ${v}`));
@@ -1386,15 +1395,15 @@ async function downloadEvidencePack(): Promise<void> {
   const excluded = !r.from && !r.to ? 'nothing excluded' : `excluded: rows dated outside the period; undated current state${inPeriod(today) ? '' : ', including today’s live Must read (Must read at each due date in the period is kept)'}`;
   const brokenChains = chains.filter((c) => c.check && !c.check.ok);
   const unread = chains.filter((c) => !c.check).length;
-  const chainLine = brokenChains.length ? `chain BROKEN: ${brokenChains.map((c) => `${c.title} at record ${c.check!.brokenAt} of ${c.check!.count}`).join('; ')}` : `chain verified · ${chainCount({ ok: true, brokenAt: null, count: chains.reduce((n, c) => n + (c.check?.count ?? 0), 0), earlier: chains.reduce((n, c) => n + (c.check?.earlier ?? 0), 0) })}${unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : ''}`;
-  const cover = `# Evidence pack · ${pagesList.length} page${pagesList.length === 1 ? '' : 's'} · period ${r.from || 'start'} to ${r.to || 'today'} · generated ${new Date().toISOString()} by ${data!.me.displayName} (${data!.me.accountId}) · ${kept.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${excluded} · ${chainLine} · SHA-256 of the lines below: ${sha}`;
+  const chainNote = brokenChains.length ? `chain BROKEN: ${brokenChains.map((c) => `${c.title} at record ${c.check!.brokenAt} of ${c.check!.count}`).join('; ')}` : `chain verified · ${chainCount({ ok: true, brokenAt: null, count: chains.reduce((n, c) => n + (c.check?.count ?? 0), 0), earlier: chains.reduce((n, c) => n + (c.check?.earlier ?? 0), 0) })}${unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : ''}`;
+  const cover = `# Evidence pack · ${pagesList.length} page${pagesList.length === 1 ? '' : 's'} · period ${r.from || 'start'} to ${r.to || 'today'} · generated ${new Date().toISOString()} by ${data!.me.displayName} (${data!.me.accountId}) · ${kept.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${excluded} · ${chainNote} · SHA-256 of the lines below: ${sha}`;
   downloadText(`evidence-pack-${periodName()}.csv`, `${cover}\n${body}`);
 }
 function exportBlock(): HTMLElement {
   const block = el('div', 'rail-block register');
   block.tabIndex = -1;
   block.append(el('p', 'label', 'Audit register'));
-  if (chainCheck && chainCheck.count) block.append(el('p', chainCheck.ok ? 'small' : 'small error', chainCheck.ok ? `Audit chain verified · ${chainCount(chainCheck)}` : `Audit chain broken at record ${chainCheck.brokenAt} of ${chainCheck.count}`));
+  if (chainCheck && !chainCheck.ok) block.append(el('p', 'small error', chainLine(chainCheck) ?? '')); // verified is said once, in the version box
   const from = el('input'); from.type = 'date'; from.value = registerRange.from; from.title = 'From';
   const to = el('input'); to.type = 'date'; to.value = registerRange.to; to.title = 'To';
   from.addEventListener('input', () => setRange({ ...registerRange, from: from.value })); to.addEventListener('input', () => setRange({ ...registerRange, to: to.value }));
@@ -1684,6 +1693,8 @@ function proposalRail(p: Proposal): HTMLElement[] {
     const box = el('div', lead ? 'rail-block status' : 'rail-block');
     box.append(cardHead(stateLozenge(p), `${p.author} · ${when(p.createdAt)}`));
     box.append(el('h2', 'card-title', p.title));
+    const stale = isOpen(p) ? titleAmountMismatch(p) : [];
+    if (stale.length) box.append(el('p', 'small warn-text title-flag', `Title names ${andList(stale)} · no changed sentence does`));
     const show = el('a', 'row-link', `Show ${changeCount(p.changes.length)}`); show.href = '#change-0';
     show.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('change-0')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
     const behind = p.stale && isOpen(p) && !p.scheduled;
@@ -1711,15 +1722,39 @@ function proposalRail(p: Proposal): HTMLElement[] {
     if (isAuthor && isOpen(p) && !p.scheduled) {
       const anote = el('p', 'small');
       const cleared = currentApprovals(p);
-      const rewordConfirm = el('div', 'compose-actions'); rewordConfirm.style.display = 'none';
-      rewordConfirm.append(el('span', 'small', `Reword from your edits?${rewordNote(p)}`), button('Yes, reword', async () => {
-        // A reword from the page draft is diffed against the page as it is now, so the change is no longer behind it.
-        if (demo() && JSON.stringify(demoDraftChanges()) === JSON.stringify(p.changes)) { anote.textContent = 'Same wording as now · nothing to reword'; return; }
-        const err = await act('revise', { proposalId: p.id }, () => { Object.assign(p, revise(p, demoDraftChanges(), new Date().toISOString())); p.baseVersion = page.version; p.stale = false; });
-        if (err) anote.textContent = err;
-        else { const fresh = data!.proposals.find((x) => x.id === p.id) ?? p; say(fresh.reviewers.length ? 'Reworded · unchanged ticks stay · approvers asked again' : 'Reworded · no approvers named'); render(); }
+      // New sentences can leave the title and reason behind, so both are confirmed with them, filled in and editable.
+      const rewordConfirm = el('div', 'reword-confirm'); rewordConfirm.style.display = 'none';
+      const titleIn = el('input', 'reword-title'); titleIn.value = p.title; titleIn.maxLength = 200; titleIn.setAttribute('aria-label', 'Title');
+      const reasonIn = el('input', 'reword-reason'); reasonIn.value = p.reason ?? ''; reasonIn.maxLength = 300; reasonIn.setAttribute('aria-label', 'Why, in one line');
+      const flag = el('p', 'small warn-text title-flag');
+      let newSentences: Change[] | null = demo() ? demoDraftChanges() : null; // the draft the reword will send; read when the confirm opens
+      const checkTitle = (): void => { const miss = newSentences ? titleAmountMismatch({ title: titleIn.value, changes: newSentences }) : []; flag.textContent = miss.length ? `Title names ${andList(miss)} · none of the new sentences do` : ''; flag.style.display = miss.length ? '' : 'none'; };
+      titleIn.addEventListener('input', checkTitle);
+      const labelled = (text: string, input: HTMLInputElement): HTMLLabelElement => { const l = el('label', 'small reword-field', text); l.append(input); return l; };
+      const yesRow = el('div', 'compose-actions');
+      yesRow.append(el('span', 'small', `Reword from your edits?${rewordNote(p)}`), button('Yes, reword', async () => {
+        const title = titleIn.value.trim(), reason = reasonIn.value.trim();
+        if (!title) { anote.textContent = 'Give the change a title.'; return; }
+        // Same sentences with a new title or reason saves just those; approvals bind to the sentences and stand.
+        const sameSentences = demo() && JSON.stringify(demoDraftChanges()) === JSON.stringify(p.changes);
+        const retitled = title !== p.title || reason !== (p.reason ?? '');
+        if (sameSentences && !retitled) { anote.textContent = 'Same wording as now · nothing to reword'; return; }
+        const revision = p.revision;
+        const res = await actResult('revise', { proposalId: p.id, title, reason }, () => {
+          if (sameSentences) { p.title = title; p.reason = reason; return; }
+          // A reword from the page draft is diffed against the page as it is now, so the change is no longer behind it.
+          Object.assign(p, revise(p, demoDraftChanges(), new Date().toISOString(), { title, reason })); p.baseVersion = page.version; p.stale = false;
+        });
+        if (res.error) { anote.textContent = res.error; return; }
+        const fresh = data!.proposals.find((x) => x.id === p.id) ?? p;
+        say(fresh.revision === revision ? 'Title and reason saved · sentences unchanged · approvals stand' : fresh.reviewers.length ? 'Reworded · unchanged ticks stay · approvers asked again' : 'Reworded · no approvers named'); render();
       }, 'link'), button('Keep as is', () => { rewordConfirm.style.display = 'none'; }, 'link'));
-      const reword = button(cleared ? `Reword · ${cleared} approval${cleared === 1 ? '' : 's'} back to waiting` : 'Reword from your edits', () => { rewordConfirm.style.display = ''; });
+      rewordConfirm.append(labelled('Title', titleIn), labelled('Why', reasonIn), flag, yesRow);
+      checkTitle();
+      const reword = button(cleared ? `Reword · ${cleared} approval${cleared === 1 ? '' : 's'} back to waiting` : 'Reword from your edits', async () => {
+        rewordConfirm.style.display = '';
+        if (!newSentences) { const r = (await invoke('draft', { pageId }).catch(() => null)) as { changes?: Change[] } | null; newSentences = r?.changes ?? null; checkTitle(); }
+      });
       const confirm = el('div', 'compose-actions'); confirm.style.display = 'none';
       // The reason is kept on the change, in the register and in the evidence pack.
       const why = el('input', 'reason-input'); why.placeholder = 'Why, in one line'; why.maxLength = 300; why.setAttribute('aria-label', 'Why withdraw, in one line');
@@ -1819,6 +1854,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
       if (a && (isAuthor || slot)) box.append(button('Download signed copy', () => void downloadSigned(p, r), 'link signed-copy'));
     }
     if (isAuthor || slot) box.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
+    const chain = chainEvidence(); if (chain) box.append(chain);
     return box;
   };
 
@@ -2160,8 +2196,9 @@ function topBar(): HTMLElement {
 // Every open change across pages still waiting on someone, longest wait first; a row opens the change.
 // The report has inputs: mine only, a nudge per row, the publish calendar, and a CSV of what is on screen.
 // One nudge from a row: the pending approvers are mentioned on the page; once a day per change.
-function remindCell(r: { pageId: string; proposalId: string; remindedAt?: string | null }, names: string[]): HTMLElement {
-  const td = el('td');
+function remindCell(r: { pageId: string; proposalId: string; remindedAt?: string | null }, names: string[]): HTMLElement { const td = el('td'); td.append(remindControl(r, names)); return td; }
+function remindControl(r: { pageId: string; proposalId: string; remindedAt?: string | null }, names: string[]): HTMLElement {
+  const td = el('span', 'remind');
   const today = r.remindedAt && Date.now() - Date.parse(r.remindedAt) < 86400000;
   td.append(today ? el('span', 'small muted', `reminded ${when(r.remindedAt!)}`) : button('Remind', async () => {
     if (demo()) { const at = new Date().toISOString(); for (const x of [...report, ...sent]) if (x.proposalId === r.proposalId) x.remindedAt = at; say(`Reminded ${andList(names) || 'the approvers'} · on the page`); render(); return; }
@@ -2178,10 +2215,19 @@ function reportView(): HTMLElement {
   const done = doneLine(); if (done) wrap.append(done);
   const byAmount = (a: ReportRow, b: ReportRow): number => (b.amount?.delta ?? -1) - (a.amount?.delta ?? -1) || b.days - a.days;
   const shown = (reportMine ? report.filter(waitsOnMe) : [...report]).sort(reportSort === 'amount' ? byAmount : (a, b) => b.days - a.days);
+  // No "Sent by you" table: each of the viewer's own changes is a row here (waiting) or in Publishes soon (scheduled).
+  // What only that table held is kept: the can't-publish reason on the row, own changes in neither table (ready to
+  // publish, publish stopped) as rows that wait on the viewer, and, under Waiting on you, one line per own change
+  // that waits on others, since those rows are filtered out.
+  const me = data?.me.accountId ?? '';
+  const sentRow = new Map(sent.map((x) => [x.proposalId, x]));
+  const yoursOnly = sent.filter((x) => !x.publishesAt && !report.some((r) => r.proposalId === x.proposalId));
+  const yoursHidden = reportMine ? report.filter((r) => r.authorId === me && !waitsOnMe(r)) : [];
   const controls = el('div', 'compose-actions report-controls');
-  controls.append(button(reportMine ? `Show everyone · ${report.length}` : `Show mine · ${report.filter(waitsOnMe).length}`, () => { reportMine = !reportMine; render(); }, 'link'));
+  controls.append(button(reportMine ? `Show everyone · ${report.length + yoursOnly.length}` : `Show mine · ${report.filter(waitsOnMe).length + yoursOnly.length}`, () => { reportMine = !reportMine; render(); }, 'link'));
   controls.append(button('Download CSV', () => {
     const rows = shown.map((r) => ['waiting', r.pageTitle, '', r.proposalId, '', r.title, '', '', '', r.author, '', '', '', '', r.pending.map((x) => `${x.name} (${x.role}, ${x.accountId ?? ''})`).join('; '), '', '', r.since, r.late ? `late · ${r.days} days` : `${r.days} days`, '', '', r.amount?.text ?? r.what ?? '']);
+    for (const x of yoursOnly) rows.push(['waiting', x.pageTitle, '', x.proposalId, '', x.title, '', '', '', data!.me.displayName, '', '', '', '', `${data!.me.displayName} (proposer, ${data!.me.accountId})`, '', '', x.sentAt ?? x.since, x.state, '', '', '']);
     for (const c of calendar) rows.push(['publishes', c.pageTitle, '', c.proposalId, '', c.title, '', '', '', c.author, '', '', '', c.at, '', '', '', '', 'scheduled', '', '', '']);
     saveCsv('waiting-on-someone.csv', rows, [...REGISTER_HEAD, 'amount']);
   }, 'link'));
@@ -2189,9 +2235,9 @@ function reportView(): HTMLElement {
   if (pagesList.length) controls.append(button('Usual approvers ›', async () => { if (!data || data.page.id !== pageId) await reload(); boardMode = { kind: 'read' }; picked = null; render(); setTimeout(() => document.querySelector('.rail-block.usual')?.scrollIntoView({ block: 'center' }), 50); }, 'link usual-link'));
   wrap.append(controls);
   const open = (r: { pageId: string; proposalId: string }) => async (e: Event): Promise<void> => { e.preventDefault(); pageId = r.pageId; picked = null; await reload(); boardMode = { kind: 'proposal', id: r.proposalId }; render(); };
-  if (!shown.length) wrap.append(el('p', 'small', reportMine ? 'Nothing is waiting on you.' : 'Nothing is waiting.'));
+  if (!shown.length && !yoursOnly.length) wrap.append(el('p', 'small', reportMine ? 'Nothing is waiting on you.' : 'Nothing is waiting.'));
   else {
-    const table = el('table', 'report');
+    const table = el('table', 'report waiting');
     const head = el('tr');
     // Amount and Days sort the rows; the one in use is marked.
     const sortBy = (label: string, key: 'days' | 'amount'): HTMLElement => { const th = el('th', reportSort === key ? 'sorted' : undefined); th.append(button(`${label}${reportSort === key ? ' ↓' : ''}`, () => { reportSort = key; render(); }, 'th-sort')); return th; };
@@ -2200,34 +2246,43 @@ function reportView(): HTMLElement {
     for (const r of shown) {
       const tr = el('tr', r.late ? 'late-row' : undefined);
       tr.append(el('td', undefined, r.pageTitle));
-      const td = el('td'); const link = el('a', undefined, `“${r.title}” · ${r.author}`); link.href = '#'; link.addEventListener('click', open(r)); td.append(link); tr.append(td);
-      tr.append(el('td', undefined, `${r.pending.map((x) => x.role ? `${x.role} (${x.name})` : x.name).join(', ')}${r.objectedBy?.length ? ` · objection from ${andList(r.objectedBy)}` : ''}`));
+      const mineRow = r.authorId === me;
+      const td = el('td'); const link = el('a', undefined, `“${r.title}” · ${mineRow ? 'yours' : r.author}`); link.href = '#'; link.addEventListener('click', open(r)); td.append(link); tr.append(td);
+      const on = el('td', undefined, `${r.pending.map((x) => x.role ? `${x.role} (${x.name})` : x.name).join(', ')}${r.objectedBy?.length ? ` · objection from ${andList(r.objectedBy)}` : ''}`);
+      const stuck = sentRow.get(r.proposalId)?.stuck;
+      if (stuck) on.append(document.createTextNode(' '), lozenge('Can’t publish', 'blocked'), el('span', 'small', ` ${stuck}`));
+      tr.append(on);
       tr.append(el('td', 'amount', r.amount?.text ?? r.what ?? '')); // the largest move; with no amount, what moved
       const days = el('td', 'days', String(r.days)); days.append(el('span', 'unit', ' days')); if (r.late) days.append(el('span', 'late', 'late')); tr.append(days);
       // One nudge from the row: the pending approvers are mentioned on the page; once a day.
       tr.append(remindCell(r, r.pending.map((x) => x.name)));
       table.append(tr);
     }
-    wrap.append(table, el('p', 'small', 'Late after seven days · reminded weekly'));
-  }
-  // The proposer's own changes, wherever they stand; one that can never publish says why.
-  if (sent.length) {
-    wrap.append(el('h2', undefined, `Sent by you · ${sent.length}`));
-    const table = el('table', 'report sent');
-    const head = el('tr'); for (const h of ['Page', 'Change', 'State', '']) head.append(el('th', undefined, h)); table.append(head);
-    for (const r of sent) {
+    // The viewer's own changes that wait on nobody else: the next press is theirs.
+    for (const x of yoursOnly) {
       const tr = el('tr');
-      tr.append(el('td', undefined, r.pageTitle));
-      const td = el('td'); const link = el('a', undefined, `“${r.title}”`); link.href = '#'; link.addEventListener('click', open(r)); td.append(link); tr.append(td);
-      const st = el('td', undefined, r.publishesAt ? `publishes ${longDate(r.publishesAt)}` : r.state);
-      if (r.stuck) { st.append(document.createTextNode(' '), lozenge('Can’t publish', 'blocked'), el('span', 'small', ` ${r.stuck}`)); }
-      tr.append(st);
-      // The same nudge as the rows above, so the proposer chases from their own list.
-      const waiting = report.find((x) => x.proposalId === r.proposalId);
-      tr.append(r.remindable ? remindCell(r, waiting ? waiting.pending.map((x) => x.name) : []) : el('td'));
+      tr.append(el('td', undefined, x.pageTitle));
+      const td = el('td'); const link = el('a', undefined, `“${x.title}” · yours`); link.href = '#'; link.addEventListener('click', open(x)); td.append(link); tr.append(td);
+      const on = el('td', undefined, `you · ${x.state}`);
+      if (x.stuck) on.append(document.createTextNode(' '), lozenge('Can’t publish', 'blocked'), el('span', 'small', ` ${x.stuck}`));
+      tr.append(on, el('td', 'amount', ''));
+      const days = el('td', 'days', String(daysSince(x.sentAt ?? x.since))); days.append(el('span', 'unit', ' days')); tr.append(days, el('td'));
       table.append(tr);
     }
-    wrap.append(table);
+    wrap.append(table, el('p', 'small', 'Days since first sent · late after seven · reminded weekly'));
+  }
+  // Waiting on you leaves out the viewer's own changes that wait on others; each is one line here, with its nudge.
+  if (yoursHidden.length) {
+    const list = el('ul', 'yours-elsewhere');
+    for (const r of yoursHidden) {
+      const li = el('li', 'small'); const link = el('a', undefined, `“${r.title}”`); link.href = '#'; link.addEventListener('click', open(r));
+      li.append(document.createTextNode(`Yours · ${r.pageTitle} · `), link, document.createTextNode(` · waiting on ${r.pending.map((x) => x.role || x.name).join(', ')}`));
+      const stuck = sentRow.get(r.proposalId)?.stuck;
+      if (stuck) li.append(document.createTextNode(' '), lozenge('Can’t publish', 'blocked'), el('span', 'small', ` ${stuck}`));
+      li.append(document.createTextNode(' '), remindControl(r, r.pending.map((x) => x.name)));
+      list.append(li);
+    }
+    wrap.append(list);
   }
   // Must read as of each due date, on screen: who read on time, who had not, frozen when the date passed.
   const due = dueDateResults(dueItems);
@@ -2335,7 +2390,25 @@ function render(): void {
     if (key === heldFor && window.scrollY !== y) window.scrollTo(0, y);
     if (boardMode.kind === 'propose' && compose) saveCompose(); return;
   }
-  if (data && surface === 'popup') panel.replaceChildren(...popupView());
+  if (data && surface === 'popup') { panel.replaceChildren(...popupView()); fitPopup(); }
+}
+// The live popup frame is fixed (328 by 112 px on 2026-11-21) and cuts what runs past it. Every line is one line,
+// ellipsed with its full text as a tooltip; lines past the frame's bottom are dropped from the end (the version and
+// the buttons always stay) and named in the board button's tooltip; the board has them in full.
+function fitPopup(): void {
+  const lines = [...panel.querySelectorAll<HTMLElement>(':scope > p, :scope > .small > p')];
+  for (const l of lines) if (l.scrollWidth > l.clientWidth + 1) l.title = l.textContent?.trim() ?? '';
+  const keep = new Set<Element>([panel.querySelector('.in-force'), panel.querySelector('.popup-row')].filter((x): x is Element => x !== null));
+  const optional = [...panel.querySelectorAll<HTMLElement>(':scope > p, :scope > .small > p, :scope > .link')].filter((x) => !keep.has(x));
+  const dropped: string[] = [];
+  const bottom = (): number => Math.max(...[...panel.querySelectorAll<HTMLElement>('p, button, a')].map((x) => x.getBoundingClientRect().bottom));
+  const frame = window.innerHeight;
+  while (optional.length && frame > 0 && bottom() > frame) {
+    const last = optional.pop()!; dropped.unshift(last.textContent?.trim() ?? ''); const parent = last.parentElement; last.remove();
+    if (parent && parent !== panel && !parent.children.length) parent.remove();
+  }
+  const board = panel.querySelector<HTMLElement>('.popup-row button:last-child');
+  if (board && dropped.length) board.title = `On the board · ${dropped.join(' · ')}`;
 }
 
 load().catch((error: Error) => panel.replaceChildren(el('p', 'error', `Couldn’t read this page. ${error.message} · reload to retry`)));

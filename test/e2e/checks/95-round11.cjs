@@ -2,7 +2,8 @@
 const lines = (page, sel) => page.locator(sel).first().evaluate((node) => { const r = document.createRange(); r.selectNodeContents(node); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; });
 module.exports = [
   { name: 'round 11 · 1 · a verified chain says so, with its count, in the register block', path: 'demo&current', run: async ({ text, expect }) => {
-    expect.match(await text('.rail-block.register'), /Audit chain verified · \d+ records/, 'register block');
+    // Round 12: said once on Current, in the version box at the rail top; the register block keeps a break only.
+    expect.match(await text('.rail .chain-line'), /Audit chain verified · \d+ records/, 'version box');
   } },
   { name: 'round 11 · 1 · the Audit register link opens the register block in sight', path: 'demo&chainbreak', viewports: ['1280', '390'], run: async ({ page, click, text, expect }) => {
     await click('.rail .integrity button:has-text("Audit register")'); await page.waitForTimeout(150);

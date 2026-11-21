@@ -33,10 +33,11 @@ export const isOpen = (proposal) => !proposal.merged && !proposal.withdrawn;
 
 // Editing the wording makes a new revision. Approvals stay on the record, pinned to the revision they were given for,
 // so the rail can say "approved revision 1, not this one"; objections were about the old wording and are cleared.
-export function revise(proposal, changes, at) {
+// A reword may also restate the title and reason; the ones it replaced stay in the history entry.
+export function revise(proposal, changes, at, { title = proposal.title, reason = proposal.reason } = {}) {
   const revision = proposal.revision + 1;
-  const history = [...(proposal.history ?? []), { revision: proposal.revision, changes: proposal.changes, at: proposal.revisedAt ?? proposal.createdAt }];
-  return { ...proposal, changes, revision, history, objections: {}, held: false, revisedAt: at, verdicts: creditUsedWordings(proposal, changes, carryVerdicts(proposal, changes, revision), at) };
+  const history = [...(proposal.history ?? []), { revision: proposal.revision, changes: proposal.changes, title: proposal.title, reason: proposal.reason ?? '', at: proposal.revisedAt ?? proposal.createdAt }];
+  return { ...proposal, title, reason, changes, revision, history, objections: {}, held: false, revisedAt: at, verdicts: creditUsedWordings(proposal, changes, carryVerdicts(proposal, changes, revision), at) };
 }
 // A suggested wording taken verbatim is that reviewer's tick: the sentence now reads exactly what they asked for.
 function creditUsedWordings(proposal, changes, verdicts, at) {
@@ -54,8 +55,10 @@ function creditUsedWordings(proposal, changes, verdicts, at) {
 }
 // The sentences as they read at one revision; null when that wording was not kept (changes made before history existed).
 export const wordingAt = (proposal, revision) => (revision === proposal.revision ? proposal.changes : ((proposal.history ?? []).find((h) => h.revision === revision)?.changes ?? null));
-// Whole days since it was sent or last reworded.
+// Whole days since it was sent or last reworded: the reminder cadence.
 export const waitingDays = (proposal, now) => Math.floor((Date.parse(now) - Date.parse(proposal.revisedAt ?? proposal.createdAt)) / 86400000);
+// Whole days since it was first sent: the report's Days and its late mark.
+export const sentDays = (proposal, now) => Math.floor((Date.parse(now) - Date.parse(proposal.createdAt)) / 86400000);
 
 // ---- Per-sentence review. One reviewable part is one entry in `changes`; a verdict is the record, never "seen".
 const sentenceKey = (c) => `${c.oldText ?? ''}\u0000${c.newText ?? ''}`;
@@ -140,6 +143,11 @@ export function moneyChanges(changes) {
 export function whatChanged(changes) {
   const money = moneyChanges(changes).map((m) => (m.from ? `${m.from} → ${m.to}${m.pct === null ? '' : ` (${m.pct > 0 ? '+' : ''}${m.pct}%)`}` : `${m.to} new`));
   return money.length ? money.join(' · ') : `${changes.length} sentence${changes.length === 1 ? '' : 's'} changed`;
+}
+// Amounts the title names that no changed sentence carries, before or after: a title gone stale after a reword.
+export function titleAmountMismatch(proposal) {
+  const carried = new Set(proposal.changes.flatMap((c) => [...amounts(c.oldText), ...amounts(c.newText)]).map((a) => `${a.currency}${a.value}`));
+  return amounts(proposal.title).filter((a) => !carried.has(`${a.currency}${a.value}`)).map((a) => a.text);
 }
 // The one amount a report row ranks by: the biggest move of an existing figure; a brand-new figure only when nothing moved.
 export function largestMoneyChange(changes) {
@@ -235,7 +243,8 @@ export function resolveClash(proposal, otherId, action, at) {
   return { ...proposal, clashes: proposal.clashes.map((c) => (c.proposalId === otherId ? { ...c, kept: at } : c)) };
 }
 
-// Open changes still waiting on someone, across pages, oldest wait first; late after `days` since sent or reworded.
+// Open changes still waiting on someone, across pages, oldest wait first; days and late count from the first send,
+// so a reword does not reset the clock the proposal card shows as "first sent N days ago".
 // An objection moves the ball to the proposer: the row then waits on them, not on the approver who said no.
 export function waitingReport(pages, now, days = 7, standing = {}) {
   const rows = [];
@@ -245,12 +254,12 @@ export function waitingReport(pages, now, days = 7, standing = {}) {
       if (!isOpen(p) || p.held || p.scheduled) continue;
       const { pending, objected } = reviewState(p);
       if (!pending.length) continue;
-      const since = p.revisedAt ?? p.createdAt;
-      const waited = waitingDays(p, now);
+      const since = p.createdAt;
+      const waited = sentDays(p, now);
       const waitingOn = objected.length
         ? [{ name: p.author, role: 'proposer', accountId: p.authorId, delegate: null }]
         : pending.map((r) => ({ name: r.name, role: r.role, accountId: r.accountId, delegate: delegateActive(standing[r.accountId], today) ? standing[r.accountId].accountId : null }));
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, authorId: p.authorId, pending: waitingOn, objectedBy: objected.map((r) => r.role || r.name), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null, amount: largestMoneyChange(p.changes), what: whatChanged(p.changes) });
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, authorId: p.authorId, pending: waitingOn, objectedBy: objected.map((r) => r.role || r.name), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null, amount: largestMoneyChange(p.changes), what: whatChanged(p.changes), authorMayApprove: !selfApprovalBlocked(p, p.authorId) });
     }
   }
   return rows.sort((a, b) => b.days - a.days);
@@ -268,7 +277,7 @@ export function sentBy(pages, accountId) {
       const stuck = !p.scheduled && (selfSlot || objected.length > 0) ? (selfSlot ? 'you are an approver on it' : 'an objection stands') : null;
       // Remind is the same nudge the report gives: only while someone else still has to answer.
       const remindable = !p.scheduled && pending.length > 0 && !ready;
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, state, stuck, publishesAt: p.scheduled && !p.scheduled.error ? p.scheduled.at : null, effectiveDate: p.effectiveDate ?? null, needs: pending.filter((r) => r.accountId !== accountId).map((r) => r.role || r.name), needsMe: !selfSlot && pending.some((r) => r.accountId === accountId), selfSlot, objectedBy: objected.map((r) => r.role || r.name), since: p.revisedAt ?? p.createdAt, remindable, remindedAt: p.remindedAt ?? null });
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, state, stuck, publishesAt: p.scheduled && !p.scheduled.error ? p.scheduled.at : null, effectiveDate: p.effectiveDate ?? null, needs: pending.filter((r) => r.accountId !== accountId).map((r) => r.role || r.name), needsMe: !selfSlot && pending.some((r) => r.accountId === accountId), selfSlot, objectedBy: objected.map((r) => r.role || r.name), since: p.revisedAt ?? p.createdAt, sentAt: p.createdAt, remindable, remindedAt: p.remindedAt ?? null });
     }
   }
   return rows.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
@@ -304,9 +313,11 @@ export function statusLine({ toRead = [], waiting = [], mine = [], today }) {
     const due = toRead.map((r) => r.dueDate).filter(Boolean).sort()[0];
     parts.push(`${toRead.length} polic${toRead.length === 1 ? 'y' : 'ies'} to read${due ? `, ${dueWord(due, today, toRead.length > 1)}` : ''}`);
   }
-  if (waiting.length) {
-    const oldest = Math.max(...waiting.map((r) => r.days));
-    parts.push(`${waiting.length} change${waiting.length === 1 ? '' : 's'} to approve, ${oldest ? `oldest ${oldest} day${oldest === 1 ? '' : 's'}` : 'since today'}`);
+  // A change of my own that waits on me is said once, in the "mine" part that follows.
+  const others = waiting.filter((r) => !mine.some((m) => m.proposalId === r.proposalId));
+  if (others.length) {
+    const oldest = Math.max(...others.map((r) => r.days));
+    parts.push(`${others.length} change${others.length === 1 ? '' : 's'} to approve, ${oldest ? `oldest ${oldest} day${oldest === 1 ? '' : 's'}` : 'since today'}`);
   }
   if (mine.length) {
     const live = (r) => r.publishesAt ?? r.effectiveDate ?? '9999';
@@ -690,4 +701,13 @@ export function lockPlan({ on, proposals, lock, appId, before }) {
   }
   if (!wanted && lock) return { action: 'unlock', remove: lock.added ?? [] };
   return { action: 'none' };
+}
+// Whether a report row waits on this person: a pending slot they hold or stand in for. The proposer's own slot counts
+// only when they may approve it (sole approver); beside others it can never be pressed, so it is not theirs to act on.
+export const waitsOn = (row, accountId) => row.pending.some((x) => (x.accountId === accountId && (row.authorId !== accountId || row.authorMayApprove)) || x.delegate === accountId);
+// The audit chain in one line, as the board and the evidence pack say it; null when there is nothing to vouch for yet.
+export function chainLine(check) {
+  if (!check || !check.count) return null;
+  if (!check.ok) return `Audit chain broken at record ${check.brokenAt} of ${check.count}`;
+  return `Audit chain verified · ${check.count} record${check.count === 1 ? '' : 's'}${check.earlier ? ` · ${check.earlier} in the older format` : ''}`;
 }
