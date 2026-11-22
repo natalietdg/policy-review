@@ -313,8 +313,8 @@ resolver.define('openBoard', async ({ payload }) => { const me = await currentUs
 
 // The byline popup shows the version in force, open changes, the viewer's read and Jira count: one round of reads.
 async function popupPage(pageId) {
-  const [page, proposals, receipts, me, acks, audience, review, decisions, audienceGroups] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), kvs.get(acksKey(pageId)), readList(audienceKey(pageId)), kvs.get(reviewKey(pageId)), readDecisions(pageId), groupsWithMembers(pageId)]);
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me, acks: acks ?? {}, audience, audienceGroups, review: review ?? null, decisions, inForce: inForce(proposals) };
+  const [page, proposals, receipts, me, acks, audience, review, decisions, audienceGroups, board] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), kvs.get(acksKey(pageId)), readList(audienceKey(pageId)), kvs.get(reviewKey(pageId)), readDecisions(pageId), groupsWithMembers(pageId), homeUrl()]);
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me, acks: acks ?? {}, audience, audienceGroups, review: review ?? null, decisions, inForce: inForce(proposals), board }; // without board the popup's button fell back to a 404
 }
 
 // Everything the panel needs in one call.

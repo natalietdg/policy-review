@@ -48,4 +48,10 @@ describe('item 5 · the popup loads only what it shows, in one round', () => {
     expect(after.calls).toBeLessThanOrEqual(10);
     expect(after.ms).toBeLessThan(LATENCY * 3); // one round of calls, plus the page's group members when there are groups
   });
+  // Round 13: without the board link the popup's button fell back to /wiki/apps, a 404 on the live site.
+  it('carries the board link, so "Open the board" never falls back to /wiki/apps', async () => {
+    state.secrets.channels = { homeUrl: 'https://x.atlassian.net/wiki/apps/app/env/board' };
+    const out = await popupLoad();
+    expect(out.board).toBe('https://x.atlassian.net/wiki/apps/app/env/board');
+  });
 });
