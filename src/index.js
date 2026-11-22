@@ -312,15 +312,17 @@ resolver.define('pages', async () => {
 resolver.define('openBoard', async ({ payload }) => { const me = await currentUser(); await kvs.set(`lastPage:${me.accountId}`, payload.pageId); return { ok: true }; });
 
 // The byline popup shows the version in force, open changes, the viewer's read and Jira count: one round of reads.
-async function popupPage(pageId) {
-  const [page, proposals, receipts, me, acks, audience, review, decisions, audienceGroups, board] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), kvs.get(acksKey(pageId)), readList(audienceKey(pageId)), kvs.get(reviewKey(pageId)), readDecisions(pageId), groupsWithMembers(pageId), homeUrl()]);
+// The viewer's id comes with the call; anonymous viewers carry none, so they are read from Confluence.
+async function popupPage(pageId, accountId) {
+  const meP = accountId ? Promise.resolve({ accountId }) : currentUser();
+  const [page, proposals, receipts, me, acks, audience, review, decisions, audienceGroups, board] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), meP, kvs.get(acksKey(pageId)), readList(audienceKey(pageId)), kvs.get(reviewKey(pageId)), readDecisions(pageId), groupsWithViewer(pageId, meP), homeUrl()]);
   return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me, acks: acks ?? {}, audience, audienceGroups, review: review ?? null, decisions, inForce: inForce(proposals), board }; // without board the popup's button fell back to a 404
 }
 
 // Everything the panel needs in one call.
-resolver.define('page', async ({ payload }) => {
+resolver.define('page', async ({ payload, context }) => {
   const { pageId } = payload;
-  if (payload.view === 'popup') return popupPage(pageId);
+  if (payload.view === 'popup') return popupPage(pageId, context?.accountId);
   const [page, proposals, receipts, me, acks, audience, review, decisions, sentenceAcks, canEdit, pageUsual, audienceLog] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), kvs.get(acksKey(pageId)), readList(audienceKey(pageId)), kvs.get(reviewKey(pageId)), readDecisions(pageId), kvs.get(sentenceAcksKey(pageId)), canEditPage(pageId), readList(usualKey(pageId)), readList(audienceLogKey(pageId))]);
   // Usual approvers: this page's last change, or the space's when the page has none or the space list was set later.
   // Everything else needs only the page's space, the viewer or the list read above: one round, not five in a row.
@@ -405,6 +407,28 @@ async function groupMembers(groupId, client = api.asUser()) {
 }
 // Must read groups with their people now, read live so the list follows the group.
 const groupsWithMembers = async (pageId, client) => Promise.all((await readList(groupsKey(pageId))).map(async (g) => ({ ...g, members: (await groupMembers(g.id, client).catch(() => ({ members: null }))).members })));
+// The popup only asks whether the viewer is in a group: one memberof read, not every member page of every group.
+// Each group lists the viewer alone, or nobody; null when Confluence would not answer, as groupsWithMembers does.
+async function groupsWithViewer(pageId, meP) {
+  const groups = await readList(groupsKey(pageId));
+  if (!groups.length) return [];
+  const me = await meP;
+  const mine = await viewerGroupIds(me.accountId).catch(() => null);
+  return groups.map((g) => ({ ...g, members: mine ? (mine.has(g.id) ? [{ accountId: me.accountId, name: me.displayName ?? '' }] : []) : null }));
+}
+async function viewerGroupIds(accountId) {
+  const ids = new Set();
+  let start = 0;
+  do {
+    const res = await api.asUser().requestConfluence(route`/wiki/rest/api/user/memberof?accountId=${accountId}&limit=200&start=${start}`);
+    if (!res.ok) throw new Error(`Confluence ${res.status} reading group memberships`);
+    const { results = [], size = 0, _links: links } = await res.json();
+    for (const g of results) ids.add(g.id);
+    if (!size || !links?.next) break; // the last page carries no next link
+    start += size;
+  } while (start < 2000);
+  return ids;
+}
 resolver.define('audienceGroups', async ({ payload }) => {
   if (!(await canEditPage(payload.pageId))) return { error: MUST_READ_ERROR };
   const groups = (payload.groups ?? []).filter((g) => g?.id).map((g) => ({ id: String(g.id), name: String(g.name ?? '') }));

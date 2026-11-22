@@ -35,7 +35,7 @@ beforeEach(() => {
 
 // What the popup loaded before round 12: the full page read plus the board's four side checks, all at once.
 const boardLoad = () => Promise.all([handler.page({ payload: { pageId: '1' } }), handler.integrity({ payload: { pageId: '1' } }), handler.draftStatus({ payload: { pageId: '1' } }), handler.chain({ payload: { pageId: '1' } }), handler.receiptsProperty({ payload: { pageId: '1' } })]);
-const popupLoad = () => handler.page({ payload: { pageId: '1', view: 'popup' } });
+const popupLoad = () => handler.page({ payload: { pageId: '1', view: 'popup' }, context: { accountId: 'priya' } }); // Forge passes the viewer's id
 
 describe('item 5 · the popup loads only what it shows, in one round', () => {
   it('reads fewer calls than the board, in one round of storage and Confluence', async () => {
@@ -47,6 +47,30 @@ describe('item 5 · the popup loads only what it shows, in one round', () => {
     expect(after.out.proposals).toHaveLength(1);
     expect(after.calls).toBeLessThanOrEqual(10);
     expect(after.ms).toBeLessThan(LATENCY * 3); // one round of calls, plus the page's group members when there are groups
+  });
+  // Round 13 · item 1: cold open took 8.4 s live. Must read groups fanned out into every member page, after a storage hop.
+  it('asks Confluence once whether the viewer is in a Must read group, however many groups and members', async () => {
+    state.plain['audienceGroups:1'] = [{ id: 'g1', name: 'Sales' }, { id: 'g2', name: 'Finance' }];
+    const people = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ accountId: `u${from + i}`, displayName: `U${from + i}` }));
+    const members = { g1: people(250), g2: [...people(9, 300), { accountId: 'priya', displayName: 'Priya' }] };
+    const routes = [];
+    const fake = client.requestConfluence;
+    client.requestConfluence = async (path, init) => {
+      const p = String(path); routes.push(p.replace(/\?.*/, ''));
+      let m;
+      if ((m = /\/group\/(\w+)\/membersByGroupId\?limit=200&start=(\d+)/.exec(p))) { calls.confluence++; await hold(); const page = members[m[1]].slice(+m[2], +m[2] + 200); return { ok: true, status: 200, json: async () => ({ results: page, size: page.length }) }; }
+      if (/\/user\/memberof\?accountId=priya/.test(p)) { calls.confluence++; await hold(); return { ok: true, status: 200, json: async () => ({ results: [{ type: 'group', id: 'g2', name: 'Finance' }], size: 1 }) }; }
+      return fake(path, init);
+    };
+    const { out, ...counts } = await measure(() => handler.page({ payload: { pageId: '1', view: 'popup' }, context: { accountId: 'priya' } }));
+    console.log(`popup with 2 Must read groups (250 and 10 members) · ${counts.calls} remote calls (${counts.kvs} storage, ${counts.confluence} Confluence), ${counts.ms} ms · ${LATENCY} ms per call`);
+    // The viewer is still found in Finance, so the popup still offers the read button.
+    expect(out.audienceGroups.find((g) => g.id === 'g2').members.map((u) => u.accountId)).toContain('priya');
+    expect(out.audienceGroups.find((g) => g.id === 'g1').members).toEqual([]);
+    expect(routes.filter((r) => r.includes('membersByGroupId'))).toEqual([]);
+    expect(routes.filter((r) => r.includes('user/current'))).toEqual([]); // the viewer's id comes with the call
+    expect(counts.confluence).toBeLessThanOrEqual(3); // page, decisions, memberof
+    expect(counts.ms).toBeLessThan(LATENCY * 3);
   });
   // Round 13: without the board link the popup's button fell back to /wiki/apps, a 404 on the live site.
   it('carries the board link, so "Open the board" never falls back to /wiki/apps', async () => {

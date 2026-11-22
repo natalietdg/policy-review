@@ -277,7 +277,7 @@ export function sentBy(pages, accountId) {
       const stuck = !p.scheduled && (selfSlot || objected.length > 0) ? (selfSlot ? 'you are an approver on it' : 'an objection stands') : null;
       // Remind is the same nudge the report gives: only while someone else still has to answer.
       const remindable = !p.scheduled && pending.length > 0 && !ready;
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, state, stuck, publishesAt: p.scheduled && !p.scheduled.error ? p.scheduled.at : null, effectiveDate: p.effectiveDate ?? null, needs: pending.filter((r) => r.accountId !== accountId).map((r) => r.role || r.name), needsMe: !selfSlot && pending.some((r) => r.accountId === accountId), selfSlot, objectedBy: objected.map((r) => r.role || r.name), since: p.revisedAt ?? p.createdAt, sentAt: p.createdAt, remindable, remindedAt: p.remindedAt ?? null });
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, state, stuck, publishesAt: p.scheduled && !p.scheduled.error ? p.scheduled.at : null, effectiveDate: p.effectiveDate ?? null, needs: pending.filter((r) => r.accountId !== accountId).map((r) => r.role || r.name), needsMe: !selfSlot && pending.some((r) => r.accountId === accountId), selfSlot, objectedBy: objected.map((r) => r.role || r.name), since: p.revisedAt ?? p.createdAt, sentAt: p.createdAt, remindable, remindedAt: p.remindedAt ?? null, staleTitle: p.scheduled ? [] : titleAmountMismatch(p) }); // revise refuses a scheduled change, so no retitle to ask for
     }
   }
   return rows.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
@@ -300,6 +300,7 @@ function dueWord(d, today, first) {
 const andWords = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 const ownLine = (r) => {
   const t = `“${r.title}”`;
+  if (r.staleTitle?.length) return `${t} names ${andWords(r.staleTitle)} but no changed sentence does, retitle it`;
   if (r.publishesAt) return `${t} live on ${fullDate(r.publishesAt)}`;
   if (r.objectedBy?.length) return `${t} has an objection from ${andWords(r.objectedBy)}, your move`;
   if (r.needsMe) return `${t} needs your approval`;
@@ -321,7 +322,8 @@ export function statusLine({ toRead = [], waiting = [], mine = [], today }) {
   }
   if (mine.length) {
     const live = (r) => r.publishesAt ?? r.effectiveDate ?? '9999';
-    const first = [...mine].sort((a, b) => (live(a) < live(b) ? -1 : live(a) > live(b) ? 1 : 0))[0];
+    // A stale title is the proposer's own fix to make, so it goes first.
+    const first = mine.find((r) => r.staleTitle?.length) ?? [...mine].sort((a, b) => (live(a) < live(b) ? -1 : live(a) > live(b) ? 1 : 0))[0];
     parts.push(`${ownLine(first)}${mine.length > 1 ? ` · ${mine.length - 1} more of yours` : ''}`);
   }
   return parts.length ? parts : ['Nothing waits on you'];

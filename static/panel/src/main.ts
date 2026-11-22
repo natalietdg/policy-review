@@ -57,7 +57,7 @@ const addMonthsTo = addMonthsUntyped as (day: string, months: number) => string;
 const decisionsAfter = decisionsAfterUntyped as (d: Decision[], a: { version: number; versionAt?: string | null; check?: Data['decisionCheck'] }) => Decision[];
 const signedSentences = signedSentencesUntyped as (p: Proposal, accountId: string) => string | null;
 // The viewer's own live changes across pages; `stuck` says why one can never publish.
-interface SentRow { pageId: string; pageTitle: string; proposalId: string; title: string; state: string; stuck: string | null; publishesAt: string | null; since: string; sentAt?: string; remindable?: boolean; remindedAt?: string | null }
+interface SentRow { pageId: string; pageTitle: string; proposalId: string; title: string; state: string; stuck: string | null; publishesAt: string | null; since: string; sentAt?: string; remindable?: boolean; remindedAt?: string | null; staleTitle?: string[] }
 const sentBy = sentByUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[], accountId: string) => SentRow[];
 // One verdict on one sentence; a question is not a verdict.
 interface Verdict { verdict: 'ok' | 'no' | 'wording' | 'ask'; reason?: string; wording?: string; question?: string; used?: boolean; at: string }
@@ -914,12 +914,12 @@ function boardView(): HTMLElement[] {
   const nav = el('nav', 'board-nav');
   nav.append(el('p', 'label', 'Pages'));
   for (const row of pagesList) {
-    const b = button(row.title, async () => { pageId = row.pageId; picked = null; await reload(); const open = data?.proposals.find(isOpen); boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' }; render(); }, `nav-row${row.pageId === pageId ? ' on' : ''}`);
+    const b = button(row.title, async () => { pageId = row.pageId; picked = null; await reload(); const open = data?.proposals.find(isOpen); boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' }; render(); }, `nav-row${row.pageId === pageId && boardMode.kind !== 'report' ? ' on' : ''}`);
     b.append(el('span', 'small', row.total || !row.audience ? `${row.open ? `${row.open} open` : 'none open'}${row.queued ? ` · ${row.queued} queued` : ''}` : `${row.toRead ?? 0} of ${row.audience} to read${row.dueDate ? ` · by ${when(row.dueDate)}` : ''}`));
     if (row.late) b.append(el('span', 'small muted', `${row.late} late`));
     nav.append(b);
   }
-  if (report.length) nav.append(button(`Waiting on someone · ${report.length}`, () => { boardMode = { kind: 'report' }; picked = null; render(); }, `nav-row report-row${boardMode.kind === 'report' ? ' on' : ''}`));
+  if (report.length) nav.append(button(`Waiting on someone · ${report.length}`, () => { boardMode = { kind: 'report' }; reportMine = false; picked = null; render(); }, `nav-row report-row${boardMode.kind === 'report' ? ' on' : ''}`));
   if (!pagesList.length) { nav.append(el('p', 'small muted', 'No changes yet · start from a page byline')); if (!demo()) nav.append(seedButton()); }
   board.append(nav);
   if (boardMode.kind === 'report') { board.append(reportView()); return [board]; }
