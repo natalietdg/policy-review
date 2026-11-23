@@ -24,4 +24,24 @@ module.exports = [
     await click('.reword-confirm button:has-text("Yes, reword")');
     expect.excludes(await text('.status-line'), 'retitle it', 'status line after the fix');
   } },
+  // Live 2026-11-23: the report's Page column read "Expen / se policy" at desktop width.
+  { name: 'round 13 · the report never breaks a word in the Page or Change column', path: 'demo', viewports: ['1280', '768'], run: async ({ page, click, expect }) => {
+    await click('.board-nav .report-row');
+    const split = await page.evaluate(() => {
+      const cells = [...document.querySelectorAll('table.report td:nth-child(-n+2)')];
+      const broken = [];
+      for (const td of cells) {
+        const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          for (const m of n.textContent.matchAll(/\S+/g)) {
+            const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+            const lines = new Set([...r.getClientRects()].map((x) => Math.round(x.top)));
+            if (lines.size > 1) broken.push(m[0]);
+          }
+        }
+      }
+      return broken;
+    });
+    expect.equal(split.join(', '), '', 'words broken across lines');
+  } },
 ];

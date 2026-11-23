@@ -405,7 +405,7 @@ details.rail-block[open] summary::after { content: " ▾"; }
 .report-row { margin-top: 8px; }
 table.report { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px; }
 table.report th { text-align: left; font: 600 11px/16px var(--ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
-table.report td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.report td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: break-word; } /* .doc-wrap's "anywhere" let the table shrink columns mid-word */
 table.report td a { color: var(--brand); text-decoration: none; }
 table.report tr.late-row td:last-child { color: var(--blocked); font-weight: 600; }
 ul.people, ul.plain { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
