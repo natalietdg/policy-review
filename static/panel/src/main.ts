@@ -2210,7 +2210,7 @@ function remindControl(r: { pageId: string; proposalId: string; remindedAt?: str
   return td;
 }
 function reportView(): HTMLElement {
-  const wrap = el('div', 'doc-wrap');
+  const wrap = el('div', 'doc-wrap report-view');
   wrap.append(el('h1', 'title', reportMine ? 'Waiting on you' : 'Waiting on someone'));
   const done = doneLine(); if (done) wrap.append(done);
   const byAmount = (a: ReportRow, b: ReportRow): number => (b.amount?.delta ?? -1) - (a.amount?.delta ?? -1) || b.days - a.days;

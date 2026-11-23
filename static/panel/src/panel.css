@@ -280,6 +280,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .nav-row:hover { background: var(--button); }
 .nav-row.on { background: var(--brand-bg); color: var(--brand); }
 .doc-wrap { max-width: 720px; }
+@media (min-width: 901px) { .board > .report-view { grid-column: 2 / -1; max-width: none; } } /* the report has no rail, so it takes that column too */
 .doc { font: 16px/26px var(--ui); color: var(--fg); }
 .doc-title { font: 600 28px/36px var(--ui); margin: 0 0 20px; letter-spacing: -0.01em; }
 .doc h2 { font: 600 20px/28px var(--ui); margin: 28px 0 8px; }

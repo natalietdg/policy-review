@@ -44,4 +44,11 @@ module.exports = [
     });
     expect.equal(split.join(', '), '', 'words broken across lines');
   } },
+  // Live 2026-11-23: the report sat in the page column with the rail's column empty beside it, so "Raise the meal
+  // allowance to RM 60" wrapped over five lines. The report has no rail; it takes that width.
+  { name: 'round 13 · the report uses the width the rail leaves empty', path: 'demo', viewports: ['1280'], run: async ({ page, click, expect }) => {
+    await click('.board-nav .report-row');
+    const { table, board, nav } = await page.evaluate(() => ({ table: document.querySelector('table.report').getBoundingClientRect().width, board: document.querySelector('.board').getBoundingClientRect().width, nav: document.querySelector('.board-nav').getBoundingClientRect().width }));
+    expect.atLeast(Math.round(table), Math.round(board - nav - 28 - 2), 'report table width');
+  } },
 ];
