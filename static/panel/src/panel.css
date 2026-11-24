@@ -323,7 +323,7 @@ body.demo .panel { padding: 12px 0 24px; }
 
 @media print { .board { display: block; } .board-nav, .modes, .rail .button, .rail .link, .crumbs { display: none !important; } .rail { position: static; } .changed { break-inside: avoid; } }
 .rail-block input[type=date] { font: inherit; font-size: 13px; }
-.rail-block input:not([type=date]) { font: inherit; font-size: 13px; width: 100%; box-sizing: border-box; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: inherit; color: inherit; }
+.rail-block input:not([type=date]):not([type=checkbox]) { font: inherit; font-size: 13px; width: 100%; box-sizing: border-box; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: inherit; color: inherit; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 4px 0 0; font-size: 13px; line-height: 18px; }
 .kv dt { color: var(--next-muted); font-weight: 500; }
 .kv dd { margin: 0; }

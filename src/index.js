@@ -10,7 +10,7 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, waitingDays, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
+import { canonicalJson, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
@@ -1088,21 +1088,20 @@ async function postDueResults(pageId, review) {
 async function claim(key) { try { await kvs.set(key, new Date().toISOString(), { keyPolicy: 'FAIL_IF_EXISTS' }); return true; } catch { return false; } }
 
 // Late approvers: a change waiting seven days gets one page mention of whoever has not answered, then one a week.
-const REMIND_AFTER_DAYS = 7;
 export async function remindApprovers(deadline = Date.now() + JOB_BUDGET_MS) {
   const lists = new Map((await queryAll('proposals:')).map(({ key, value }) => [key.slice('proposals:'.length), value]));
   await eachResumable('approvers', [...lists.keys()], deadline, async (pageId) => {
     const value = lists.get(pageId);
     const proposals = Array.isArray(value) ? value : [];
     const now = new Date().toISOString();
-    const due = proposals.filter((p) => isOpen(p) && !p.held && !p.scheduled && reviewState(p).pending.length && waitingDays(p, now) >= REMIND_AFTER_DAYS && (!p.remindedAt || waitingDays({ createdAt: p.remindedAt }, now) >= REMIND_AFTER_DAYS));
+    const due = proposals.filter((p) => reminderDue(p, now));
     if (!due.length) return;
     try {
       const page = await readPage(pageId, api.asApp());
       const next = [];
       for (const p of proposals) next.push(due.includes(p) ? await remindProposal(p, page, api.asApp()) : p);
       await writeProposals(pageId, proposals, next);
-    } catch { /* one page's reminders failing must not stop the others */ }
+    } catch (err) { console.warn('remindApprovers failed', pageId, err?.message); } // one page failing must not stop the others
   });
 }
 

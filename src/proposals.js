@@ -59,6 +59,10 @@ export const wordingAt = (proposal, revision) => (revision === proposal.revision
 export const waitingDays = (proposal, now) => Math.floor((Date.parse(now) - Date.parse(proposal.revisedAt ?? proposal.createdAt)) / 86400000);
 // Whole days since it was first sent: the report's Days and its late mark.
 export const sentDays = (proposal, now) => Math.floor((Date.parse(now) - Date.parse(proposal.createdAt)) / 86400000);
+// Late approvers are chased on the report's clock (days since first sent), then once a week after each reminder.
+const REMIND_AFTER_DAYS = 7;
+export const reminderDue = (proposal, now) => isOpen(proposal) && !proposal.held && !proposal.scheduled && reviewState(proposal).pending.length > 0
+  && sentDays(proposal, now) >= REMIND_AFTER_DAYS && (!proposal.remindedAt || sentDays({ createdAt: proposal.remindedAt }, now) >= REMIND_AFTER_DAYS);
 
 // ---- Per-sentence review. One reviewable part is one entry in `changes`; a verdict is the record, never "seen".
 const sentenceKey = (c) => `${c.oldText ?? ''}\u0000${c.newText ?? ''}`;
