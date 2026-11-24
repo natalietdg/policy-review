@@ -2,6 +2,7 @@
 // on a schedule. The board's "Download evidence pack" stays the full register; this is the quarter's events per page.
 import { createHash } from 'node:crypto';
 import { encode } from './storage-text.js';
+import { selfApproved } from './proposals.js';
 
 export const PACK_HEAD = ['type', 'page', 'version', 'proposal', 'title', 'detail', 'person', 'at', 'state', 'control'];
 
@@ -17,13 +18,13 @@ export function previousQuarter(now) {
   return { label: `Q${q} ${year}`, from: `${year}-${pad(startMonth + 1)}-01`, to: `${year}-${pad(startMonth + 3)}-${pad(lastDay)}` };
 }
 
-const signer = (a) => `${a.name}${a.for ? ` for ${a.for}` : ''}${a.role ? ` (${a.role})` : ''}${a.via === 'slack' ? ' · from Slack' : ''}${a.signature ? ` · signed with ${a.signature.method}: ${a.signature.intent}` : ''}`;
+const signer = (a, self = false) => `${a.name}${a.for ? ` for ${a.for}` : ''}${a.role ? ` (${a.role})` : ''}${self ? ' · self-approved' : ''}${a.via === 'slack' ? ' · from Slack' : ''}${a.signature ? ` · signed with ${a.signature.method}: ${a.signature.intent}` : ''}`;
 // Every event on one page, one row each: [type, page, version, proposal, title, detail, person, at, state].
 function pageRows({ title, receipts = [], proposals = [], snapshots = [], audienceLog = [], outside = [] }) {
   const rows = [];
-  for (const r of receipts) rows.push(['receipt', title, String(r.version), r.proposalId, r.title ?? '', `${r.newText}${r.oldText ? ` · replaces: ${r.oldText}` : ''}`, `proposed by ${r.proposedBy} · approved by ${(r.approvedBy ?? []).map(signer).join('; ') || 'nobody'}`, r.mergedAt, `published · effective ${r.effectiveDate ?? 'on publish'}`]);
+  for (const r of receipts) rows.push(['receipt', title, String(r.version), r.proposalId, r.title ?? '', `${r.newText}${r.oldText ? ` · replaces: ${r.oldText}` : ''}`, `proposed by ${r.proposedBy} · approved by ${(r.approvedBy ?? []).map((a) => signer(a, selfApproved(r, a))).join('; ') || 'nobody'}`, r.mergedAt, `published · effective ${r.effectiveDate ?? 'on publish'}`]);
   for (const p of proposals) {
-    for (const [id, a] of Object.entries(p.approvals ?? {})) rows.push(['approval', title, String(p.merged?.version ?? ''), p.id, p.title, `wording ${a.revision}${a.revision !== p.revision ? ' (earlier)' : ''}`, `${signer({ ...a, role: p.reviewers.find((r) => r.accountId === id)?.role })} · ${a.byId ?? id}`, a.at, p.merged ? 'published' : 'approved']);
+    for (const [id, a] of Object.entries(p.approvals ?? {})) rows.push(['approval', title, String(p.merged?.version ?? ''), p.id, p.title, `wording ${a.revision}${a.revision !== p.revision ? ' (earlier)' : ''}`, `${signer({ ...a, role: p.reviewers.find((r) => r.accountId === id)?.role }, (a.byId ?? id) === p.authorId)} · ${a.byId ?? id}`, a.at, p.merged ? 'published' : 'approved']);
     for (const [id, o] of Object.entries(p.objections ?? {})) rows.push(['objection', title, '', p.id, p.title, o.reason, `${o.name} (${o.role || 'approver'}) · ${id}`, o.at, 'objected']);
     if (p.withdrawn) rows.push(['withdrawn', title, '', p.id, p.title, p.withdrawn.reason ?? '', `${p.withdrawn.by} · ${p.withdrawn.byId}`, p.withdrawn.at, 'withdrawn']);
     for (const c of p.cancelled ?? []) rows.push(['publish cancelled', title, '', p.id, p.title, `was to publish ${c.was}${c.reason ? ` · ${c.reason}` : ''}`, `${c.by} · ${c.byId}`, c.at, 'cancelled']);

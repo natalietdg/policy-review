@@ -238,6 +238,10 @@ export function withdrawObjection(proposal, accountId) {
 
 // The proposer may approve their own change only when nobody else is named: a one-person team, not a shortcut past others.
 export const selfApprovalBlocked = (proposal, accountId) => proposal.authorId === accountId && proposal.reviewers.length > 1;
+// The proposer signed off their own change. Receipts written before proposedById was kept compare names.
+export const selfApproved = (receipt, signoff) => (receipt.proposedById && signoff.accountId
+  ? receipt.proposedById === signoff.accountId
+  : signoff.name === receipt.proposedBy);
 
 // A clash resolved by the proposer: drop the sentence the other change also edits (a new revision), or keep it and say so.
 export function resolveClash(proposal, otherId, action, at) {
@@ -439,6 +443,7 @@ export function receiptsFor(proposal, { version, at, by, byId }) {
     oldText: change.oldText ?? null,
     newText: change.newText,
     proposedBy: proposal.author,
+    proposedById: proposal.authorId,
     approvedBy: approved.map((r) => signoff(proposal, r)),
     reviewedBy: proposal.reviewers.filter((r) => proposal.verdicts?.[r.accountId]?.revision === proposal.revision && proposal.verdicts[r.accountId].sentences[i]?.verdict === 'ok').map((r) => ({ name: r.name, role: r.role, at: proposal.verdicts[r.accountId].sentences[i].at })),
     mergedBy: by,

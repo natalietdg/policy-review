@@ -16,7 +16,7 @@ import { headline as headlineUntyped } from '../../../src/delivery.js';
 const headline = headlineUntyped as (event: string, p: { changes: Change[]; reviewers: Reviewer[]; approvals: Record<string, unknown>; objections: Record<string, unknown>; revision: number; effectiveDate: string | null; author?: string }) => string;
 import { statusLine as statusLineUntyped } from '../../../src/proposals.js';
 const statusLine = statusLineUntyped as (a: { toRead: { title: string; dueDate: string | null }[]; waiting: { days: number }[]; mine: SentRow[]; today: string }) => string[];
-import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped, waitsOn as waitsOnUntyped, titleAmountMismatch as titleAmountMismatchUntyped, chainLine as chainLineUntyped } from '../../../src/proposals.js';
+import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped, waitsOn as waitsOnUntyped, titleAmountMismatch as titleAmountMismatchUntyped, chainLine as chainLineUntyped, selfApproved as selfApprovedUntyped } from '../../../src/proposals.js';
 type Check = NonNullable<Data['receiptsCheck']>;
 const railWarnings = railWarningsUntyped as (a: { receiptsCheck: Data['receiptsCheck'] | undefined; outside: Outside[] }) => { receipts: string[] | null; outside: Outside[] };
 const receiptsCheckText = receiptsCheckTextUntyped as (c: Check) => string;
@@ -44,6 +44,7 @@ const reviewerFor = (p: Proposal, accountId: string): { reviewer: Reviewer; dele
 const questions = questionsUntyped as (p: Proposal) => { index: number; by: Reviewer; question: string; answer: Answer | null }[];
 const moneyChanges = moneyChangesUntyped as (changes: Change[]) => { from: string | null; to: string; pct: number | null }[];
 const publishCalendar = publishCalendarUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[]) => CalendarRow[];
+const selfApproved = selfApprovedUntyped as (r: Receipt, a: Signoff) => boolean;
 const reviewState = reviewStateUntyped as (p: Proposal) => { approved: Reviewer[]; pending: Reviewer[]; ready: boolean };
 const blame = blameUntyped as (receipts: Receipt[], text: string) => Receipt | null;
 const queueFor = queueForUntyped as (proposals: Proposal[]) => QueueItem[];
@@ -87,7 +88,7 @@ interface QueueItem { proposalId: string; title: string; effectiveDate: string; 
 interface Approval { name: string; revision: number; at: string; via?: string; byId?: string; for?: string; signature?: { method: string; intent: string } }
 interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string; reason?: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; withdrawn?: { at: string; by: string; byId: string; reason?: string } | null; required?: Reviewer[] }
 interface Signoff { name: string; role: string; at: string; via?: string; accountId?: string; for?: string; signature?: { method: string; intent: string } }
-interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; approvedBy: Signoff[]; mergedBy: string; mergedById?: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string; reviewedBy?: { name: string; role: string; at: string }[]; revision?: number }
+interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; proposedById?: string; approvedBy: Signoff[]; mergedBy: string; mergedById?: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string; reviewedBy?: { name: string; role: string; at: string }[]; revision?: number }
 // One edit to the Must read list or its date, as the backend logs it.
 // Must read as of a due date, written once by the hourly job; the register keeps every row of it.
 interface MustReadSnapshot { dueDate: string; version: number; takenAt: string; groups?: { id: string; name: string; members: string[]; read: boolean }[]; people: { accountId: string; name: string; state: string; readVersion: number | null; readAt: string | null }[] }
@@ -839,7 +840,7 @@ function receiptCard(): HTMLElement | null {
     if (r.title) card.append(el('p', 'receipt-title', r.title));
     card.append(el('p', undefined, `Version ${r.version}, published ${when(r.mergedAt)} by ${r.mergedBy}, effective ${longDate(r.effectiveDate)}.`));
     if (r.reason) card.append(el('p', 'small', `Why: ${r.reason}`));
-    card.append(el('p', 'small', `Proposed by ${r.proposedBy}. Approved by ${r.approvedBy.map((a) => `${a.name} (${a.role}${a.for ? ` for ${a.for}` : ''}, ${when(a.at)}${a.via === 'slack' ? ', from Slack' : ''})`).join(', ') || 'nobody on record'}.`));
+    card.append(el('p', 'small', `Proposed by ${r.proposedBy}. Approved by ${r.approvedBy.map((a) => `${a.name} (${a.role}${a.for ? ` for ${a.for}` : ''}, ${when(a.at)}${a.via === 'slack' ? ', from Slack' : ''}${selfApproved(r, a) ? ', self-approved' : ''})`).join(', ') || 'nobody on record'}.`));
     if (r.oldText) card.append(el('p', 'small', `Replaced: “${r.oldText}”`));
     if (r.reviewedBy?.length) card.append(el('p', 'small', `Ticked by ${r.reviewedBy.map((a) => `${a.name} (${a.role})`).join(', ')}.`));
     // Readers of this wording, not of the page: a new sentence starts with nobody.
@@ -953,7 +954,7 @@ function boardView(): HTMLElement[] {
   } else if (boardMode.kind === 'propose') {
     rail.append(...proposeRail());
   } else {
-    rail.append(readReceipts(), decisionsBlock(), audienceBlock(), periodicBlock(), usualBlock(), exportBlock(), signingBlock(), channelsMine());
+    rail.append(readReceipts(), exportBlock(), decisionsBlock(), audienceBlock(), periodicBlock(), usualBlock(), signingBlock(), channelsMine());
   }
   board.append(rail);
   return [board];
@@ -1259,7 +1260,7 @@ function registerRows(d: Data, outside: Outside[]): string[][] {
   const f = d.inForce;
   if (f && f.version === d.page.version) { const rec = d.receipts.find((r) => r.version === f.version); rows.push(['version', title, String(f.version), rec?.proposalId ?? '', rec?.revision ? String(rec.revision) : '', f.title, '', '', '', rec?.proposedBy ?? '', f.approvals.map(signed).join('; '), rec ? `${rec.mergedBy}${rec.mergedById ? ` (${rec.mergedById})` : ''}` : '', rec?.mergedAt ?? '', f.effectiveDate ?? 'on publish', '', '', '', rec?.mergedAt ?? '', 'in force']); }
   for (const o of outside) rows.push(['outside', title, String(o.version), '', '', o.message ?? '', 'published without approval', '', '', '', '', o.by, o.at, '', '', '', '', o.at, 'in history']);
-  for (const r of d.receipts) rows.push(['receipt', title, String(r.version), r.proposalId, r.revision ? String(r.revision) : '', r.title ?? '', r.reason ?? '', r.newText, r.oldText ?? '', r.proposedBy, r.approvedBy.map(signed).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']);
+  for (const r of d.receipts) rows.push(['receipt', title, String(r.version), r.proposalId, r.revision ? String(r.revision) : '', r.title ?? '', r.reason ?? '', r.newText, r.oldText ?? '', r.proposedBy, r.approvedBy.map((a) => `${signed(a)}${selfApproved(r, a) ? ' · self-approved' : ''}`).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']);
   for (const [receiptId, readers] of Object.entries(d.sentenceAcks ?? {})) { const r = d.receipts.find((x) => x.id === receiptId); if (!r) continue; for (const [id, a] of Object.entries(readers)) rows.push(['read sentence', title, String(r.version), r.proposalId, '', r.title ?? '', '', r.newText, '', '', '', '', '', '', `${a.name} (${id})`, String(r.version), a.at, a.at, 'published']); }
   for (const p of d.proposals) {
     const roleFor = (id: string): string => { const r = p.reviewers.find((x) => x.accountId === id); return r ? `${r.name} (${roleOf(r)}, ${id})` : id; };
@@ -1303,6 +1304,8 @@ let registerRange: { from: string; to: string } = (() => { try { return { from: 
 const setRange = (next: { from: string; to: string }): void => { registerRange = next; try { sessionStorage.setItem(RANGE_KEY, JSON.stringify(next)); } catch { /* storage blocked: the range lives in memory only */ } };
 // A range typed backwards is read the right way round.
 const range = (): { from: string; to: string } => (registerRange.from && registerRange.to && registerRange.from > registerRange.to ? { from: registerRange.to, to: registerRange.from } : registerRange);
+// The period as the pack button says it: "all time", or "1 Oct 2026 to today".
+const periodLabel = (): string => { const r = range(); return r.from || r.to ? `${r.from ? longDate(r.from) : 'start'} to ${r.to ? longDate(r.to) : 'today'}` : 'all time'; };
 const periodName = (): string => { const r = range(); return r.from || r.to ? `${r.from || 'start'}-to-${r.to || 'today'}` : 'all-time'; };
 const AT = REGISTER_HEAD.indexOf('at');
 // A period file keeps the row for the version in force; live must read rows are today's state, so only a period that
@@ -1410,7 +1413,7 @@ function exportBlock(): HTMLElement {
   const labelled = (text: string, input: HTMLInputElement): HTMLLabelElement => { const l = el('label', 'range-field small', text); l.append(input); return l; };
   const range = el('div', 'compose-actions'); range.append(labelled('From', from), labelled('To', to));
   const row = el('div', 'compose-actions');
-  row.append(button('Download CSV', downloadRegister, 'link'), button(`All pages · ${pagesList.length}`, () => downloadRegisterAll(), 'link'), button('Download evidence pack', () => downloadEvidencePack(), 'link'));
+  row.append(button(`Download evidence pack · ${periodLabel()}`, () => downloadEvidencePack()), button('Download CSV', downloadRegister, 'link'), button(`All pages · ${pagesList.length}`, () => downloadRegisterAll(), 'link'));
   block.append(range, row);
   if (said?.text.startsWith('Downloaded') && said.key === screenKey()) block.append(el('p', 'small ok', `✓ ${said.text}`)); // said where the button is, not only at the page top
   // The control this page evidences (SOC 2 CC5.3, ISO 27001 A.5.1): one column on every register and pack row.
