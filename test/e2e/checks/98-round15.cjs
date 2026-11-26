@@ -20,3 +20,14 @@ module.exports.push(
     expect.includes(await toast(), 'saved as a page in this space', 'done line');
   } },
 );
+module.exports.push(
+  { name: 'round 15 · D1 · the version box reverts the version in force, with a reason, through approvers', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, click, text, toast, expect }) => {
+    await click('.acks summary:has-text("Revert version 7")');
+    expect.includes(await text('.acks .revert'), 'Nothing changes on the page until they do', 'what happens');
+    await click('.acks button:has-text("Send revert for approval")');
+    expect.includes(await text('.acks .revert .error'), 'Say why this version is being reverted', 'reason required');
+    await page.locator('.acks .revert textarea').fill('Breaks the accrual rule');
+    await click('.acks button:has-text("Send revert for approval")');
+    expect.includes(await toast(), 'Revert of version 7 sent · waiting on', 'sent line');
+  } },
+);

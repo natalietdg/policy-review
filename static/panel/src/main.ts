@@ -86,7 +86,7 @@ interface Clash { proposalId: string; title: string; sentence: string; kept?: st
 // The page's publish queue, in the order the app will write it.
 interface QueueItem { proposalId: string; title: string; effectiveDate: string; position: number }
 interface Approval { name: string; revision: number; at: string; via?: string; byId?: string; for?: string; signature?: { method: string; intent: string } }
-interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string; reason?: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; withdrawn?: { at: string; by: string; byId: string; reason?: string } | null; required?: Reviewer[] }
+interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string; reason?: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; reverts?: Reverts; withdrawn?: { at: string; by: string; byId: string; reason?: string } | null; required?: Reviewer[] }
 interface Signoff { name: string; role: string; at: string; via?: string; accountId?: string; for?: string; signature?: { method: string; intent: string } }
 interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; proposedById?: string; approvedBy: Signoff[]; mergedBy: string; mergedById?: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string; reviewedBy?: { name: string; role: string; at: string }[]; revision?: number }
 // One edit to the Must read list or its date, as the backend logs it.
@@ -100,7 +100,9 @@ interface Ack { name: string; version: number; at: string; history?: { version: 
 interface Person { accountId: string; name: string }
 interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
 // The version in force and the sign-offs that put it there; null when the page has no merge on record.
-interface InForce { version: number; approvals: Signoff[]; effectiveDate: string | null; title: string; proposedBy?: string; proposedById?: string }
+interface InForce { version: number; proposalId?: string; approvals: Signoff[]; effectiveDate: string | null; title: string; proposedBy?: string; proposedById?: string; reverts?: Reverts }
+// What a revert undid: the version and change it swapped back.
+interface Reverts { proposalId: string; version: number; title: string }
 interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; jiraIssues?: string[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null; receiptsCheck?: { state: 'match' | 'mismatch' | 'missing' | 'unknown' | 'none'; differing: string[] } | null; controlId?: string | null; audienceGroups?: Group[]; lock?: { on: boolean; locked: boolean; error: string | null }; signing?: { required: boolean; state: 'none' | 'active' | 'expired'; expires: string | null } }
 // A page version written outside a proposal: no receipt, no sign-offs, so the board says so.
 interface Outside { version: number; by: string; at: string; message?: string }
@@ -253,7 +255,7 @@ const DEMO: Data = {
     { id: '1-1:1', proposalId: '1-1', version: 5, oldText: null, newText: 'A bank transfer reference is accepted as proof of payment.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Mei Tan', role: 'CFO', at: '2026-05-30T09:00:00.000Z', accountId: 'mei' }, { name: 'Lim Wei', role: 'Legal', at: '2026-06-01T09:00:00.000Z', accountId: 'lim' }], mergedBy: 'Sam Lee', mergedById: 'sam', mergedAt: '2026-06-02T09:00:00.000Z', effectiveDate: '2026-07-01', title: 'Move invoices online', reason: 'Paper invoices went missing; online ones keep the payment with the invoice.' },
     { id: '1-2:0', proposalId: '1-2', version: 7, oldText: 'Urgent tickets are answered within four hours.', newText: 'Urgent tickets are answered within six hours.', proposedBy: 'Sam Lee', approvedBy: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z', accountId: 'lim' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z', accountId: 'mei' }], mergedBy: 'Sam Lee', mergedById: 'sam', mergedAt: '2026-09-30T09:00:00.000Z', effectiveDate: '2026-10-01', title: 'Six-hour urgent response', reason: 'The four-hour promise was missed every week.' },
   ],
-  inForce: { version: 7, approvals: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z', accountId: 'lim' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z', accountId: 'mei' }], effectiveDate: '2026-10-01', title: 'Six-hour urgent response' },
+  inForce: { version: 7, proposalId: '1-2', approvals: [{ name: 'Lim Wei', role: 'Legal', at: '2026-09-27T09:00:00.000Z', accountId: 'lim' }, { name: 'Mei Tan', role: 'CFO', at: '2026-09-28T09:00:00.000Z', accountId: 'mei' }], effectiveDate: '2026-10-01', title: 'Six-hour urgent response' },
   receiptsCheck: { state: 'match', differing: [] },
   board: 'https://acme.atlassian.net/wiki/apps/policy-review/board', // the link the reviewers' comment carries
   sentenceAcks: { '1-2:0': { lim: { name: 'Lim Wei', at: '2026-10-02T09:00:00.000Z' }, sam: { name: 'Sam Lee', at: '2026-10-03T09:00:00.000Z' } } },
@@ -500,8 +502,9 @@ function readReceipts(): HTMLElement {
   left.append(el('p', 'label', `Version ${v} is in force`));
   // The version's own receipt: the change that made it, who approved it, from when. A page with no merge says so.
   const f = data!.inForce;
-  if (f && f.version === v) left.append(rows([['Change', `“${f.title}”`], ['Approved by', f.approvals.map((a) => `${roleOf(a)} (${a.name}${a.for ? ` for ${a.for}` : ''}) · ${when(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}${selfApproved(f, a) ? ' · self-approved' : ''}`).join(', ') || 'nobody on record'], ['Effective', longDate(f.effectiveDate)]]));
+  if (f && f.version === v) left.append(rows([['Change', `“${f.title}”`], ['Approved by', f.approvals.map((a) => `${roleOf(a)} (${a.name}${a.for ? ` for ${a.for}` : ''}) · ${when(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}${selfApproved(f, a) ? ' · self-approved' : ''}`).join(', ') || 'nobody on record'], ['Effective', longDate(f.effectiveDate)], ...(f.reverts ? [['Reverts', `version ${f.reverts.version} “${f.reverts.title}”`] as [string, string]] : [])]));
   else left.append(el('p', 'small', `Written before tracking · version ${v}`));
+  if (f && f.version === v && f.proposalId && data!.canEdit !== false) left.append(revertBlock(f));
   // The viewer's own lines first: what moved since they last read, and whether they are on the list with a date.
   const since = sinceLastRead();
   if (since) { const line = el('p', 'small'); const go = el('a', undefined, `${changeCount(since.receipts.length)} changed`); go.href = '#'; go.addEventListener('click', (e) => { e.preventDefault(); openFirstSince(since); }); line.append(document.createTextNode(since.read ? `Changed since version ${since.version} · ` : `Since you read version ${since.version} · `), go, document.createTextNode(' · marked on the page')); left.append(line); }
@@ -2356,6 +2359,26 @@ function peoplePicker(label: string, placeholder: string, onPick: (u: { accountI
 const openEditor = (): void => { if (demo() || !data) return; const id = data.page.id; void (async () => { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`${siteUrl}/wiki/pages/resumedraft.action?draftId=${id}`); })(); };
 // The popup's Must read line: the due date first and short, so the frame never cuts it.
 const popupMustReadLine = (): string => (!data?.review ? 'Must read' : mustReadOverdue() ? `Read overdue since ${shortDate(data.review.dueDate)}` : `Read by ${shortDate(data.review.dueDate)}`);
+// Revert: a reverse proposal back to the wording before this version, sent to the page's usual approvers with a reason.
+function revertBlock(f: InForce): HTMLElement {
+  const wrap = el('details', 'revert');
+  wrap.append(el('summary', 'link', `Revert version ${f.version}`));
+  const reviewers = data!.usual ?? [];
+  if (!reviewers.length) { wrap.append(el('p', 'small', 'This page has no usual approvers yet, so a revert has nobody to ask.')); return wrap; }
+  wrap.append(el('p', 'small', `Proposes the wording before “${f.title}” and asks ${andList(reviewers.map(roleOf))} to approve it. Nothing changes on the page until they do.`));
+  const reason = el('textarea'); reason.rows = 2; reason.placeholder = 'Why this version is being reverted'; reason.setAttribute('aria-label', 'Reason for the revert');
+  const note = el('p', 'small error');
+  wrap.append(reason, button('Send revert for approval', async () => {
+    if (!reason.value.trim()) { note.textContent = 'Say why this version is being reverted.'; return; }
+    if (demo()) { say(`Revert of version ${f.version} sent · waiting on ${andList(reviewers.map(roleOf))}`); render(); return; }
+    const res = (await invoke('propose', { pageId, reverts: { proposalId: f.proposalId }, reason: reason.value, reviewers, changes: [], title: '' })) as { error?: string; proposal?: Proposal };
+    if (res.error || !res.proposal) { note.textContent = res.error ?? 'The revert was not sent.'; return; }
+    await reload();
+    boardMode = { kind: 'proposal', id: res.proposal.id };
+    say(`Revert of version ${f.version} sent · waiting on ${andList(reviewers.map(roleOf))}`); render();
+  }), note);
+  return wrap;
+}
 // The byline popup: where this page's proposals stand, and the way to the board.
 function popupView(): HTMLElement[] {
   document.body.classList.add('popup');

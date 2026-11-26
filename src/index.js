@@ -10,7 +10,7 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
+import { canonicalJson, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
@@ -509,10 +509,15 @@ resolver.define('controlId', async ({ payload }) => {
 });
 
 resolver.define('propose', async ({ payload }) => {
-  const { pageId, title, changes, reviewers, effectiveDate, reason, message } = payload;
+  const { pageId, reviewers, effectiveDate, reason, message } = payload;
+  let { title, changes } = payload;
   // Who else is told, never asked to approve: Jira issues by key, people by account id. Anything else is dropped.
   const notifyList = (payload.notify ?? []).flatMap((n) => (n?.type === 'issue' && /^[A-Z][A-Z0-9]+-\d+$/.test(n.key ?? '') ? [{ type: 'issue', key: n.key }] : n?.type === 'user' && n.accountId ? [{ type: 'user', accountId: n.accountId, name: n.name ?? '' }] : []));
   const [page, me, proposals] = await Promise.all([readPage(pageId), currentUser(), readList(proposalsKey(pageId))]);
+  // Revert: the server swaps the published sentences back itself, so the reverse change is exactly the one published.
+  const revert = payload.reverts ? revertOf(proposals, payload.reverts.proposalId, page.version, reason) : null;
+  if (revert?.error) return { error: revert.error };
+  if (revert) ({ title, changes } = revert);
   // A proposer may review their own change only when nobody else is named: a one-person team, not a shortcut past others.
   if (reviewers.length > 1 && reviewers.some((r) => r.accountId === me.accountId)) return { error: 'You are an approver on your own change. Either approve it alone, or name only other people.' };
   // A space with required approvers refuses a change that leaves any of them out.
@@ -522,7 +527,7 @@ resolver.define('propose', async ({ payload }) => {
   // Picking approvers for a held AI draft keeps its slot: the id and the Rovo origin stay on the record.
   const adopted = payload.adoptId ? proposals.find((p) => p.id === payload.adoptId && p.held && !p.merged) : null;
   const base = structuredClone(proposals);
-  const created = { ...newProposal({ id: adopted ? adopted.id : newProposalId(pageId, proposals.length), pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, notify: notifyList, at: new Date().toISOString() }), ...(required.length ? { required: required.map((r) => ({ accountId: r.accountId, name: r.name, role: r.role ?? '' })) } : {}), ...(adopted ? { draftedBy: adopted.author } : {}) };
+  const created = { ...newProposal({ id: adopted ? adopted.id : newProposalId(pageId, proposals.length), pageId, baseVersion: page.version, title, author: me.displayName, authorId: me.accountId, changes, reviewers, effectiveDate, reason, notify: notifyList, at: new Date().toISOString() }), ...(required.length ? { required: required.map((r) => ({ accountId: r.accountId, name: r.name, role: r.role ?? '' })) } : {}), ...(adopted ? { draftedBy: adopted.author } : {}), ...(revert ? { reverts: revert.reverts } : {}) };
   // A sentence another live proposal also changes is a clash, said now on both proposals rather than found at publish.
   const list = withClashes(adopted ? proposals.map((p) => (p.id === adopted.id ? created : p)) : [...proposals, created], created.id);
   const proposal = list.find((p) => p.id === created.id);

@@ -443,7 +443,7 @@ export function receiptsFor(proposal, { version, at, by, byId }) {
     oldText: change.oldText ?? null,
     newText: change.newText,
     proposedBy: proposal.author,
-    proposedById: proposal.authorId,
+    proposedById: proposal.authorId, ...(proposal.reverts ? { reverts: proposal.reverts } : {}),
     approvedBy: approved.map((r) => signoff(proposal, r)),
     reviewedBy: proposal.reviewers.filter((r) => proposal.verdicts?.[r.accountId]?.revision === proposal.revision && proposal.verdicts[r.accountId].sentences[i]?.verdict === 'ok').map((r) => ({ name: r.name, role: r.role, at: proposal.verdicts[r.accountId].sentences[i].at })),
     mergedBy: by,
@@ -511,11 +511,23 @@ export function withClashes(proposals, id) {
 }
 
 // The sign-offs behind the version in force: the last merged proposal, or null when the page has never merged one.
+// A revert: the merged proposal's sentences swapped back, allowed only while its version is the one in force.
+export function revertOf(proposals, proposalId, pageVersion, reason) {
+  const merged = proposals.find((p) => p.id === proposalId && p.merged);
+  if (!merged) return { error: 'That change was never published, so there is nothing to revert.' };
+  if (!String(reason ?? '').trim()) return { error: 'Say why this version is being reverted.' };
+  if (merged.merged.version !== pageVersion) return { error: `Only the version in force can be reverted: version ${merged.merged.version} has been replaced by version ${pageVersion}.` };
+  return {
+    title: `Revert “${merged.title}”`,
+    changes: merged.changes.map((c) => ({ oldText: c.newText, newText: c.oldText })),
+    reverts: { proposalId: merged.id, version: merged.merged.version, title: merged.title },
+  };
+}
 export function inForce(proposals) {
   const last = proposals.filter((p) => p.merged).sort((a, b) => b.merged.version - a.merged.version)[0];
   if (!last) return null;
   const { approved } = reviewState(last);
-  return { version: last.merged.version, title: last.title, effectiveDate: last.effectiveDate, proposedBy: last.author, proposedById: last.authorId, approvals: approved.map((r) => signoff(last, r)) };
+  return { version: last.merged.version, proposalId: last.id, title: last.title, effectiveDate: last.effectiveDate, proposedBy: last.author, proposedById: last.authorId, ...(last.reverts ? { reverts: last.reverts } : {}), approvals: approved.map((r) => signoff(last, r)) };
 }
 // One sign-off as the record keeps it: the reviewer's role, the account that pressed, and whom they pressed for.
 function signoff(proposal, r) {
