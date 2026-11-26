@@ -33,6 +33,15 @@ describe('A · the approval record', () => {
   });
 });
 
+describe('A · self-approval is named in the record', () => {
+  it('a proposer who approved their own change is marked, as on the board', () => {
+    const own = { ...lim, name: 'Priya', accountId: 'priya' };
+    const r = approvedVersionRecord({ page, inForce: { ...inForce, proposedBy: 'Priya', proposedById: 'priya', approvals: [own] }, receipts: [{ ...receipts[0], proposedById: 'priya', approvedBy: [own] }], readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' });
+    expect(r.record.lines[0]).toBe('Change in force: “Raise the support fee” · approved by Legal (Priya) · 20 Nov 2026 · self-approved');
+    expect(r.record.rows[0].approvedBy).toBe('Legal (Priya) · 20 Nov 2026 · self-approved');
+  });
+});
+
 describe('A · the files', () => {
   it('the Word file holds the page and the record, hash included', async () => {
     const xml = await (await JSZip.loadAsync(await recordDocx(record))).file('word/document.xml').async('string');

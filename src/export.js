@@ -1,11 +1,12 @@
 // The approved version as a file: the page's sentences, then a last page that says who approved each one and when.
 import { Document, HeadingLevel, Packer, PageBreak, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { blame } from './proposals.js';
+import { blame, selfApproved } from './proposals.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const day = (iso) => { if (!iso) return ''; const [y, m, d] = iso.slice(0, 10).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
-const signer = (a) => `${a.role || 'Approver'} (${a.name}${a.for ? ` for ${a.for}` : ''}) · ${day(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}`;
+// `made` is the receipt or change the signoff belongs to, so a proposer approving their own change is named as such.
+const signer = (a, made) => `${a.role || 'Approver'} (${a.name}${a.for ? ` for ${a.for}` : ''}) · ${day(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}${selfApproved(made, a) ? ' · self-approved' : ''}`;
 
 const isHeading = (b) => /^h[1-6]$/.test(b.tag);
 
@@ -17,7 +18,7 @@ export function approvedVersionRecord({ page, inForce, receipts, readCount, chai
   const body = page.blocks.filter((b) => !isHeading(b));
   const rows = body.flatMap((b) => {
     const r = blame(receipts, b.text);
-    return r ? [{ sentence: b.text, version: r.version, approvedBy: r.approvedBy.map(signer).join('; ') || 'nobody on record', published: day(r.mergedAt) }] : [];
+    return r ? [{ sentence: b.text, version: r.version, approvedBy: r.approvedBy.map((a) => signer(a, r)).join('; ') || 'nobody on record', published: day(r.mergedAt) }] : [];
   });
   return {
     fileBase: `${page.title.replace(/[^\w]+/g, '-')}-version-${page.version}`,
@@ -27,7 +28,7 @@ export function approvedVersionRecord({ page, inForce, receipts, readCount, chai
     record: {
       heading: `Approval record · version ${page.version}`,
       lines: [
-        inForce ? `Change in force: “${inForce.title}” · approved by ${inForce.approvals.map(signer).join(', ') || 'nobody on record'}` : 'No approved change on record for this version.',
+        inForce ? `Change in force: “${inForce.title}” · approved by ${inForce.approvals.map((a) => signer(a, inForce)).join(', ') || 'nobody on record'}` : 'No approved change on record for this version.',
         `${rows.length} of ${body.length} sentences carry an approval receipt${rows.length < body.length ? ' · the rest have no receipt: written before tracking, or edited outside a proposal' : ''}`,
         `Read and confirmed by ${readCount} ${readCount === 1 ? 'person' : 'people'}`,
         ...(chain ? [chain] : []),
