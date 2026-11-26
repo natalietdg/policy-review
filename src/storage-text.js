@@ -108,7 +108,10 @@ export function applyChanges(storage, changes) {
       const close = out.indexOf(`</${anchor.tag}>`, anchor.index) + anchor.tag.length + 3;
       out = out.slice(0, close) + `<p>${encode(change.newText)}</p>` + out.slice(close);
     } else if (change.atStart) {
-      out = `<p>${encode(change.newText)}</p>` + out; // added above the first block
+      // Above the first block, inside the first layout cell when the page uses Confluence page layouts.
+      const cell = /<ac:layout-cell[^>]*>/.exec(out);
+      const at = cell && out.slice(0, cell.index).replace(/<[^>]+>/g, '').trim() === '' ? cell.index + cell[0].length : 0;
+      out = out.slice(0, at) + `<p>${encode(change.newText)}</p>` + out.slice(at);
     } else {
       out += `<p>${encode(change.newText)}</p>`;
     }
@@ -152,4 +155,6 @@ export function diffBlocks(before, after) {
 
 // Jira issues the page names through Jira macros: the page's own evidence of which work it governs.
 const JIRA_MACRO = /<ac:structured-macro[^>]*ac:name="jira"[\s\S]*?<ac:parameter ac:name="key">([A-Z][A-Z0-9]+-\d+)<\/ac:parameter>/g;
+// The page with each Jira issue macro replaced by its key, so a printed copy reads "tracked in KAN-12", not "tracked in ."
+export const withJiraKeys = (storageFormat) => storageFormat.replace(/<ac:structured-macro[^>]*ac:name="jira"[\s\S]*?<\/ac:structured-macro>/g, (m) => /<ac:parameter ac:name="key">([^<]+)</.exec(m)?.[1] ?? '');
 export const issueKeysOn = (storageFormat) => [...new Set([...storageFormat.matchAll(JIRA_MACRO)].map((m) => m[1]))];

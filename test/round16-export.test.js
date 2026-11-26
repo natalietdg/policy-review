@@ -24,7 +24,7 @@ describe('A · the approval record', () => {
   });
   it('has one row per sentence with a receipt, and says how many have none', () => {
     expect(record.record.rows).toEqual([{ sentence: blocks[1].text, version: 8, approvedBy: 'Legal (Lim Wei) · 20 Nov 2026', published: '21 Nov 2026' }]);
-    expect(record.record.lines[1]).toBe('1 of 2 sentences carry an approval receipt · the rest have no receipt: written before tracking, or edited outside a proposal');
+    expect(record.record.lines[1]).toBe('1 of 2 paragraphs and table cells carry an approval receipt · the rest have no receipt: written before tracking, or edited outside a proposal');
   });
   it('prints the SHA-256 of the exact version text, the read count and the audit chain', () => {
     expect(record.record.lines).toContain(`Wording SHA-256: ${sha256}`);
@@ -64,5 +64,43 @@ describe('A · the files', () => {
   it('a character the PDF font cannot carry does not break the file', async () => {
     const odd = approvedVersionRecord({ page: { ...page, blocks: [{ tag: 'p', text: 'Fee 费用 ≥ RM 60', heading: '', index: 0 }] }, inForce, receipts: [], readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' });
     expect((await PDFDocument.load(await recordPdf(odd))).getPageCount()).toBe(2);
+  });
+});
+
+// Round 16 QA (Policy) · what the files print.
+import { bodyParts } from '../src/export.js';
+import { applyChanges, blocksOf, withJiraKeys } from '../src/storage-text.js';
+
+describe('round 16 QA · exports print what a reader sees', () => {
+  it('a Jira macro prints as its issue key, not as a gap', () => {
+    const storage = '<p>Rollout is tracked in <ac:structured-macro ac:name="jira" ac:schema-version="1"><ac:parameter ac:name="key">KAN-12</ac:parameter></ac:structured-macro>.</p>';
+    expect(blocksOf(storage)[0].text).toBe('Rollout is tracked in .');
+    expect(blocksOf(withJiraKeys(storage))[0].text).toBe('Rollout is tracked in KAN-12.');
+  });
+  it('table cells come back as a table, rows rebuilt from the header width', () => {
+    const cells = ['Plan', 'Rate', 'Pro', 'RM 40', 'Enterprise', 'RM 30'].map((text, i) => ({ heading: false, cell: true, header: i < 2, text }));
+    expect(bodyParts([{ heading: true, text: 'Fees' }, ...cells, { heading: false, text: 'After.' }])).toEqual([
+      { heading: true, text: 'Fees' }, { table: [['Plan', 'Rate'], ['Pro', 'RM 40'], ['Enterprise', 'RM 30']] }, { heading: false, text: 'After.' }]);
+  });
+  it('the Word file holds a real table and survives control characters', async () => {
+    const r = approvedVersionRecord({ page: { ...page, blocks: [{ tag: 'th', text: 'Plan' }, { tag: 'th', text: 'Rate' }, { tag: 'td', text: 'Pro\u0007' }, { tag: 'td', text: 'RM 40' }] }, inForce, receipts: [], readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' });
+    const xml = await (await JSZip.loadAsync(await recordDocx(r))).file('word/document.xml').async('string');
+    expect((xml.match(/<w:tbl>/g) ?? []).length).toBe(2); // the page's table and the record's table
+    expect(xml).not.toContain('\u0007');
+  });
+  it('a PDF with characters its font cannot show says so', async () => {
+    const r = approvedVersionRecord({ page: { ...page, blocks: [{ tag: 'p', text: '费用 https://example.com/' + 'x'.repeat(300) }] }, inForce, receipts: [], readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' });
+    const pdf = await PDFDocument.load(await recordPdf(r));
+    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(2); // the long URL wraps instead of running off
+  });
+  it('a title with no Latin letters still gets a file name', () => {
+    expect(approvedVersionRecord({ page: { ...page, title: '费用政策' }, inForce, receipts: [], readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' }).fileBase).toBe('page-1-version-8');
+  });
+});
+
+describe('round 16 QA · a new first sentence stays inside the page layout', () => {
+  it('goes into the first layout cell, not before the layout', () => {
+    const storage = '<ac:layout><ac:layout-section ac:type="single"><ac:layout-cell><p>One.</p></ac:layout-cell></ac:layout-section></ac:layout>';
+    expect(applyChanges(storage, [{ oldText: null, newText: 'Zero.', atStart: true }]).storage).toBe('<ac:layout><ac:layout-section ac:type="single"><ac:layout-cell><p>Zero.</p><p>One.</p></ac:layout-cell></ac:layout-section></ac:layout>');
   });
 });

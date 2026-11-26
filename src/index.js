@@ -757,8 +757,16 @@ async function discardDraft(pageId, client) {
     return false;
   } catch (e) { console.warn(`discardDraft ${pageId}: ${e.message}`); return false; }
 }
+// A revert publishes the earlier version's own storage, so tables, lists, layouts and repeated sentences come back
+// exactly as they were. Only while the version it reverts is still the one in force; otherwise it would undo more.
+async function revertBody(p, page, client) {
+  if (page.version !== p.reverts.version) return { error: `The page moved on to version ${page.version} since this revert was sent. Send a new revert from the version in force.` };
+  return { storage: (await readPage(p.pageId, client, p.reverts.version - 1)).storage, conflicts: [] };
+}
 async function writeMerge(p, page, by, client) {
-  const { storage: body, conflicts } = applyChanges(page.storage, p.changes);
+  const restored = p.reverts ? await revertBody(p, page, client) : null;
+  if (restored?.error) return { error: restored.error };
+  const { storage: body, conflicts } = restored ?? applyChanges(page.storage, p.changes);
   if (conflicts.length) return { error: conflictError(conflicts) ?? `${conflicts.length} sentence(s) in this change are no longer on the page.`, conflicts };
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${p.pageId}`, {
     method: 'PUT',
@@ -1001,8 +1009,10 @@ resolver.define('remind', async ({ payload }) => update(payload.pageId, payload.
   if (p.remindedAt && Date.now() - Date.parse(p.remindedAt) < DAY) return { error: 'Reminded today already.' };
   const page = await readPage(p.pageId);
   const next = await remindProposal(p, page, api.asUser());
-  if (next === p) return { error: 'The reminder comment could not be posted on the page. Try again in a minute.' };
-  return { proposal: next, reminded: reviewState(p).pending.map((r) => r.name) };
+  if (next.remindedAt === p.remindedAt) return { error: 'The reminder comment could not be posted on the page. Try again in a minute.' };
+  // With an objection standing, the proposer is the one reminded.
+  const { pending, objected } = reviewState(p);
+  return { proposal: next, reminded: objected.length && p.authorId && p.authorId !== 'rovo' ? [p.author] : pending.map((r) => r.name) };
 }));
 // With an objection standing the ball is with the proposer, so they are the one reminded. Otherwise each pending
 // approver hears how many sentences are left for them: the ticks they already gave were kept.
@@ -1022,10 +1032,11 @@ async function remindProposal(p, page, client) {
   await notify(`${await slackPage(p, page.title)} · “${p.title}” · reminder sent to ${names(pending)} · waiting ${days} days`);
   return { ...p, remindedAt: at };
 }
-// The comment did not land: nothing is marked reminded, so the next hourly run tries again.
+// The comment did not land: not marked reminded, so the next hourly run tries again; the failure is kept on the
+// change so the report says the chase is failing instead of looking silent.
 function reminderFailed(p) {
   console.warn('reminder comment failed', p.pageId, p.id);
-  return p;
+  return { ...p, reminderFailedAt: new Date().toISOString() };
 }
 
 // The hourly trigger: every scheduled merge whose effective date has arrived is written by the app, with the same
@@ -1115,7 +1126,7 @@ export async function remindApprovers(deadline = Date.now() + JOB_BUDGET_MS) {
       const page = await readPage(pageId, api.asApp());
       const next = [];
       for (const p of proposals) next.push(due.includes(p) ? await remindProposal(p, page, api.asApp()) : p);
-      const posted = next.filter((p, i) => due.includes(proposals[i]) && p !== proposals[i]).length;
+      const posted = next.filter((p, i) => due.includes(proposals[i]) && p.remindedAt !== proposals[i].remindedAt).length;
       console.log(`reminders on page ${pageId}: ${due.length} due, ${posted} posted, ${due.length - posted} failed`); // the chase leaves a trace either way
       await writeProposals(pageId, proposals, next);
     } catch (err) { console.warn('remindApprovers failed', pageId, err?.message); } // one page failing must not stop the others

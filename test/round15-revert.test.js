@@ -98,6 +98,56 @@ describe('D1 · a revert restores the page as it was', () => {
   });
 });
 
+// Round 16 QA: rebuilding the old page sentence by sentence broke tables, lists and layouts. A revert now publishes
+// the earlier version's own storage.
+describe('round 16 QA · a revert restores the exact earlier page', () => {
+  const editAndMerge = async (oldText, newText) => {
+    as('priya', 'Priya');
+    const { proposal } = await handler.propose({ payload: { pageId: '1', title: 'Edit', changes: [{ oldText, newText }], reviewers, effectiveDate: null, reason: 'x' } });
+    as('lim', 'Lim Wei');
+    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    as('priya', 'Priya');
+    await handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
+    return proposal;
+  };
+  const publishRevert = async (id) => {
+    as('dana', 'Dana Ong');
+    const { proposal, error } = await revert(id);
+    expect(error).toBeUndefined();
+    as('lim', 'Lim Wei');
+    for (let i = 0; i < proposal.changes.length; i++) await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: i, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    as('dana', 'Dana Ong');
+    return handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
+  };
+  for (const [what, storage, oldText] of [
+    ['a cleared table cell', '<table><tbody><tr><th><p>Plan</p></th><th><p>Rate</p></th></tr><tr><td><p>Pro</p></td><td><p>RM 40</p></td></tr></tbody></table>', 'RM 40'],
+    ['a removed list item', '<ul><li><p>One.</p></li><li><p>Two.</p></li></ul>', 'Two.'],
+    ['a sentence inside a page layout', '<ac:layout><ac:layout-section ac:type="single"><ac:layout-cell><p>Inside.</p><p>Also.</p></ac:layout-cell></ac:layout-section></ac:layout>', 'Inside.'],
+  ]) {
+    it(`${what} comes back byte for byte`, async () => {
+      reset(); addPage({ storage });
+      const original = await editAndMerge(oldText, '');
+      expect(state.pages['1'].storage).not.toBe(storage);
+      expect((await publishRevert(original.id)).error).toBeUndefined();
+      expect(state.pages['1'].storage).toBe(storage);
+    });
+  }
+  it('refuses to publish when the page moved on since the revert was sent', async () => {
+    reset(); addPage();
+    const original = await editAndMerge(change.oldText, change.newText);
+    as('dana', 'Dana Ong');
+    const { proposal } = await revert(original.id);
+    state.pages['1'].version += 1; state.pages['1'].bodies[state.pages['1'].version] = state.pages['1'].storage; // someone edited the page
+    as('lim', 'Lim Wei');
+    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    as('dana', 'Dana Ong');
+    expect((await handler.merge({ payload: { pageId: '1', proposalId: proposal.id } })).error).toMatch(/moved on to version/);
+  });
+});
+
 describe('D1 · the record links the revert to what it undid', () => {
   it('the receipt and the quarterly pack say which version was reverted', async () => {
     const { receiptsFor } = await import('../src/proposals.js');

@@ -73,14 +73,14 @@ const objectionText = objectionTextUntyped as (p: Proposal, accountId: string) =
 const objectionNotes = objectionNotesUntyped as (p: Proposal, accountId: string) => { index: number; verdict: 'no' | 'wording'; text: string }[];
 const waitingReport = waitingReportUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[], now: string, days?: number, standing?: Record<string, Delegate>) => ReportRow[];
 // One open change still waiting on someone, from the pages resolver; late after seven days.
-interface ReportRow { pageId: string; pageTitle: string; proposalId: string; title: string; author: string; authorId?: string; authorMayApprove?: boolean; pending: { name: string; role: string; accountId?: string; delegate?: string | null }[]; objectedBy?: string[]; since: string; days: number; late: boolean; remindedAt?: string | null; amount?: { text: string; delta: number } | null; what?: string }
-import { blocksOf as blocksOfUntyped, diffBlocks as diffBlocksUntyped } from '../../../src/storage-text.js';
+interface ReportRow { pageId: string; pageTitle: string; proposalId: string; title: string; author: string; authorId?: string; authorMayApprove?: boolean; pending: { name: string; role: string; accountId?: string; delegate?: string | null }[]; objectedBy?: string[]; since: string; days: number; late: boolean; remindedAt?: string | null; reminderFailedAt?: string | null; amount?: { text: string; delta: number } | null; what?: string }
+import { blocksOf as blocksOfUntyped, diffBlocks as diffBlocksUntyped, withJiraKeys } from '../../../src/storage-text.js';
 const blocksOf = blocksOfUntyped as (storage: string) => Block[];
 const diffBlocks = diffBlocksUntyped as (before: Block[], after: Block[]) => Change[];
 
 interface Block { tag: string; text: string; heading: string; index: number }
 interface Reviewer { name: string; accountId: string; role: string }
-interface Change { oldText: string | null; newText: string; after?: string; occurrence?: number }
+interface Change { oldText: string | null; newText: string; after?: string; atStart?: boolean; occurrence?: number }
 // A clash: another live proposal changes the same sentence, so whichever publishes second will stop.
 interface Clash { proposalId: string; title: string; sentence: string; kept?: string }
 // The page's publish queue, in the order the app will write it.
@@ -607,7 +607,8 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
   const additions = new Map<string, { c: Change; i: number }[]>();
   // Identical paragraphs: a change marks only the copy it names (occurrence), not every copy.
   const seenText = new Map<string, number>();
-  changes.forEach((c, i) => { if (c.oldText) byOld.set(`${c.oldText}\u0000${c.occurrence ?? 0}`, { c, i }); else { const k = c.after ?? ''; additions.set(k, [...(additions.get(k) ?? []), { c, i }]); } });
+  const TOP = '\u0001top'; // a sentence added above the first block, where publish puts it
+  changes.forEach((c, i) => { if (c.oldText) byOld.set(`${c.oldText}\u0000${c.occurrence ?? 0}`, { c, i }); else { const k = c.atStart ? TOP : c.after ?? ''; additions.set(k, [...(additions.get(k) ?? []), { c, i }]); } });
   const tagOf = (b: Block): 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'li' | 'p' => (/^h[1-6]$/.test(b.tag) ? (b.tag as 'h2') : b.tag === 'li' ? 'li' : 'p');
   // On a phone the record card sits under the page, so a tap brings it into view instead of changing nothing on screen.
   const sinceTexts = new Set(boardMode.kind === 'read' ? (sinceLastRead()?.receipts ?? []).map((r) => r.newText) : []);
@@ -642,6 +643,7 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
   // On Current, a sentence an open change edits says so under it, so a reader does not lean on wording about to move.
   const underReview = new Map<string, Proposal>();
   if (boardMode.kind === 'read') for (const p of data?.proposals ?? []) if (isOpen(p) && !p.scheduled) for (const c of p.changes) if (c.oldText && !underReview.has(c.oldText)) underReview.set(c.oldText, p);
+  for (const { c, i } of additions.get(TOP) ?? []) { doc.append(mark(el('p', 'sentence', c.newText), c, i)); shown.add(i); }
   for (const block of page.blocks) {
     const nth = seenText.get(block.text) ?? 0; seenText.set(block.text, nth + 1);
     const hit = byOld.get(`${block.text}\u0000${nth}`) ?? byNew.get(block.text);
@@ -1348,7 +1350,8 @@ async function downloadVersion(kind: 'docx' | 'pdf'): Promise<void> {
   const page = data!.page;
   const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(versionText(page.blocks))))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const readCount = Object.values(data!.acks ?? {}).filter((a) => a.version === page.version).length;
-  const record = approvedVersionRecord({ page, inForce: data!.inForce, receipts: data!.receipts, readCount, chain: chainLine(chainCheck), sha256, generatedAt: new Date().toISOString() });
+  const shown = blocksOf(withJiraKeys(page.storage)); // printed with issue keys; hashed and matched without, as stored
+  const record = approvedVersionRecord({ page, inForce: data!.inForce, receipts: data!.receipts, readCount, chain: chainLine(chainCheck), sha256, generatedAt: new Date().toISOString(), shown });
   const bytes = kind === 'docx' ? await recordDocx(record) : await recordPdf(record);
   const type = kind === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf';
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type })); a.download = `${record.fileBase}.${kind}`; a.click();
@@ -2229,16 +2232,17 @@ function topBar(): HTMLElement {
 // Every open change across pages still waiting on someone, longest wait first; a row opens the change.
 // The report has inputs: mine only, a nudge per row, the publish calendar, and a CSV of what is on screen.
 // One nudge from a row: the pending approvers are mentioned on the page; once a day per change.
-function remindCell(r: { pageId: string; proposalId: string; remindedAt?: string | null }, names: string[]): HTMLElement { const td = el('td'); td.append(remindControl(r, names)); return td; }
-function remindControl(r: { pageId: string; proposalId: string; remindedAt?: string | null }, names: string[]): HTMLElement {
+function remindCell(r: { pageId: string; proposalId: string; remindedAt?: string | null; reminderFailedAt?: string | null }, names: string[]): HTMLElement { const td = el('td'); td.append(remindControl(r, names)); return td; }
+function remindControl(r: { pageId: string; proposalId: string; remindedAt?: string | null; reminderFailedAt?: string | null }, names: string[]): HTMLElement {
   const td = el('span', 'remind');
+  if (r.reminderFailedAt && (!r.remindedAt || r.reminderFailedAt > r.remindedAt)) td.append(el('span', 'small error', `last chase failed ${when(r.reminderFailedAt)} · `));
   const today = r.remindedAt && Date.now() - Date.parse(r.remindedAt) < 86400000;
   // The last chase is always named, so a row never looks silent when it was chased, or chased when it was not.
   if (r.remindedAt && !today) td.append(el('span', 'small muted', `last reminded ${when(r.remindedAt)} · `));
   td.append(today ? el('span', 'small muted', `reminded ${when(r.remindedAt!)}`) : button('Remind', async () => {
     if (demo()) { const at = new Date().toISOString(); for (const x of [...report, ...sent]) if (x.proposalId === r.proposalId) x.remindedAt = at; say(`Reminded ${andList(names) || 'the approvers'} · on the page`); render(); return; }
     const res = (await invoke('remind', { pageId: r.pageId, proposalId: r.proposalId })) as { error?: string; reminded?: string[] };
-    if (res.error) { td.replaceChildren(el('span', 'small error', res.error)); return; }
+    if (res.error) { td.querySelector('.remind-error')?.remove(); td.prepend(el('span', 'small error remind-error', `${res.error} `)); return; } // the button stays for another try
     const at = new Date().toISOString(); for (const x of [...report, ...sent]) if (x.proposalId === r.proposalId) x.remindedAt = at;
     say(`Reminded ${andList(res.reminded ?? [])} · on the page`); render();
   }, 'link'));
@@ -2426,7 +2430,7 @@ function popupView(): HTMLElement[] {
   else row.append(button(counts ? `Open the board · ${counts}` : 'Open the board', () => void openBoard(), 'button primary'));
   // One line per open change, not one run-on line.
   const status = el('div', 'small');
-  if (!open.length) status.append(el('p', undefined, 'No open changes'));
+  if (!open.length) status.append(el('p', undefined, queued ? `${queued} queued to publish · none waiting on anyone` : 'No open changes'));
   for (const p of open) status.append(el('p', undefined, `“${p.title}” · ${p.author} · ${p.scheduled ? `effective ${longDate(p.scheduled.at)}` : reviewState(p).ready ? 'ready to publish' : `waiting on ${andList(reviewState(p).pending.map(roleOf))}`}`));
   // One line for the read receipt: the popup has a fixed height, so the full box lives on the board.
   const mine = (data!.acks ?? {})[data!.me.accountId];
@@ -2464,7 +2468,7 @@ function fitPopup(): void {
   const optional = [...panel.querySelectorAll<HTMLElement>(':scope > p, :scope > .small > p, :scope > .link')].filter((x) => !keep.has(x));
   const dropped: string[] = [];
   const bottom = (): number => Math.max(...[...panel.querySelectorAll<HTMLElement>('p, button, a')].map((x) => x.getBoundingClientRect().bottom));
-  const frame = window.innerHeight;
+  const frame = window.innerHeight - (parseFloat(getComputedStyle(panel).paddingBottom) || 0); // the padding is inside the frame too
   while (optional.length && frame > 0 && bottom() > frame) {
     const last = optional.pop()!; dropped.unshift(last.textContent?.trim() ?? ''); const parent = last.parentElement; last.remove();
     if (parent && parent !== panel && !parent.children.length) parent.remove();
