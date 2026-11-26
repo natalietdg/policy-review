@@ -2233,6 +2233,8 @@ function remindCell(r: { pageId: string; proposalId: string; remindedAt?: string
 function remindControl(r: { pageId: string; proposalId: string; remindedAt?: string | null }, names: string[]): HTMLElement {
   const td = el('span', 'remind');
   const today = r.remindedAt && Date.now() - Date.parse(r.remindedAt) < 86400000;
+  // The last chase is always named, so a row never looks silent when it was chased, or chased when it was not.
+  if (r.remindedAt && !today) td.append(el('span', 'small muted', `last reminded ${when(r.remindedAt)} · `));
   td.append(today ? el('span', 'small muted', `reminded ${when(r.remindedAt!)}`) : button('Remind', async () => {
     if (demo()) { const at = new Date().toISOString(); for (const x of [...report, ...sent]) if (x.proposalId === r.proposalId) x.remindedAt = at; say(`Reminded ${andList(names) || 'the approvers'} · on the page`); render(); return; }
     const res = (await invoke('remind', { pageId: r.pageId, proposalId: r.proposalId })) as { error?: string; reminded?: string[] };
@@ -2375,13 +2377,17 @@ const popupMustReadLine = (): string => (!data?.review ? 'Must read' : mustReadO
 function revertBlock(f: InForce): HTMLElement {
   const wrap = el('details', 'revert');
   wrap.append(el('summary', 'link', `Revert version ${f.version}`));
-  const reviewers = data!.usual ?? [];
-  if (!reviewers.length) { wrap.append(el('p', 'small', 'This page has no usual approvers yet, so a revert has nobody to ask.')); return wrap; }
-  wrap.append(el('p', 'small', `Proposes the wording before “${f.title}” and asks ${andList(reviewers.map(roleOf))} to approve it. Nothing changes on the page until they do.`));
+  // The page's usual approvers, less the person reverting (a proposer may not approve beside others); with none, they pick.
+  const reviewers: Reviewer[] = (data!.usual ?? []).filter((r) => r.accountId !== data!.me.accountId);
+  const asks = el('p', 'small');
+  const sayAsks = (): void => { asks.textContent = reviewers.length ? `Proposes the wording before “${f.title}” and asks ${andList(reviewers.map(roleOf))} to approve it. Nothing changes on the page until they do.` : `Proposes the wording before “${f.title}”. Pick who approves it; nothing changes on the page until they do.`; };
+  sayAsks(); wrap.append(asks);
+  if (!reviewers.length) wrap.append(peoplePicker('Add an approver', 'Who approves the revert', (u) => { if (reviewers.some((r) => r.accountId === u.accountId)) return; reviewers.push({ accountId: u.accountId, name: u.displayName, role: '' }); sayAsks(); }, [data!.me.accountId]));
   const reason = el('textarea'); reason.rows = 2; reason.placeholder = 'Why this version is being reverted'; reason.setAttribute('aria-label', 'Reason for the revert');
   const note = el('p', 'small error');
   wrap.append(reason, button('Send revert for approval', async () => {
     if (!reason.value.trim()) { note.textContent = 'Say why this version is being reverted.'; return; }
+    if (!reviewers.length) { note.textContent = 'Pick at least one approver for the revert.'; return; }
     if (demo()) { say(`Revert of version ${f.version} sent · waiting on ${andList(reviewers.map(roleOf))}`); render(); return; }
     const res = (await invoke('propose', { pageId, reverts: { proposalId: f.proposalId }, reason: reason.value, reviewers, changes: [], title: '' })) as { error?: string; proposal?: Proposal };
     if (res.error || !res.proposal) { note.textContent = res.error ?? 'The revert was not sent.'; return; }
@@ -2400,7 +2406,7 @@ function popupView(): HTMLElement[] {
   // First line: what is in force and who signed it, from the last merge; without one, the version alone.
   const f = data!.inForce;
   const inForce = el('p', 'in-force', f && f.version === v
-    ? `Version ${v} · effective ${shortDate(f.effectiveDate)} · ${f.approvals.some((a) => selfApproved(f, a)) ? 'self-approved · ' : ''}${f.approvals.map((a) => `${a.role} (${a.name})`).join(', ') || 'approved by nobody on record'}`
+    ? `Version ${v} · ${f.effectiveDate ? `effective ${shortDate(f.effectiveDate)}` : 'on publish'} · ${f.approvals.map((a) => (selfApproved(f, a) ? `${a.name} (self-approved)` : `${a.role} (${a.name})`)).join(', ') || 'approved by nobody on record'}` // 288px: a self-approval drops the role so the name and the flag both fit
     : `Version ${v} in force`);
   const since = sinceLastRead();
   const listedHere = effectiveAudience(data!.audience ?? [], data!.audienceGroups ?? []).some((a) => a.accountId === data!.me.accountId) && (data!.acks ?? {})[data!.me.accountId]?.version !== data!.page.version;

@@ -15,6 +15,7 @@ export const versionText = (blocks) => blocks.map((b) => b.text).join('\n');
 
 // Everything both files print, decided once. `sha256` is the hex SHA-256 of versionText(page.blocks).
 export function approvedVersionRecord({ page, inForce, receipts, readCount, chain, sha256, generatedAt }) {
+  const published = receipts.filter((r) => r.version === page.version).map((r) => r.mergedAt).sort().at(-1) ?? null;
   const body = page.blocks.filter((b) => !isHeading(b));
   const rows = body.flatMap((b) => {
     const r = blame(receipts, b.text);
@@ -23,7 +24,8 @@ export function approvedVersionRecord({ page, inForce, receipts, readCount, chai
   return {
     fileBase: `${page.title.replace(/[^\w]+/g, '-')}-version-${page.version}`,
     title: page.title,
-    subtitle: `Version ${page.version} · effective ${inForce?.effectiveDate ? day(inForce.effectiveDate) : 'on publish'}`,
+    // A change with no effective date applied when it was published: say that date, not "on publish".
+    subtitle: `Version ${page.version} · ${inForce?.effectiveDate ? `effective ${day(inForce.effectiveDate)}` : published ? `in force since ${day(published)}` : 'in force'} · Confluence page ${page.id}`,
     blocks: page.blocks.map((b) => ({ heading: isHeading(b), text: b.text })),
     record: {
       heading: `Approval record · version ${page.version}`,
@@ -33,6 +35,7 @@ export function approvedVersionRecord({ page, inForce, receipts, readCount, chai
         `Read and confirmed by ${readCount} ${readCount === 1 ? 'person' : 'people'}`,
         ...(chain ? [chain] : []),
         `Wording SHA-256: ${sha256}`,
+        `To check: hash the text of version ${page.version} of Confluence page ${page.id}, one block per line; it must equal the value above.`,
         `Generated ${day(generatedAt)} by Policy Approvals for Confluence`,
       ],
       rows,

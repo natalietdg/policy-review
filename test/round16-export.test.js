@@ -19,7 +19,7 @@ const record = approvedVersionRecord({ page, inForce, receipts, readCount: 3, ch
 
 describe('A · the approval record', () => {
   it('names the version, its effective date and who approved the change in force', () => {
-    expect(record.subtitle).toBe('Version 8 · effective 1 Dec 2026');
+    expect(record.subtitle).toBe('Version 8 · effective 1 Dec 2026 · Confluence page 1');
     expect(record.record.lines[0]).toBe('Change in force: “Raise the support fee” · approved by Legal (Lim Wei) · 20 Nov 2026');
   });
   it('has one row per sentence with a receipt, and says how many have none', () => {
@@ -39,6 +39,14 @@ describe('A · self-approval is named in the record', () => {
     const r = approvedVersionRecord({ page, inForce: { ...inForce, proposedBy: 'Priya', proposedById: 'priya', approvals: [own] }, receipts: [{ ...receipts[0], proposedById: 'priya', approvedBy: [own] }], readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' });
     expect(r.record.lines[0]).toBe('Change in force: “Raise the support fee” · approved by Legal (Priya) · 20 Nov 2026 · self-approved');
     expect(r.record.rows[0].approvedBy).toBe('Legal (Priya) · 20 Nov 2026 · self-approved');
+  });
+});
+
+describe('round 16 QA · the file names its page and says how to check it', () => {
+  it('a change with no effective date says when it went into force', () => {
+    const r = approvedVersionRecord({ page, inForce: { ...inForce, effectiveDate: null }, receipts, readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' });
+    expect(r.subtitle).toBe('Version 8 · in force since 21 Nov 2026 · Confluence page 1');
+    expect(r.record.lines).toContain('To check: hash the text of version 8 of Confluence page 1, one block per line; it must equal the value above.');
   });
 });
 

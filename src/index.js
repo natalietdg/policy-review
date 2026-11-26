@@ -1115,6 +1115,8 @@ export async function remindApprovers(deadline = Date.now() + JOB_BUDGET_MS) {
       const page = await readPage(pageId, api.asApp());
       const next = [];
       for (const p of proposals) next.push(due.includes(p) ? await remindProposal(p, page, api.asApp()) : p);
+      const posted = next.filter((p, i) => due.includes(proposals[i]) && p !== proposals[i]).length;
+      console.log(`reminders on page ${pageId}: ${due.length} due, ${posted} posted, ${due.length - posted} failed`); // the chase leaves a trace either way
       await writeProposals(pageId, proposals, next);
     } catch (err) { console.warn('remindApprovers failed', pageId, err?.message); } // one page failing must not stop the others
   });
