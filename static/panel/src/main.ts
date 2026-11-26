@@ -2398,7 +2398,9 @@ function outsideApprovals(p: Proposal, canAsk: boolean): HTMLElement {
     if (res.error || !res.url) { out.className = 'small error'; out.textContent = res.error ?? 'No link was made.'; return; }
     out.className = 'small'; out.replaceChildren();
     const field = el('input'); field.readOnly = true; field.value = res.url; field.setAttribute('aria-label', 'One-time link');
-    const copy = button('Copy', async () => { try { await navigator.clipboard.writeText(res.url!); copy.textContent = 'Copied · send it to them yourself'; } catch { field.select(); } }, 'link'); // no re-render: the link must stay on screen
+    // The app frame has no clipboard permission, so writeText can resolve and copy nothing. Select the text and use the
+    // document copy command, which works on a click; when even that is refused, leave it selected for ⌘C.
+    const copy = button('Copy', () => { field.focus(); field.select(); const ok = document.execCommand('copy'); copy.textContent = ok ? 'Copied · send it to them yourself' : 'Selected · press ⌘C or Ctrl+C'; }, 'link'); // no re-render: the link must stay on screen
     out.append(field, copy, document.createTextNode(` Works once, until ${longDate(res.expires!)}.`));
   }, 'button'), out);
   wrap.append(ask);
