@@ -1,10 +1,13 @@
 # Policy Approvals for Confluence
 
-- Policies go live on their effective date, with signed approval of the exact wording.
-- Every reader is told once and tracked.
-- The audit evidence, a receipt per sentence, is already on the page.
+The approved version is the official one, and anyone can see why.
 
-Codegeist 2026 · Business Teams track · bonus: Rovo agent, Rovo MCP · built on Forge.
+- Every sentence carries who approved that exact wording, and when. Click a sentence and its receipt opens.
+- Policies go live on their effective date, never before the last sign-off.
+- Every reader is told once and tracked; nobody hears about something they do not have to do.
+- The approved version downloads as Word or PDF with its approval record on the last page, so legal and auditors keep working in the files they use.
+
+Codegeist 2026 · "Build with context. Ship with confidence." · Business Teams track · bonus: Rovo agent, Rovo MCP · built on Forge.
 
 ## Summary
 
