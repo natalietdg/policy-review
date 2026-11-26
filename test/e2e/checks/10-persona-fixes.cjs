@@ -275,7 +275,7 @@ module.exports = [
     name: 'fixes · round 2 · auditor · wait line counts from the reword, none once scheduled',
     path: 'demo',
     run: async ({ page, base, expect }) => {
-      expect.match((await approvalsBlock(page).innerText()).replace(/\s+/g, ' '), /waiting \d+ days? · first sent \d+ days? ago/, 'open change');
+      expect.match((await approvalsBlock(page).innerText()).replace(/\s+/g, ' '), /waiting \d+ days? · reworded (today|\d+ days? ago)/, 'open change');
       await page.goto(`${base}?demo&page=1&change=1-5`); await page.waitForTimeout(300);
       expect.excludes(await approvalsBlock(page).innerText(), 'waiting', 'scheduled change');
     },

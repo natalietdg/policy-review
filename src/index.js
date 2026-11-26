@@ -100,8 +100,8 @@ const approveBlocks = async (text, p) => {
 };
 const today = (tzOffsetMinutes = 0) => new Date(Date.now() - tzOffsetMinutes * 60000).toISOString().slice(0, 10);
 
-async function readPage(pageId, client = api.asUser()) {
-  const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
+async function readPage(pageId, client = api.asUser(), version = null) {
+  const res = await client.requestConfluence(version ? route`/wiki/api/v2/pages/${pageId}?body-format=storage&version=${version}` : route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
   if (!res.ok) throw new Error(`Confluence ${res.status} reading page ${pageId}`);
   const page = await res.json();
   return { id: page.id, title: page.title, version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null, storage: page.body?.storage?.value ?? '', status: page.status, spaceId: page.spaceId ?? null };
@@ -514,10 +514,15 @@ resolver.define('propose', async ({ payload }) => {
   // Who else is told, never asked to approve: Jira issues by key, people by account id. Anything else is dropped.
   const notifyList = (payload.notify ?? []).flatMap((n) => (n?.type === 'issue' && /^[A-Z][A-Z0-9]+-\d+$/.test(n.key ?? '') ? [{ type: 'issue', key: n.key }] : n?.type === 'user' && n.accountId ? [{ type: 'user', accountId: n.accountId, name: n.name ?? '' }] : []));
   const [page, me, proposals] = await Promise.all([readPage(pageId), currentUser(), readList(proposalsKey(pageId))]);
-  // Revert: the server swaps the published sentences back itself, so the reverse change is exactly the one published.
+  // Revert: the server diffs the page in force against the version before the change, so the reverse change is exact.
   const revert = payload.reverts ? revertOf(proposals, payload.reverts.proposalId, page.version, reason) : null;
   if (revert?.error) return { error: revert.error };
-  if (revert) ({ title, changes } = revert);
+  if (revert) {
+    const before = await readPage(pageId, api.asUser(), revert.beforeVersion);
+    title = revert.title;
+    changes = diffBlocks(blocksOf(page.storage), blocksOf(before.storage));
+    if (!changes.length) return { error: `Version ${page.version} already reads the same as version ${revert.beforeVersion}.` };
+  }
   // A proposer may review their own change only when nobody else is named: a one-person team, not a shortcut past others.
   if (reviewers.length > 1 && reviewers.some((r) => r.accountId === me.accountId)) return { error: 'You are an approver on your own change. Either approve it alone, or name only other people.' };
   // A space with required approvers refuses a change that leaves any of them out.
@@ -996,6 +1001,7 @@ resolver.define('remind', async ({ payload }) => update(payload.pageId, payload.
   if (p.remindedAt && Date.now() - Date.parse(p.remindedAt) < DAY) return { error: 'Reminded today already.' };
   const page = await readPage(p.pageId);
   const next = await remindProposal(p, page, api.asUser());
+  if (next === p) return { error: 'The reminder comment could not be posted on the page. Try again in a minute.' };
   return { proposal: next, reminded: reviewState(p).pending.map((r) => r.name) };
 }));
 // With an objection standing the ball is with the proposer, so they are the one reminded. Otherwise each pending
@@ -1006,15 +1012,20 @@ async function remindProposal(p, page, client) {
   const days = sentDays(p, at); // the same count as the report's Days column
   const link = linkTo(await boardLink(p.pageId, p.id), 'Open the change');
   if (objected.length && p.authorId && p.authorId !== 'rovo') {
-    await postComment(p.pageId, `<p>${mention(p.authorId)} “${encode(p.title)}” · objection from ${encode(names(objected))} · ${days} days · your move${link}</p>`, client);
+    if (!(await postComment(p.pageId, `<p>${mention(p.authorId)} “${encode(p.title)}” · objection from ${encode(names(objected))} · ${days} days · your move${link}</p>`, client))) return reminderFailed(p);
     await notify(`${await slackPage(p, page.title)} · “${p.title}” · reminder sent to ${p.author} · objection from ${names(objected)} · ${days} days`);
     return { ...p, remindedAt: at };
   }
   const standing = await standingFor(pending);
   const parts = pending.map((r) => { const left = reviewProgress(p, r.accountId).unreviewed; return `${mention(standing[r.accountId]?.accountId ?? r.accountId)} ${left} sentence${left === 1 ? '' : 's'} left for you`; });
-  await postComment(p.pageId, `<p>“${encode(p.title)}” on “${encode(page.title)}” · ${days} days · ${parts.join(' · ')}${link}</p>`, client);
+  if (!(await postComment(p.pageId, `<p>“${encode(p.title)}” on “${encode(page.title)}” · ${days} days · ${parts.join(' · ')}${link}</p>`, client))) return reminderFailed(p);
   await notify(`${await slackPage(p, page.title)} · “${p.title}” · reminder sent to ${names(pending)} · waiting ${days} days`);
   return { ...p, remindedAt: at };
+}
+// The comment did not land: nothing is marked reminded, so the next hourly run tries again.
+function reminderFailed(p) {
+  console.warn('reminder comment failed', p.pageId, p.id);
+  return p;
 }
 
 // The hourly trigger: every scheduled merge whose effective date has arrived is written by the app, with the same

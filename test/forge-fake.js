@@ -4,7 +4,7 @@ export const state = { plain: {}, secrets: {}, pages: {}, versions: {}, comments
 
 export function reset() {
   state.plain = {}; state.secrets = { channels: { slackUrl: 'https://hooks.slack.com/services/T/B/x', siteUrl: 'https://x.atlassian.net' } };
-  state.pages = {}; state.versions = {}; state.comments = []; state.properties = {}; state.created = []; state.posts = [];
+  state.pages = {}; state.versions = {}; state.commentsFail = false; state.comments = []; state.properties = {}; state.created = []; state.posts = [];
   state.me = { accountId: 'priya', displayName: 'Priya' };
 }
 
@@ -37,6 +37,7 @@ async function confluence(path, init = {}) {
   let m;
   if (path.startsWith('/wiki/rest/api/user/current')) return json(200, state.me);
   if ((m = /^\/wiki\/rest\/api\/user\?accountId=(.+)$/.exec(path))) return json(200, { displayName: m[1] });
+  if (path === '/wiki/api/v2/footer-comments' && method === 'POST' && state.commentsFail) return json(403, {});
   if (path === '/wiki/api/v2/footer-comments' && method === 'POST') { state.comments.push(body); return json(200, { id: String(state.comments.length) }); }
   if (path === '/wiki/api/v2/pages' && method === 'POST') {
     if (Object.values(state.pages).some((p) => p.spaceId === body.spaceId && p.title === body.title)) return json(400, { message: 'A page with this title already exists' });
@@ -53,7 +54,10 @@ async function confluence(path, init = {}) {
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)(\?|$)/.exec(path))) {
     const page = state.pages[m[1]];
     if (!page) return json(404, {});
-    if (method === 'PUT') { page.storage = body.body.value; page.version = body.version.number; page.message = body.version.message; return json(200, { version: { number: page.version } }); }
+    page.bodies ??= { [page.version]: page.storage }; // every published body, so ?version=N reads an older one
+    if (method === 'PUT') { page.storage = body.body.value; page.version = body.version.number; page.message = body.version.message; page.bodies[page.version] = page.storage; return json(200, { version: { number: page.version } }); }
+    const asked = Number(/[?&]version=(\d+)/.exec(path)?.[1] ?? 0);
+    if (asked && asked !== page.version) return page.bodies[asked] === undefined ? json(404, {}) : json(200, { id: page.id, title: page.title, spaceId: page.spaceId, status: 'historical', version: { number: asked }, body: { storage: { value: page.bodies[asked] } } });
     return json(200, { id: page.id, title: page.title, spaceId: page.spaceId, status: 'current', version: { number: page.version, createdAt: page.versionAt ?? '2026-11-01T00:00:00.000Z' }, body: { storage: { value: page.storage } } });
   }
   return json(404, {});

@@ -31,3 +31,12 @@ module.exports.push(
     expect.includes(await toast(), 'Revert of version 7 sent · waiting on', 'sent line');
   } },
 );
+module.exports.push(
+  // Round 15 personas: the live popup is 288 × 112; the Read by line sat third and fell out of the frame.
+  { name: 'round 15 · the popup shows the version, the Read by line and the read button inside 288 × 112', path: 'demo&view=popup', viewports: ['popup'], run: async ({ page, expect }) => {
+    await page.waitForSelector('p.small:has-text("Read by")', { timeout: 5000 }).catch(() => {});
+    const seen = await page.evaluate(() => [...document.querySelectorAll('p, button')].filter((n) => /Read by|Read overdue|Must read|I’ve read version|Version \d/.test(n.textContent ?? '')).map((n) => ({ text: n.textContent.trim(), bottom: Math.round(n.getBoundingClientRect().bottom) })));
+    expect.true(seen.some((x) => /Read by|Read overdue|Must read/.test(x.text)), `a Read by line shows: ${JSON.stringify(seen)}`);
+    for (const x of seen) expect.true(x.bottom <= 112, `"${x.text}" ends at ${x.bottom}px`);
+  } },
+);

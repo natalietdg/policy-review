@@ -511,7 +511,8 @@ export function withClashes(proposals, id) {
 }
 
 // The sign-offs behind the version in force: the last merged proposal, or null when the page has never merged one.
-// A revert: the merged proposal's sentences swapped back, allowed only while its version is the one in force.
+// A revert: back to the page as it was before the merged change, allowed only while its version is the one in force.
+// The caller diffs the page in force against `beforeVersion`, so removed sentences return to their place.
 export function revertOf(proposals, proposalId, pageVersion, reason) {
   const merged = proposals.find((p) => p.id === proposalId && p.merged);
   if (!merged) return { error: 'That change was never published, so there is nothing to revert.' };
@@ -519,7 +520,7 @@ export function revertOf(proposals, proposalId, pageVersion, reason) {
   if (merged.merged.version !== pageVersion) return { error: `Only the version in force can be reverted: version ${merged.merged.version} has been replaced by version ${pageVersion}.` };
   return {
     title: `Revert “${merged.title}”`,
-    changes: merged.changes.map((c) => ({ oldText: c.newText, newText: c.oldText })),
+    beforeVersion: merged.merged.version - 1,
     reverts: { proposalId: merged.id, version: merged.merged.version, title: merged.title },
   };
 }

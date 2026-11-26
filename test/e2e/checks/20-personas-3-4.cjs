@@ -514,7 +514,8 @@ module.exports = [
     run: async ({ page, click, text, expect }) => {
       await click('button:text-is("Use Legal’s wording")');
       await visibleButton(page, 'Yes, reword').click(); await page.waitForTimeout(200);
-      expect.includes(await text('.related-row:has-text("Dana Ong")'), 'waiting since today', 'wait line after the reword');
+      // Round 15: one clock with the report (days since first sent); the reword is named after it.
+      expect.includes(await text('.related-row:has-text("Dana Ong")'), 'reworded today', 'wait line after the reword');
     },
   },
   {

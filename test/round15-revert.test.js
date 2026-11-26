@@ -50,6 +50,54 @@ describe('D1 · Revert is a reverse proposal', () => {
   });
 });
 
+// Round 15 personas: a removed sentence came back at the end of the page, and a repeated sentence was refused.
+describe('D1 · a revert restores the page as it was', () => {
+  const removeAndMerge = async (removed) => {
+    as('priya', 'Priya');
+    const { proposal } = await handler.propose({ payload: { pageId: '1', title: 'Drop a sentence', changes: [{ oldText: removed, newText: '' }], reviewers, effectiveDate: null, reason: 'Tidy' } });
+    as('lim', 'Lim Wei');
+    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    as('priya', 'Priya');
+    await handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
+    return proposal;
+  };
+  const publishRevert = async (id) => {
+    as('dana', 'Dana Ong');
+    const { proposal, error } = await revert(id);
+    expect(error).toBeUndefined();
+    as('lim', 'Lim Wei');
+    for (let i = 0; i < proposal.changes.length; i++) await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: i, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    as('dana', 'Dana Ong');
+    const merged = await handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
+    expect(merged.error).toBeUndefined();
+  };
+  it('puts a removed middle sentence back where it was', async () => {
+    reset(); addPage({ storage: '<p>One.</p><p>Two.</p><p>Three.</p>' });
+    await publishRevert((await removeAndMerge('Two.')).id);
+    expect(state.pages['1'].storage).toBe('<p>One.</p><p>Two.</p><p>Three.</p>');
+  });
+  it('puts a removed first sentence back at the top', async () => {
+    reset(); addPage({ storage: '<p>One.</p><p>Two.</p>' });
+    await publishRevert((await removeAndMerge('One.')).id);
+    expect(state.pages['1'].storage).toBe('<p>One.</p><p>Two.</p>');
+  });
+  it('restores one of two identical sentences without refusing', async () => {
+    reset(); addPage({ storage: '<p>Same.</p><p>Middle.</p><p>Same.</p>' });
+    as('priya', 'Priya');
+    const { proposal } = await handler.propose({ payload: { pageId: '1', title: 'Change the second', changes: [{ oldText: 'Same.', newText: 'Different.', occurrence: 1 }], reviewers, effectiveDate: null, reason: 'x' } });
+    as('lim', 'Lim Wei');
+    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    as('priya', 'Priya');
+    await handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
+    expect(state.pages['1'].storage).toBe('<p>Same.</p><p>Middle.</p><p>Different.</p>');
+    await publishRevert(proposal.id);
+    expect(state.pages['1'].storage).toBe('<p>Same.</p><p>Middle.</p><p>Same.</p>');
+  });
+});
+
 describe('D1 · the record links the revert to what it undid', () => {
   it('the receipt and the quarterly pack say which version was reverted', async () => {
     const { receiptsFor } = await import('../src/proposals.js');
@@ -59,5 +107,21 @@ describe('D1 · the record links the revert to what it undid', () => {
     expect(receipts[0].reverts).toEqual({ proposalId: '1-1', version: 8, title: 'Raise the support fee' });
     const pack = evidencePack({ quarter: { label: 'Q4 2026', from: '2026-10-01', to: '2026-12-31' }, generatedAt: '2026-11-26T11:00:00.000Z', pages: [{ title: 'Fees', receipts, proposals: [] }] });
     expect(pack.rows[0][5]).toContain('reverts version 8 “Raise the support fee”');
+  });
+});
+
+// Round 15 personas: a reminder whose page comment failed was still recorded as sent, so it never retried.
+describe('a failed reminder is not recorded as sent', () => {
+  it('keeps the change unreminded and says so; the next try posts', async () => {
+    as('priya', 'Priya');
+    const { proposal } = await handler.propose({ payload: { pageId: '1', title: 'Raise the support fee', changes: [change], reviewers, effectiveDate: null, reason: 'Costs rose' } });
+    state.commentsFail = true;
+    const failed = await handler.remind({ payload: { pageId: '1', proposalId: proposal.id } });
+    expect(failed.error).toMatch(/could not be posted/);
+    expect(state.plain['proposals:1'].find((p) => p.id === proposal.id).remindedAt).toBeUndefined();
+    state.commentsFail = false;
+    const sent = await handler.remind({ payload: { pageId: '1', proposalId: proposal.id } });
+    expect(sent.error).toBeUndefined();
+    expect(sent.proposal.remindedAt).toBeTruthy();
   });
 });

@@ -1829,9 +1829,8 @@ function proposalRail(p: Proposal): HTMLElement[] {
     box.append(el('p', 'label', `Approvals · ${approved.length} of ${p.reviewers.length} · named by ${p.author}`));
     // Days since it was sent, and since the last reword when there was one; nothing on a closed or scheduled change.
     const sent = daysSince(p.createdAt); const reworded = p.revisedAt ? daysSince(p.revisedAt) : null;
-    // One day count, the report's: days since sent or last reworded; the first send is named only after a reword.
-    const waited = reworded ?? sent;
-    const waitText = isOpen(p) && !p.scheduled ? `${waited === 0 ? 'waiting since today' : `waiting ${waited} day${waited === 1 ? '' : 's'}`}${reworded !== null ? ` · first sent ${sent} day${sent === 1 ? '' : 's'} ago` : ''}` : '';
+    // One day count, the report's: days since first sent; a reword is named after it.
+    const waitText = isOpen(p) && !p.scheduled ? `${sent === 0 ? 'waiting since today' : `waiting ${sent} day${sent === 1 ? '' : 's'}`}${reworded !== null ? ` · reworded ${reworded === 0 ? 'today' : `${reworded} day${reworded === 1 ? '' : 's'} ago`}` : ''}` : '';
     const canReplace = (isAuthor || data!.canEdit === true) && isOpen(p) && !p.scheduled;
     const asked = questions(p);
     for (const r of p.reviewers) {
@@ -1846,7 +1845,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
       const qs = asked.filter((q) => q.by.accountId === r.accountId); const openQ = qs.filter((q) => !q.answer).length;
       const qText = qs.length ? `${qs.length} question${qs.length === 1 ? '' : 's'} · ${openQ ? `${openQ} open` : 'answered'}` : '';
       const d = data!.standing?.[r.accountId];
-      const sub = [o ? 'objected · notes on the sentences' : a?.revision === p.revision ? `${when(a.at)}${a.for ? ` · by ${a.name} for ${a.for}` : ''}${a.via === 'slack' ? ' · from Slack' : ''}` : [pr.wording ? `${pr.wording} suggestion${pr.wording === 1 ? '' : 's'}` : '', pr.no ? `${pr.no} not this` : '', waitLine].filter(Boolean).join(' · '), qText, d && a?.revision !== p.revision ? `delegated to ${d.name}${d.until ? ` · until ${longDate(d.until)}` : ''}` : ''].filter(Boolean).join(' · ');
+      const sub = [o ? 'objected · notes on the sentences' : a?.revision === p.revision ? `${when(a.at)}${a.for ? ` · by ${a.name} for ${a.for}` : ''}${a.via === 'slack' ? ' · from Slack' : ''}${r.accountId === p.authorId ? ' · self-approved' : ''}` : [pr.wording ? `${pr.wording} suggestion${pr.wording === 1 ? '' : 's'}` : '', pr.no ? `${pr.no} not this` : '', waitLine].filter(Boolean).join(' · '), qText, d && a?.revision !== p.revision ? `delegated to ${d.name}${d.until ? ` · until ${longDate(d.until)}` : ''}` : ''].filter(Boolean).join(' · ');
       const head: (Node | string)[] = pill ? [el('span', 'key', r.name), ' ', state, pill] : [el('span', 'key', r.name), ' ', state];
       box.append(relatedRow(head, roleOf(r), sub || undefined));
       // The proposer swaps an approver who cannot answer; the other approvals stand.
@@ -2388,13 +2387,13 @@ function popupView(): HTMLElement[] {
   // First line: what is in force and who signed it, from the last merge; without one, the version alone.
   const f = data!.inForce;
   const inForce = el('p', 'in-force', f && f.version === v
-    ? `Version ${v} · effective ${shortDate(f.effectiveDate)} · ${f.approvals.map((a) => `${a.role} (${a.name}${selfApproved(f, a) ? ', self-approved' : ''})`).join(', ') || 'approved by nobody on record'}`
+    ? `Version ${v} · effective ${shortDate(f.effectiveDate)} · ${f.approvals.some((a) => selfApproved(f, a)) ? 'self-approved · ' : ''}${f.approvals.map((a) => `${a.role} (${a.name})`).join(', ') || 'approved by nobody on record'}`
     : `Version ${v} in force`);
   const since = sinceLastRead();
   const listedHere = effectiveAudience(data!.audience ?? [], data!.audienceGroups ?? []).some((a) => a.accountId === data!.me.accountId) && (data!.acks ?? {})[data!.me.accountId]?.version !== data!.page.version;
   let sinceLine: HTMLElement | null = null;
   if (since || listedHere) {
-    sinceLine = el('p', 'small');
+    sinceLine = el('p', listedHere ? 'small must-read-line' : 'small');
     if (since) { const go = el('a', undefined, `${changeCount(since.receipts.length)} changed`); go.href = '#'; go.addEventListener('click', (e) => { e.preventDefault(); void openBoard(); }); sinceLine.append(document.createTextNode(`Since version ${since.version} · `), go); }
     if (listedHere) sinceLine.append(document.createTextNode(`${since ? ' · ' : ''}${popupMustReadLine()}`));
   }
@@ -2404,7 +2403,7 @@ function popupView(): HTMLElement[] {
   if (listedHere) row.append(button(`I’ve read version ${v}`, ackNow, 'button primary'));
   const counts = [open.length ? `${open.length} open` : '', queued ? `${queued} queued` : ''].filter(Boolean).join(' · ');
   // Beside the read button the board is a short link: two full buttons need two rows, more than the 112px frame shows.
-  if (listedHere) row.append(button(counts ? `Board · ${counts}` : 'Open the board', () => void openBoard(), 'link'));
+  if (listedHere) { const b = button('Board', () => void openBoard(), 'link'); if (counts) b.title = counts; row.append(b); } // 288px: counts beside the read button wrap below the frame
   else row.append(button(counts ? `Open the board · ${counts}` : 'Open the board', () => void openBoard(), 'button primary'));
   // One line per open change, not one run-on line.
   const status = el('div', 'small');
@@ -2415,8 +2414,8 @@ function popupView(): HTMLElement[] {
   const ack = mine?.version === v ? el('p', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`) : listedHere ? null : button(`I’ve read version ${v}`, ackNow, 'link');
   const decisions = data!.decisions?.length ?? 0;
   if (decisions) status.append(el('p', undefined, `${decisions} Jira decision${decisions === 1 ? '' : 's'}`));
-  // A Must read reader gets the buttons right under the version: the popup frame is 150px tall.
-  return (listedHere ? [inForce, row, sinceLine, status, ack] : [inForce, sinceLine, row, status, ack]).filter((x): x is HTMLElement => x !== null);
+  // The frame is 112px: version, then the Read by line, then the buttons; anything lower is cut off.
+  return [inForce, sinceLine, row, status, ack].filter((x): x is HTMLElement => x !== null);
 }
 
 let heldFor = ''; // the screen whose height the panel holds
@@ -2441,7 +2440,8 @@ function render(): void {
 function fitPopup(): void {
   const lines = [...panel.querySelectorAll<HTMLElement>(':scope > p, :scope > .small > p')];
   for (const l of lines) if (l.scrollWidth > l.clientWidth + 1) l.title = l.textContent?.trim() ?? '';
-  const keep = new Set<Element>([panel.querySelector('.in-force'), panel.querySelector('.popup-row')].filter((x): x is Element => x !== null));
+  // A Must read reader keeps the Read by line: it is the one date they act on.
+  const keep = new Set<Element>([panel.querySelector('.in-force'), panel.querySelector('.must-read-line'), panel.querySelector('.popup-row')].filter((x): x is Element => x !== null));
   const optional = [...panel.querySelectorAll<HTMLElement>(':scope > p, :scope > .small > p, :scope > .link')].filter((x) => !keep.has(x));
   const dropped: string[] = [];
   const bottom = (): number => Math.max(...[...panel.querySelectorAll<HTMLElement>('p, button, a')].map((x) => x.getBoundingClientRect().bottom));

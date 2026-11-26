@@ -107,6 +107,8 @@ export function applyChanges(storage, changes) {
       if (!anchor) { conflicts.push(change); continue; }
       const close = out.indexOf(`</${anchor.tag}>`, anchor.index) + anchor.tag.length + 3;
       out = out.slice(0, close) + `<p>${encode(change.newText)}</p>` + out.slice(close);
+    } else if (change.atStart) {
+      out = `<p>${encode(change.newText)}</p>` + out; // added above the first block
     } else {
       out += `<p>${encode(change.newText)}</p>`;
     }
@@ -135,7 +137,7 @@ export function diffBlocks(before, after) {
   const flush = () => {
     while (removed.length && added.length) { const k = removed.shift(); changes.push({ oldText: a[k], newText: added.shift(), ...occurrence(k) }); }
     for (const k of removed) changes.push({ oldText: a[k], newText: '', ...occurrence(k) });
-    for (const text of added) { changes.push({ oldText: null, newText: text, after: anchor ?? undefined }); anchor = text; }
+    for (const text of added) { changes.push({ oldText: null, newText: text, ...(anchor === null ? { atStart: true } : { after: anchor }) }); anchor = text; }
     removed = [];
     added = [];
   };

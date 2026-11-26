@@ -147,7 +147,7 @@ module.exports = [
     expect.true(!(await page.locator('#change-1 button:has-text("Send wording")').isDisabled()), 'enabled after edit');
   } },
   { name: 'qa8 #4 · a scheduled change says when it is in force', path: 'demo&page=1&change=1-5', run: async ({ text, expect }) => expect.equal(await text('.doc-wrap > .doc-note:has-text("force")'), 'Approved · in force from January 1, 2027', 'note') },
-  { name: 'qa8 #5 · popup counts match the board', path: 'demo&view=popup', run: async ({ text, expect }) => expect.equal(await text('.popup-row button:has-text("Board")'), 'Board · 1 open · 2 queued', 'popup board link') },
+  { name: 'qa8 #5 · popup counts match the board', path: 'demo&view=popup', run: async ({ page, expect }) => expect.equal(await page.locator('.popup-row button:has-text("Board")').getAttribute('title'), '1 open · 2 queued', 'popup board link counts') }, // round 15: counts in the tooltip at 288px
   { name: 'qa8 #6 · sentences reachable by keyboard, Enter opens the card', path: 'demo&current', run: async ({ page, text, expect }) => {
     await page.locator('.board-nav button').last().focus();
     let reached = '';
@@ -165,7 +165,7 @@ module.exports = [
   { name: 'qa8 #9 · unknown change id', path: 'demo&page=1&change=9-9', run: async ({ toast, expect }) => expect.equal(await toast(), '✓ That change is not on this page', 'toast') },
   { name: 'qa8 #11 · one day count per change', path: 'demo', run: async ({ text, expect }) => {
     const days = (iso) => Math.floor((Date.now() - Date.parse(iso)) / 86400000); // the demo's dates are fixed; the counts move daily
-    expect.includes(await text('.rail-block:has(p.label:has-text("Approvals"))'), `waiting ${days('2026-11-12T07:00:00.000Z')} days · first sent ${days('2026-11-10T09:00:00.000Z')} days ago`, 'wait line');
+    expect.includes(await text('.rail-block:has(p.label:has-text("Approvals"))'), `waiting ${days('2026-11-10T09:00:00.000Z')} days · reworded ${days('2026-11-12T07:00:00.000Z')} days ago`, 'wait line');
   } },
   { name: 'qa8 #13 · Cmd+J passes through', path: 'demo', run: async ({ page, expect }) => {
     const before = await page.locator('.changed.focus').getAttribute('id');
