@@ -504,6 +504,7 @@ function readReceipts(): HTMLElement {
   const f = data!.inForce;
   if (f && f.version === v) left.append(rows([['Change', `“${f.title}”`], ['Approved by', f.approvals.map((a) => `${roleOf(a)} (${a.name}${a.for ? ` for ${a.for}` : ''}) · ${when(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}${selfApproved(f, a) ? ' · self-approved' : ''}`).join(', ') || 'nobody on record'], ['Effective', longDate(f.effectiveDate)], ...(f.reverts ? [['Reverts', `version ${f.reverts.version} “${f.reverts.title}”`] as [string, string]] : [])]));
   else left.append(el('p', 'small', `Written before tracking · version ${v}`));
+  if (f && f.version === v) { const dl = el('p', 'small download-version'); dl.append(document.createTextNode('Download this version · '), button('Word', () => void downloadVersion('docx'), 'link'), document.createTextNode(' · '), button('PDF', () => void downloadVersion('pdf'), 'link')); left.append(dl); }
   if (f && f.version === v && f.proposalId && data!.canEdit !== false) left.append(revertBlock(f));
   // The viewer's own lines first: what moved since they last read, and whether they are on the list with a date.
   const since = sinceLastRead();
@@ -1340,6 +1341,18 @@ async function downloadSigned(p: Proposal, r: Reviewer): Promise<void> {
   const sentences = signedSentences(p, r.accountId);
   const sha256 = sentences === null ? null : [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sentences)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   downloadText(`${data!.page.title.replace(/[^\w]+/g, '-')}-${p.id}-${r.name.replace(/[^\w]+/g, '-')}-signed.txt`, signedCopy({ pageTitle: data!.page.title, proposal: p, accountId: r.accountId, sha256 }) ?? '');
+}
+// The approved version with its approval record as the last page. The file libraries load only on this click.
+async function downloadVersion(kind: 'docx' | 'pdf'): Promise<void> {
+  const { approvedVersionRecord, recordDocx, recordPdf, versionText } = await import('../../../src/export.js');
+  const page = data!.page;
+  const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(versionText(page.blocks))))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const readCount = Object.values(data!.acks ?? {}).filter((a) => a.version === page.version).length;
+  const record = approvedVersionRecord({ page, inForce: data!.inForce, receipts: data!.receipts, readCount, chain: chainLine(chainCheck), sha256, generatedAt: new Date().toISOString() });
+  const bytes = kind === 'docx' ? await recordDocx(record) : await recordPdf(record);
+  const type = kind === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type })); a.download = `${record.fileBase}.${kind}`; a.click();
+  say(`Downloaded ${a.download} · approval record on the last page`); render();
 }
 function downloadText(name: string, text: string): void { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); say(`Downloaded ${name}`); render(); }
 function downloadRegister(): void { saveCsv(`${data!.page.title.replace(/[^\w]+/g, '-')}-audit-register-${periodName()}.csv`, registerRows(data!, integrity)); }

@@ -17,7 +17,9 @@
   "dependencies": {
     "@forge/api": "^8.5.0",
     "@forge/kvs": "^2.1.2",
-    "@forge/resolver": "^1.6.0"
+    "@forge/resolver": "^1.6.0",
+    "docx": "9.5.1",
+    "pdf-lib": "1.17.1"
   },
   "devDependencies": {
     "vitest": "^3.2.4"
