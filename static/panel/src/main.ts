@@ -1355,7 +1355,8 @@ async function downloadVersion(kind: 'docx' | 'pdf'): Promise<void> {
   const bytes = kind === 'docx' ? await recordDocx(record) : await recordPdf(record);
   const type = kind === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf';
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type })); a.download = `${record.fileBase}.${kind}`; a.click();
-  say(`Downloaded ${a.download} · approval record on the last page`); render();
+  // The confirmation sits by the link that was pressed, not in the next box down.
+  const line = document.querySelector('.download-version'); line?.querySelector('.download-done')?.remove(); line?.append(el('span', 'small ok download-done', ` · ✓ ${a.download}`));
 }
 function downloadText(name: string, text: string): void { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); say(`Downloaded ${name}`); render(); }
 function downloadRegister(): void { saveCsv(`${data!.page.title.replace(/[^\w]+/g, '-')}-audit-register-${periodName()}.csv`, registerRows(data!, integrity)); }
@@ -1449,7 +1450,7 @@ function exportBlock(): HTMLElement {
     say(res.error ?? `Evidence pack ${res.label} saved as a page in this space · ${res.rows} rows`); render();
   }, 'link'));
   block.append(range, row);
-  if (said?.text.startsWith('Downloaded') && said.key === screenKey()) block.append(el('p', 'small ok', `✓ ${said.text}`)); // said where the button is, not only at the page top
+  if (said && /^(Downloaded|Evidence pack)/.test(said.text) && said.key === screenKey()) block.append(el('p', 'small ok', `✓ ${said.text}`)); // said where the button is, not only at the page top
   // The control this page evidences (SOC 2 CC5.3, ISO 27001 A.5.1): one column on every register and pack row.
   const cnote = el('p', 'small error');
   if (data!.canEdit !== false) {
@@ -2474,7 +2475,7 @@ function fitPopup(): void {
     if (parent && parent !== panel && !parent.children.length) parent.remove();
   }
   const board = panel.querySelector<HTMLElement>('.popup-row button:last-child');
-  if (board && dropped.length) board.title = `On the board · ${dropped.join(' · ')}`;
+  if (board && dropped.length) board.title = [board.title, `On the board · ${dropped.join(' · ')}`].filter(Boolean).join(' · '); // keep the counts it already carries
 }
 
 load().catch((error: Error) => panel.replaceChildren(el('p', 'error', `Couldn’t read this page. ${error.message} · reload to retry`)));

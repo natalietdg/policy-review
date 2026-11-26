@@ -1,7 +1,7 @@
 // The approved version as a file: the page's sentences, then a last page that says who approved each one and when.
 import { Document, HeadingLevel, Packer, PageBreak, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { blame, selfApproved } from './proposals.js';
+import { selfApproved } from './proposals.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const day = (iso) => { if (!iso) return ''; const [y, m, d] = iso.slice(0, 10).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
@@ -19,16 +19,22 @@ export const versionText = (blocks) => blocks.map((b) => b.text).join('\n');
 // Everything both files print, decided once. `sha256` is the hex SHA-256 of versionText(page.blocks).
 // `shown`: the same blocks read with Jira issue keys kept (the page's macros), printed instead of `page.blocks` when they line up.
 /** @param {{ page: any, inForce: any, receipts: any[], readCount: number, chain: string | null, sha256: string, generatedAt: string, shown?: any[] | null }} args */
-export function approvedVersionRecord({ page, inForce, receipts, readCount, chain, sha256, generatedAt, shown = null }) {
+export function approvedVersionRecord({ page, inForce, receipts = [], readCount = 0, chain = null, sha256, generatedAt, shown = null }) {
   const printed = shown && shown.length === page.blocks.length ? shown : page.blocks;
   const published = receipts.filter((r) => r.version === page.version).map((r) => r.mergedAt).sort().at(-1) ?? null;
   const body = page.blocks.filter((b) => !isHeading(b));
-  const rows = body.flatMap((b) => {
-    const r = blame(receipts, b.text);
-    return r ? [{ sentence: clean(b.text), version: r.version, approvedBy: r.approvedBy.map((a) => signer(a, r)).join('; ') || 'nobody on record', published: day(r.mergedAt) }] : [];
+  // One receipt credits one block: two identical paragraphs with one receipt show one approved and one without.
+  // Headings count too when a change renamed them, so a heading-only change still has its row.
+  const used = new Set();
+  const rows = page.blocks.flatMap((b) => {
+    const r = receipts.filter((x) => x.newText === b.text && !used.has(x.id)).sort((a, z) => z.version - a.version)[0];
+    if (!r) return [];
+    used.add(r.id);
+    return [{ sentence: clean(b.text), version: r.version, approvedBy: (r.approvedBy ?? []).map((a) => signer(a, r)).join('; ') || 'nobody on record', published: day(r.mergedAt) }];
   });
+  const bodyRows = rows.filter((r) => body.some((b) => clean(b.text) === r.sentence)).length;
   return {
-    fileBase: `${page.title.replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '') || `page-${page.id}`}-version-${page.version}`,
+    fileBase: `${page.title.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || `page-${page.id}`}-version-${page.version}`,
     title: page.title,
     // A change with no effective date applied when it was published: say that date, not "on publish".
     subtitle: `Version ${page.version} · ${inForce?.effectiveDate ? `effective ${day(inForce.effectiveDate)}` : published ? `in force since ${day(published)}` : 'in force'} · Confluence page ${page.id}`,
@@ -36,8 +42,8 @@ export function approvedVersionRecord({ page, inForce, receipts, readCount, chai
     record: {
       heading: `Approval record · version ${page.version}`,
       lines: [
-        inForce ? `Change in force: “${inForce.title}” · approved by ${inForce.approvals.map((a) => signer(a, inForce)).join(', ') || 'nobody on record'}` : 'No approved change on record for this version.',
-        `${rows.length} of ${body.length} paragraphs and table cells carry an approval receipt${rows.length < body.length ? ' · the rest have no receipt: written before tracking, or edited outside a proposal' : ''}`,
+        inForce ? `Change in force: “${inForce.title}” · approved by ${(inForce.approvals ?? []).map((a) => signer(a, inForce)).join(', ') || 'nobody on record'}` : 'No approved change on record for this version.',
+        `${bodyRows} of ${body.length} paragraphs and table cells carry an approval receipt${bodyRows < body.length ? ' · the rest have no receipt: written before tracking, or edited outside a proposal' : ''}`,
         `Read and confirmed by ${readCount} ${readCount === 1 ? 'person' : 'people'}`,
         ...(chain ? [chain] : []),
         `Wording SHA-256: ${sha256}`,

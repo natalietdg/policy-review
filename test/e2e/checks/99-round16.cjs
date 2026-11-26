@@ -4,7 +4,7 @@ module.exports = [
     for (const [label, ext] of [['Word', 'docx'], ['PDF', 'pdf']]) {
       const [file] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator(`.acks .download-version button:text-is("${label}")`).click()]);
       expect.match(file.suggestedFilename(), new RegExp(`-version-\\d+\\.${ext}$`), `${label} file name`);
-      expect.includes(await toast(), 'approval record on the last page', `${label} done line`);
+      expect.includes(await page.locator('.download-version .download-done').innerText(), `.${ext}`, `${label} done line by the link`);
     }
   } },
 ];

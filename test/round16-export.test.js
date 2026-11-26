@@ -94,7 +94,8 @@ describe('round 16 QA · exports print what a reader sees', () => {
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(2); // the long URL wraps instead of running off
   });
   it('a title with no Latin letters still gets a file name', () => {
-    expect(approvedVersionRecord({ page: { ...page, title: '费用政策' }, inForce, receipts: [], readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' }).fileBase).toBe('page-1-version-8');
+    expect(approvedVersionRecord({ page: { ...page, title: '费用政策' }, inForce, receipts: [], readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' }).fileBase).toBe('费用政策-version-8');
+    expect(approvedVersionRecord({ page: { ...page, title: 'Política de gastos' }, inForce, receipts: [], readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' }).fileBase).toBe('Política-de-gastos-version-8');
   });
 });
 
@@ -102,5 +103,21 @@ describe('round 16 QA · a new first sentence stays inside the page layout', () 
   it('goes into the first layout cell, not before the layout', () => {
     const storage = '<ac:layout><ac:layout-section ac:type="single"><ac:layout-cell><p>One.</p></ac:layout-cell></ac:layout-section></ac:layout>';
     expect(applyChanges(storage, [{ oldText: null, newText: 'Zero.', atStart: true }]).storage).toBe('<ac:layout><ac:layout-section ac:type="single"><ac:layout-cell><p>Zero.</p><p>One.</p></ac:layout-cell></ac:layout-section></ac:layout>');
+  });
+});
+
+describe('round 16 QA · record credits', () => {
+  it('two identical paragraphs with one receipt: one credited, one not', () => {
+    const twice = { ...page, blocks: [{ tag: 'p', text: blocks[1].text }, { tag: 'p', text: blocks[1].text }] };
+    const r = approvedVersionRecord({ page: twice, inForce, receipts, readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' });
+    expect(r.record.rows).toHaveLength(1);
+    expect(r.record.lines[1]).toMatch(/^1 of 2 /);
+  });
+  it('a heading-only change still has its row', () => {
+    const r = approvedVersionRecord({ page: { ...page, blocks: [{ tag: 'h2', text: 'Charges' }, blocks[2]] }, inForce, receipts: [{ ...receipts[0], newText: 'Charges' }], readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' });
+    expect(r.record.rows.map((x) => x.sentence)).toEqual(['Charges']);
+  });
+  it('builds without receipts or approvals instead of throwing', () => {
+    expect(() => approvedVersionRecord({ page, inForce: { title: 'x', effectiveDate: null }, sha256, generatedAt: '2026-11-26T12:00:00.000Z' })).not.toThrow();
   });
 });
