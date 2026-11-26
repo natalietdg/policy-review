@@ -86,7 +86,7 @@ interface Clash { proposalId: string; title: string; sentence: string; kept?: st
 // The page's publish queue, in the order the app will write it.
 interface QueueItem { proposalId: string; title: string; effectiveDate: string; position: number }
 interface Approval { name: string; revision: number; at: string; via?: string; byId?: string; for?: string; signature?: { method: string; intent: string } }
-interface Proposal { id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string; reason?: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; reverts?: Reverts; withdrawn?: { at: string; by: string; byId: string; reason?: string } | null; required?: Reviewer[] }
+interface Proposal { externalApprovals?: OutsideStamp[]; id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string; reason?: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; reverts?: Reverts; withdrawn?: { at: string; by: string; byId: string; reason?: string } | null; required?: Reviewer[] }
 interface Signoff { name: string; role: string; at: string; via?: string; accountId?: string; for?: string; signature?: { method: string; intent: string } }
 interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; proposedById?: string; approvedBy: Signoff[]; mergedBy: string; mergedById?: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string; reviewedBy?: { name: string; role: string; at: string }[]; revision?: number }
 // One edit to the Must read list or its date, as the backend logs it.
@@ -1891,6 +1891,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
       if (a && (isAuthor || slot)) box.append(button('Download signed copy', () => void downloadSigned(p, r), 'link signed-copy'));
     }
     if (isAuthor || slot) box.append(button('Print for approvers outside Confluence', () => window.print(), 'link'));
+    box.append(outsideApprovals(p, isAuthor || data!.canEdit === true));
     const chain = chainEvidence(); if (chain) box.append(chain);
     return box;
   };
@@ -2379,6 +2380,30 @@ const openEditor = (): void => { if (demo() || !data) return; const id = data.pa
 // The popup's Must read line: the due date first and short, so the frame never cuts it.
 const popupMustReadLine = (): string => (!data?.review ? 'Must read' : mustReadOverdue() ? `Read overdue since ${shortDate(data.review.dueDate)}` : `Read by ${shortDate(data.review.dueDate)}`);
 // Revert: a reverse proposal back to the wording before this version, sent to the page's usual approvers with a reason.
+// Outside approvals: who approved this wording through a one-time link, and, for the proposer or an editor, a way to
+// ask someone without a Confluence login. The link is shown to copy and send; the app sends nothing itself.
+interface OutsideStamp { name: string; email: string; at: string; revision: number; sha256: string; sentBy: string }
+function outsideApprovals(p: Proposal, canAsk: boolean): HTMLElement {
+  const wrap = el('div', 'outside');
+  for (const x of (p.externalApprovals ?? []).filter((x) => x.revision === p.revision)) wrap.append(el('p', 'small ok', `✓ ${x.name} (${x.email}) approved outside Confluence · ${when(x.at)} · wording ${x.sha256.slice(0, 12)}`));
+  if (!canAsk || !isOpen(p) || p.scheduled) return wrap;
+  const ask = el('details', 'ask-outside');
+  ask.append(el('summary', 'link', 'Ask someone outside Confluence'));
+  const name = el('input'); name.placeholder = 'Their name'; name.setAttribute('aria-label', 'Their name');
+  const email = el('input'); email.type = 'email'; email.placeholder = 'Their email'; email.setAttribute('aria-label', 'Their email');
+  const out = el('p', 'small');
+  ask.append(el('p', 'small', 'They get a page with these exact sentences and one button. The link works once, for 7 days, and never approves different words.'), name, email, button('Create a one-time link', async () => {
+    if (demo()) { out.textContent = 'https://…/external-approval?t=demo · copy it into your email to them'; return; }
+    const res = (await invoke('externalLink', { pageId, proposalId: p.id, name: name.value, email: email.value })) as { error?: string; url?: string; expires?: string };
+    if (res.error || !res.url) { out.className = 'small error'; out.textContent = res.error ?? 'No link was made.'; return; }
+    out.className = 'small'; out.replaceChildren();
+    const field = el('input'); field.readOnly = true; field.value = res.url; field.setAttribute('aria-label', 'One-time link');
+    const copy = button('Copy', async () => { try { await navigator.clipboard.writeText(res.url!); copy.textContent = 'Copied · send it to them yourself'; } catch { field.select(); } }, 'link'); // no re-render: the link must stay on screen
+    out.append(field, copy, document.createTextNode(` Works once, until ${longDate(res.expires!)}.`));
+  }, 'button'), out);
+  wrap.append(ask);
+  return wrap;
+}
 function revertBlock(f: InForce): HTMLElement {
   const wrap = el('details', 'revert');
   wrap.append(el('summary', 'link', `Revert version ${f.version}`));

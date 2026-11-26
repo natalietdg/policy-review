@@ -444,6 +444,8 @@ export function receiptsFor(proposal, { version, at, by, byId }) {
     newText: change.newText,
     proposedBy: proposal.author,
     proposedById: proposal.authorId, ...(proposal.reverts ? { reverts: proposal.reverts } : {}),
+    // Outside approvals of this exact wording, through one-time links.
+    ...(proposal.externalApprovals?.some((x) => x.revision === proposal.revision) ? { external: proposal.externalApprovals.filter((x) => x.revision === proposal.revision) } : {}),
     approvedBy: approved.map((r) => signoff(proposal, r)),
     reviewedBy: proposal.reviewers.filter((r) => proposal.verdicts?.[r.accountId]?.revision === proposal.revision && proposal.verdicts[r.accountId].sentences[i]?.verdict === 'ok').map((r) => ({ name: r.name, role: r.role, at: proposal.verdicts[r.accountId].sentences[i].at })),
     mergedBy: by,

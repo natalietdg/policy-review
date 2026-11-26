@@ -30,7 +30,8 @@ export function approvedVersionRecord({ page, inForce, receipts = [], readCount 
     const r = receipts.filter((x) => x.newText === b.text && !used.has(x.id)).sort((a, z) => z.version - a.version)[0];
     if (!r) return [];
     used.add(r.id);
-    return [{ sentence: clean(b.text), version: r.version, approvedBy: (r.approvedBy ?? []).map((a) => signer(a, r)).join('; ') || 'nobody on record', published: day(r.mergedAt) }];
+    const outside = (r.external ?? []).map((x) => `${x.name} (${x.email}) · outside, one-time link from ${x.sentBy} · ${day(x.at)}`);
+    return [{ sentence: clean(b.text), version: r.version, approvedBy: [...(r.approvedBy ?? []).map((a) => signer(a, r)), ...outside].join('; ') || 'nobody on record', published: day(r.mergedAt) }];
   });
   const bodyRows = rows.filter((r) => body.some((b) => clean(b.text) === r.sentence)).length;
   return {

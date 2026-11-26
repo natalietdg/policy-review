@@ -97,9 +97,14 @@ modules:
   webtrigger:
     - key: slack-events
       function: slackEvents
+    # Outside approval: the one-time link's page, for someone without a Confluence login.
+    - key: external-approval
+      function: externalApproval
   function:
     - key: slackEvents
       handler: index.slackEvents
+    - key: externalApproval
+      handler: index.externalApproval
     - key: resolver
       handler: index.handler
     - key: publishDue

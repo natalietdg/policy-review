@@ -5,7 +5,7 @@
 import ResolverModule from '@forge/resolver';
 // The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
-import api, { route } from '@forge/api';
+import api, { route, webTrigger } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
@@ -15,6 +15,7 @@ import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { appendChain, chainState } from './chain.js';
+import { approvalPage, EMAIL, linkProblem, newLink, newToken, stampOf, tokenHash } from './external.js';
 import { channelSettings, commentAll, tellReadersAtPublish, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
@@ -1338,7 +1339,52 @@ resolver.define('seedSample', async ({ payload }) => {
   return { id: pageId, url: created._links?.webui ?? null };
 });
 
+// Outside approval: the proposer or a page editor makes a one-time link for someone without a Confluence login.
+// Only the token's hash is stored; the link carries nothing else (no email, page or name in the URL).
+const linkKey = (hash) => `ext-link:${hash}`;
+resolver.define('externalLink', async ({ payload }) => {
+  const { pageId, proposalId } = payload;
+  const name = String(payload.name ?? '').trim().slice(0, 120);
+  const email = String(payload.email ?? '').trim().toLowerCase();
+  if (!name || !EMAIL.test(email)) return { error: 'Give their name and a valid email address.' };
+  const [me, proposals] = await Promise.all([currentUser(), readList(proposalsKey(pageId))]);
+  const proposal = proposals.find((p) => p.id === proposalId);
+  if (!proposal || !isOpen(proposal)) return { error: 'This change is not waiting for approval.' };
+  if (proposal.authorId !== me.accountId && !(await canEditPage(pageId))) return { error: 'Only the proposer or a page editor can ask someone outside Confluence.' };
+  const token = newToken();
+  const now = new Date().toISOString();
+  const link = newLink({ pageId, proposal, name, email, by: me, now });
+  await kvs.set(linkKey(tokenHash(token)), link); // expiry is checked on every open (linkProblem)
+  await record(pageId, { type: 'external-link', proposalId, revision: proposal.revision, to: email, name, by: me.displayName, byId: me.accountId, at: now, expires: link.expires });
+  return { url: `${await webTrigger.getUrl('external-approval')}?t=${token}`, expires: link.expires };
+});
+
 export const handler = resolver.getDefinitions();
+
+// The outside person's page: GET shows the exact sentences, POST approves them once. Answers as the app; the token
+// is the only key, so every refusal says what to do next and never names the page to someone with a bad link.
+const html = (statusCode, body) => ({ statusCode, headers: { 'Content-Type': ['text/html; charset=utf-8'], 'Cache-Control': ['no-store'], 'X-Robots-Tag': ['noindex'], 'Referrer-Policy': ['no-referrer'] }, body });
+export async function externalApproval(request) {
+  const token = String(request.queryParameters?.t?.[0] ?? '');
+  const hash = tokenHash(token);
+  const link = token ? await kvs.get(linkKey(hash)) : null;
+  const proposals = link ? await readList(proposalsKey(link.pageId)) : [];
+  const proposal = proposals.find((p) => p.id === link?.proposalId) ?? null;
+  const now = new Date().toISOString();
+  const problem = linkProblem(link, proposal, now);
+  if (problem) return html(problem.startsWith('This link is not valid') ? 404 : 410, approvalPage({ problem }));
+  const page = await readPage(link.pageId, api.asApp()).catch(() => ({ title: 'a Confluence page' }));
+  if (request.method !== 'POST') return html(200, approvalPage({ pageTitle: page.title, proposal, link, action: `?t=${token}` }));
+  if (!/(^|&)confirm=yes(&|$)/.test(String(request.body ?? ''))) return html(400, approvalPage({ pageTitle: page.title, proposal, link, action: `?t=${token}`, problem: 'Tick the box to confirm you read the sentences.' }));
+  // Single use even if two presses race: the first claim wins.
+  try { await kvs.set(`ext-used:${hash}`, { at: now }, { keyPolicy: 'FAIL_IF_EXISTS' }); } catch { return html(410, approvalPage({ problem: 'This link was already used.' })); }
+  const stamp = stampOf(link, proposal, now);
+  const next = proposals.map((p) => (p.id === proposal.id ? { ...p, externalApprovals: [...(p.externalApprovals ?? []), stamp] } : p));
+  await writeProposals(link.pageId, proposals, next);
+  await kvs.set(linkKey(hash), { ...link, usedAt: now });
+  await record(link.pageId, { type: 'external-approval', proposalId: proposal.id, revision: proposal.revision, name: link.name, email: link.email, sha256: stamp.sha256, sentBy: link.sentBy, at: now });
+  return html(200, approvalPage({ pageTitle: page.title, proposal, done: stamp }));
+}
 
 // Slack → Confluence. The Approve button on a proposal post. The press is signed by Slack, the presser must be
 // paired and must be a named reviewer, and the approval binds to the revision exactly as on the board.
