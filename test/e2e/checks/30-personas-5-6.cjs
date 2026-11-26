@@ -531,7 +531,7 @@ module.exports = [
     path: 'demo&view=popup', viewports: ['1280', '390'],
     run: async ({ page, expect }) => {
       const line = page.locator('p.small', { hasText: 'Since version 6' }).first();
-      expect.equal((await line.innerText()).replace(/\s+/g, ' ').trim(), 'Since version 6 · 1 sentence changed · You must read version 7 by May 1, 2027', 'popup since line');
+      expect.equal((await line.innerText()).replace(/\s+/g, ' ').trim(), 'Since version 6 · 1 sentence changed · Read by 1 May 2027', 'popup since line');
       expect.equal(await line.locator('a').innerText(), '1 sentence changed', 'link in the since line');
     },
   },

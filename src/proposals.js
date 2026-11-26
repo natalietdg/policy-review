@@ -515,7 +515,7 @@ export function inForce(proposals) {
   const last = proposals.filter((p) => p.merged).sort((a, b) => b.merged.version - a.merged.version)[0];
   if (!last) return null;
   const { approved } = reviewState(last);
-  return { version: last.merged.version, title: last.title, effectiveDate: last.effectiveDate, approvals: approved.map((r) => signoff(last, r)) };
+  return { version: last.merged.version, title: last.title, effectiveDate: last.effectiveDate, proposedBy: last.author, proposedById: last.authorId, approvals: approved.map((r) => signoff(last, r)) };
 }
 // One sign-off as the record keeps it: the reviewer's role, the account that pressed, and whom they pressed for.
 function signoff(proposal, r) {

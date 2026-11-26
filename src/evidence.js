@@ -18,6 +18,16 @@ export function previousQuarter(now) {
   return { label: `Q${q} ${year}`, from: `${year}-${pad(startMonth + 1)}-01`, to: `${year}-${pad(startMonth + 3)}-${pad(lastDay)}` };
 }
 
+// This quarter from its first day to today, for a pack saved on demand before the quarter ends.
+export function quarterSoFar(now) {
+  const d = new Date(now);
+  const year = d.getUTCFullYear();
+  const startMonth = Math.floor(d.getUTCMonth() / 3) * 3;
+  const day = now.slice(0, 10);
+  const short = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return { label: `Q${startMonth / 3 + 1} ${year} to ${short}`, from: `${year}-${String(startMonth + 1).padStart(2, '0')}-01`, to: day };
+}
+
 const signer = (a, self = false) => `${a.name}${a.for ? ` for ${a.for}` : ''}${a.role ? ` (${a.role})` : ''}${self ? ' · self-approved' : ''}${a.via === 'slack' ? ' · from Slack' : ''}${a.signature ? ` · signed with ${a.signature.method}: ${a.signature.intent}` : ''}`;
 // Every event on one page, one row each: [type, page, version, proposal, title, detail, person, at, state].
 function pageRows({ title, receipts = [], proposals = [], snapshots = [], audienceLog = [], outside = [] }) {
@@ -40,7 +50,7 @@ const earlierNote = (pages) => { const n = pages.reduce((k, pg) => k + (pg.chain
 const quote = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 // The pack for one quarter: rows dated inside it, a body in the same CSV shape the board downloads, and a cover line
 // carrying the SHA-256 of that body, so a copy taken from the page can be checked against it.
-export function evidencePack({ quarter, generatedAt, pages }) {
+export function evidencePack({ quarter, generatedAt, pages, savedBy = null }) {
   const inQuarter = (at) => { const day = String(at ?? '').slice(0, 10); return day >= quarter.from && day <= quarter.to; };
   const rows = pages.flatMap((pg) => pageRows(pg).filter((r) => inQuarter(r[7])).map((r) => [...r, pg.controlId ?? '']));
   const body = [PACK_HEAD, ...rows].map((r) => r.map(quote).join(',')).join('\n');
@@ -49,7 +59,7 @@ export function evidencePack({ quarter, generatedAt, pages }) {
   const broken = pages.filter((pg) => pg.chain && !pg.chain.ok);
   const unread = pages.filter((pg) => !pg.chain).length;
   const chainLine = broken.length ? `chain BROKEN: ${broken.map((pg) => `${pg.title} at record ${pg.chain.brokenAt} of ${pg.chain.count}`).join('; ')}` : `chain verified · ${pages.reduce((n, pg) => n + (pg.chain?.count ?? 0), 0)} records${earlierNote(pages)}${unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : ''}`;
-  const cover = `# Evidence pack · ${quarter.label} · ${pages.length} page${pages.length === 1 ? '' : 's'} · period ${quarter.from} to ${quarter.to} · generated ${generatedAt} by Policy Approvals (scheduled) · ${rows.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${chainLine} · SHA-256 of the rows below: ${sha}`;
+  const cover = `# Evidence pack · ${quarter.label} · ${pages.length} page${pages.length === 1 ? '' : 's'} · period ${quarter.from} to ${quarter.to} · generated ${generatedAt} by ${savedBy ? `${savedBy} via Policy Approvals` : 'Policy Approvals (scheduled)'} · ${rows.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${chainLine} · SHA-256 of the rows below: ${sha}`;
   return { rows, body, cover, sha };
 }
 

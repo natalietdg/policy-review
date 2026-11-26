@@ -44,7 +44,7 @@ const reviewerFor = (p: Proposal, accountId: string): { reviewer: Reviewer; dele
 const questions = questionsUntyped as (p: Proposal) => { index: number; by: Reviewer; question: string; answer: Answer | null }[];
 const moneyChanges = moneyChangesUntyped as (changes: Change[]) => { from: string | null; to: string; pct: number | null }[];
 const publishCalendar = publishCalendarUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[]) => CalendarRow[];
-const selfApproved = selfApprovedUntyped as (r: Receipt, a: Signoff) => boolean;
+const selfApproved = selfApprovedUntyped as (r: { proposedBy?: string; proposedById?: string }, a: Signoff) => boolean;
 const reviewState = reviewStateUntyped as (p: Proposal) => { approved: Reviewer[]; pending: Reviewer[]; ready: boolean };
 const blame = blameUntyped as (receipts: Receipt[], text: string) => Receipt | null;
 const queueFor = queueForUntyped as (proposals: Proposal[]) => QueueItem[];
@@ -100,7 +100,7 @@ interface Ack { name: string; version: number; at: string; history?: { version: 
 interface Person { accountId: string; name: string }
 interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
 // The version in force and the sign-offs that put it there; null when the page has no merge on record.
-interface InForce { version: number; approvals: Signoff[]; effectiveDate: string | null; title: string }
+interface InForce { version: number; approvals: Signoff[]; effectiveDate: string | null; title: string; proposedBy?: string; proposedById?: string }
 interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; jiraIssues?: string[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null; receiptsCheck?: { state: 'match' | 'mismatch' | 'missing' | 'unknown' | 'none'; differing: string[] } | null; controlId?: string | null; audienceGroups?: Group[]; lock?: { on: boolean; locked: boolean; error: string | null }; signing?: { required: boolean; state: 'none' | 'active' | 'expired'; expires: string | null } }
 // A page version written outside a proposal: no receipt, no sign-offs, so the board says so.
 interface Outside { version: number; by: string; at: string; message?: string }
@@ -172,6 +172,8 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 const when = (iso: string | null): string => { if (!iso) return ''; return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
 const isFuture = (date: string | null): boolean => Boolean(date && date > new Date().toISOString().slice(0, 10));
 const longDate = (iso: string | null): string => { if (!iso) return 'on publish'; return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }); };
+// The popup's date: "1 Oct 2026", short enough to sit before the names in the 328px frame.
+const shortDate = (iso: string | null): string => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'on publish');
 const daysSince = (iso: string): number => Math.floor((Date.now() - Date.parse(iso)) / 86400000);
 // A button whose action is still running is disabled, so a double click never sends the action twice.
 const button = (text: string, onClick: () => void | Promise<void>, className = 'button'): HTMLButtonElement => { const b = el('button', className, text); b.type = 'button'; const icon = ({ '×': 'Remove', '‹': 'Previous sentence', '›': 'Next sentence' } as Record<string, string>)[text]; if (icon) b.setAttribute('aria-label', icon); b.addEventListener('click', () => { if (b.dataset.busy) return; const r = onClick(); if (r instanceof Promise) { b.dataset.busy = '1'; b.disabled = true; void r.finally(() => { delete b.dataset.busy; b.disabled = false; }); } }); return b; };
@@ -315,17 +317,16 @@ const fetchSideFacts = (id: string): Promise<SideFacts> => Promise.all([
   invoke('chain', { pageId: id }).then((x) => x as ChainCheck, () => null),
   invoke('receiptsProperty', { pageId: id }).then((x) => x as Data['receiptsCheck'], () => null),
 ]).then(([outside, status, chain, receipts]) => ({ outside, status, chain, receipts }));
-async function applySideFacts(side: SideFacts): Promise<void> {
+function applySideFacts(side: SideFacts): void {
   if (!data) return;
   integrity = [...side.outside].sort((a, b) => b.version - a.version);
   chainCheck = side.chain;
   data.receiptsCheck = side.receipts;
   draftStatus = side.status && typeof side.status.stale === 'boolean' ? { stale: side.status.stale, basedOnVersion: side.status.basedOnVersion ?? 0, changes: side.status.changes ?? 0 } : null;
-  if (data.inForce === undefined) data.inForce = await invoke('inForce', { pageId }).then((r) => (r as { inForce?: InForce | null }).inForce ?? null, () => null);
 }
 async function loadSideFacts(): Promise<void> {
   if (demo() || !data) return;
-  await applySideFacts(await fetchSideFacts(pageId));
+  applySideFacts(await fetchSideFacts(pageId));
 }
 
 async function load(): Promise<void> {
@@ -401,6 +402,9 @@ async function hostLinkTarget(): Promise<{ page: string | null; change: string |
 }
 // The board: every page with proposals on the left, the chosen page in the middle, its rail on the right.
 async function loadBoard(): Promise<void> {
+  // A link that names the page starts its read alongside the page list: the two used to run one after the other.
+  const named = linkTarget(new URLSearchParams(location.search)).page;
+  const early = named ? { page: invoke('page', { pageId: named }) as Promise<Data>, side: fetchSideFacts(named) } : undefined;
   const [result, wanted] = await Promise.all([invoke('pages') as Promise<{ pages: PageRow[]; report?: ReportRow[]; calendar?: CalendarRow[]; sent?: SentRow[]; last: string | null; dueResults?: DueItem[] }>, hostLinkTarget()]);
   pagesList = result.pages; report = result.report ?? []; calendar = result.calendar ?? []; sent = result.sent ?? []; dueItems = result.dueResults ?? [];
   if (wanted.page) result.last = wanted.page;
@@ -408,7 +412,7 @@ async function loadBoard(): Promise<void> {
   if (result.last && !pagesList.some((p) => p.pageId === result.last)) pagesList = [{ pageId: result.last, title: 'This page', open: 0, total: 0 }, ...pagesList];
   pageId = result.last ?? (pagesList[0]?.pageId ?? '');
   if (!pageId) { data = null; render(); return; }
-  await reload();
+  await reload(wanted.page === pageId ? early : undefined);
   const placeholder = pagesList.find((r) => r.pageId === pageId && r.title === 'This page');
   if (placeholder && data) placeholder.title = data.page.title;
   const open = (wanted.change ? data!.proposals.find((x) => x.id === wanted.change) : null) ?? data!.proposals.find(isOpen);
@@ -437,14 +441,20 @@ async function openBoard(): Promise<void> {
   await b.router.open(board); // a new tab: the page you were reading stays put
 }
 
-async function reload(): Promise<void> {
+async function reload(started?: { page: Promise<Data>; side: Promise<SideFacts> }): Promise<void> {
   if (demo()) { data = pageId === '1' ? DEMO : demoPage(pagesList.find((r) => r.pageId === pageId) ?? { pageId, title: `Page ${pageId}` }); refreshPageRow(); render(); return; }
   // The popup shows no integrity, draft or chain facts: one lean read instead of five calls.
   if (surface === 'popup') { data = (await invoke('page', { pageId, view: 'popup' })) as Data; render(); return; }
-  const [page, side] = await Promise.all([invoke('page', { pageId }) as Promise<Data>, fetchSideFacts(pageId)]);
-  data = page;
-  await applySideFacts(side);
+  // The page renders as soon as it is read; the history, draft and audit-chain checks fill in when they land.
+  const { page, side } = started ?? { page: invoke('page', { pageId }) as Promise<Data>, side: fetchSideFacts(pageId) };
+  const forPage = pageId;
+  data = await page;
+  integrity = []; chainCheck = null; draftStatus = null; // the last page's checks never show on this one
   refreshPageRow();
+  render();
+  const facts = await side;
+  if (pageId !== forPage) return; // moved on to another page meanwhile
+  applySideFacts(facts);
   render();
 }
 // The left list's row for this page and its rows in the report, recomputed from the page just read; other pages keep
@@ -490,7 +500,7 @@ function readReceipts(): HTMLElement {
   left.append(el('p', 'label', `Version ${v} is in force`));
   // The version's own receipt: the change that made it, who approved it, from when. A page with no merge says so.
   const f = data!.inForce;
-  if (f && f.version === v) left.append(rows([['Change', `“${f.title}”`], ['Approved by', f.approvals.map((a) => `${roleOf(a)} (${a.name}${a.for ? ` for ${a.for}` : ''}) · ${when(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}`).join(', ') || 'nobody on record'], ['Effective', longDate(f.effectiveDate)]]));
+  if (f && f.version === v) left.append(rows([['Change', `“${f.title}”`], ['Approved by', f.approvals.map((a) => `${roleOf(a)} (${a.name}${a.for ? ` for ${a.for}` : ''}) · ${when(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}${selfApproved(f, a) ? ' · self-approved' : ''}`).join(', ') || 'nobody on record'], ['Effective', longDate(f.effectiveDate)]]));
   else left.append(el('p', 'small', `Written before tracking · version ${v}`));
   // The viewer's own lines first: what moved since they last read, and whether they are on the list with a date.
   const since = sinceLastRead();
@@ -1414,6 +1424,11 @@ function exportBlock(): HTMLElement {
   const range = el('div', 'compose-actions'); range.append(labelled('From', from), labelled('To', to));
   const row = el('div', 'compose-actions');
   row.append(button(`Download evidence pack · ${periodLabel()}`, () => downloadEvidencePack()), button('Download CSV', downloadRegister, 'link'), button(`All pages · ${pagesList.length}`, () => downloadRegisterAll(), 'link'));
+  // The scheduled pack page waits for the quarter to end; an editor saves this quarter so far as a page now.
+  if (data!.canEdit !== false) row.append(button('Save quarter so far as a page', async () => {
+    const res = demo() ? { label: 'Q4 2026 to today', rows: 12 } : (await invoke('savePackSoFar', { pageId })) as { error?: string; label?: string; rows?: number };
+    say(res.error ?? `Evidence pack ${res.label} saved as a page in this space · ${res.rows} rows`); render();
+  }, 'link'));
   block.append(range, row);
   if (said?.text.startsWith('Downloaded') && said.key === screenKey()) block.append(el('p', 'small ok', `✓ ${said.text}`)); // said where the button is, not only at the page top
   // The control this page evidences (SOC 2 CC5.3, ISO 27001 A.5.1): one column on every register and pack row.
@@ -2339,6 +2354,8 @@ function peoplePicker(label: string, placeholder: string, onPick: (u: { accountI
 }
 // The editor, in a new tab; the board re-reads the draft when this tab is seen again.
 const openEditor = (): void => { if (demo() || !data) return; const id = data.page.id; void (async () => { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`${siteUrl}/wiki/pages/resumedraft.action?draftId=${id}`); })(); };
+// The popup's Must read line: the due date first and short, so the frame never cuts it.
+const popupMustReadLine = (): string => (!data?.review ? 'Must read' : mustReadOverdue() ? `Read overdue since ${shortDate(data.review.dueDate)}` : `Read by ${shortDate(data.review.dueDate)}`);
 // The byline popup: where this page's proposals stand, and the way to the board.
 function popupView(): HTMLElement[] {
   document.body.classList.add('popup');
@@ -2348,7 +2365,7 @@ function popupView(): HTMLElement[] {
   // First line: what is in force and who signed it, from the last merge; without one, the version alone.
   const f = data!.inForce;
   const inForce = el('p', 'in-force', f && f.version === v
-    ? `Version ${v} · approved by ${f.approvals.map((a) => `${a.role} (${a.name})`).join(', ') || 'nobody on record'} · effective ${longDate(f.effectiveDate)}`
+    ? `Version ${v} · effective ${shortDate(f.effectiveDate)} · ${f.approvals.map((a) => `${a.role} (${a.name}${selfApproved(f, a) ? ', self-approved' : ''})`).join(', ') || 'approved by nobody on record'}`
     : `Version ${v} in force`);
   const since = sinceLastRead();
   const listedHere = effectiveAudience(data!.audience ?? [], data!.audienceGroups ?? []).some((a) => a.accountId === data!.me.accountId) && (data!.acks ?? {})[data!.me.accountId]?.version !== data!.page.version;
@@ -2356,7 +2373,7 @@ function popupView(): HTMLElement[] {
   if (since || listedHere) {
     sinceLine = el('p', 'small');
     if (since) { const go = el('a', undefined, `${changeCount(since.receipts.length)} changed`); go.href = '#'; go.addEventListener('click', (e) => { e.preventDefault(); void openBoard(); }); sinceLine.append(document.createTextNode(`Since version ${since.version} · `), go); }
-    if (listedHere) sinceLine.append(document.createTextNode(`${since ? ' · ' : ''}${mustReadLine(data!.page.version)}`));
+    if (listedHere) sinceLine.append(document.createTextNode(`${since ? ' · ' : ''}${popupMustReadLine()}`));
   }
   const row = el('div', 'popup-row');
   const ackNow = async (): Promise<void> => { await act('ack', { version: v }, () => { ackLocal(v); }); render(); };

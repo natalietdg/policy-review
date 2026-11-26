@@ -12,7 +12,7 @@ import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ER
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
 import { canonicalJson, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
 import { headline, names, who } from './delivery.js';
-import { evidencePack, packStorage, previousQuarter } from './evidence.js';
+import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { appendChain, chainState } from './chain.js';
 import { channelSettings, commentAll, tellReadersAtPublish, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
@@ -280,10 +280,9 @@ resolver.define('pairSlack', async ({ payload }) => {
 // The board's left column: every page with proposals, from storage keys, with its title and open count.
 // Pages with a Must read list and no change yet are on the board too, with how many still have to read.
 resolver.define('pages', async () => {
-  const results = await queryAll('proposals:');
+  const [results, audiencePages, me] = await Promise.all([queryAll('proposals:'), readList(AUDIENCE_PAGES), currentUser()]); // independent reads, at once
   const withChanges = new Map(results.map(({ key, value }) => [key.slice('proposals:'.length), Array.isArray(value) ? value : []]));
-  const ids = [...new Set([...withChanges.keys(), ...(await readList(AUDIENCE_PAGES))])];
-  const me = await currentUser();
+  const ids = [...new Set([...withChanges.keys(), ...audiencePages])];
   // Read while the pages load. The empty catch only marks them handled meanwhile; the awaits below still throw.
   const lastP = kvs.get(`lastPage:${me.accountId}`), snapshotsP = queryAll('mustReadSnapshot:');
   lastP.catch(() => {}); snapshotsP.catch(() => {});
@@ -365,8 +364,8 @@ resolver.define('integrity', async ({ payload }) => {
   const { pageId } = payload;
   const [versions, receipts, proposals] = await Promise.all([pageVersions(pageId), readList(receiptsKey(pageId)), readList(proposalsKey(pageId))]);
   const outside = outsideVersions(versions, receipts, proposals);
-  const people = new Map();
-  for (const v of outside) if (!people.has(v.byId)) people.set(v.byId, await displayName(v.byId));
+  const authorIds = [...new Set(outside.map((v) => v.byId))];
+  const people = new Map(await Promise.all(authorIds.map(async (id) => [id, await displayName(id)]))); // one name lookup per author, at once
   return { outside: outside.map((v) => ({ ...v, by: people.get(v.byId) })) };
 });
 
@@ -1144,6 +1143,23 @@ export async function saveEvidencePacks(deadline = Date.now() + JOB_BUDGET_MS, n
   }
   if (complete) await kvs.set(pass, now);
 }
+// On demand, this quarter so far for the page's space: the scheduled pack waits for the quarter to end.
+export async function savePackSoFar(pageId, now = new Date().toISOString(), savedBy = null) {
+  const quarter = quarterSoFar(now);
+  const here = await readPage(pageId, api.asApp());
+  const ids = [...new Set([...(await queryAll('proposals:')).map(({ key }) => key.slice('proposals:'.length)), ...(await readList(AUDIENCE_PAGES))])];
+  const pages = (await Promise.all(ids.map((id) => readPage(id, api.asApp()).catch(() => null)))).filter((pg) => pg?.spaceId === here.spaceId);
+  const pack = evidencePack({ quarter, generatedAt: now, pages: await Promise.all(pages.map(packPage)), savedBy });
+  if (!pack.rows.length) return { error: `Nothing recorded in ${quarter.label} yet.` };
+  const res = await api.asApp().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId: here.spaceId, status: 'current', title: `Evidence pack ${quarter.label} · Policy Approvals`, body: { representation: 'storage', value: packStorage(pack) } }) });
+  if (!res.ok) return { error: res.status === 400 ? `A pack for ${quarter.label} is already saved in this space.` : `Confluence ${res.status} saving the pack.` };
+  return { pageId: String((await res.json()).id), label: quarter.label, rows: pack.rows.length };
+}
+resolver.define('savePackSoFar', async ({ payload }) => {
+  if (!(await canEditPage(payload.pageId))) return { error: 'Only someone who can edit this page saves its evidence pack.' };
+  const me = await currentUser();
+  return savePackSoFar(payload.pageId, new Date().toISOString(), me.displayName);
+});
 // What one page contributes to the pack: everything the app stored for it, its outside versions and its chain check.
 async function packPage(page) {
   const pageId = page.id;
