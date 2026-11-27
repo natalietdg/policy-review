@@ -37,6 +37,7 @@ function pageRows({ title, receipts = [], proposals = [], snapshots = [], audien
     for (const [id, a] of Object.entries(p.approvals ?? {})) rows.push(['approval', title, String(p.merged?.version ?? ''), p.id, p.title, `wording ${a.revision}${a.revision !== p.revision ? ' (earlier)' : ''}`, `${signer({ ...a, role: p.reviewers.find((r) => r.accountId === id)?.role }, (a.byId ?? id) === p.authorId)} · ${a.byId ?? id}`, a.at, p.merged ? 'published' : 'approved']);
     for (const [id, o] of Object.entries(p.objections ?? {})) rows.push(['objection', title, '', p.id, p.title, o.reason, `${o.name} (${o.role || 'approver'}) · ${id}`, o.at, 'objected']);
     if (p.withdrawn) rows.push(['withdrawn', title, '', p.id, p.title, p.withdrawn.reason ?? '', `${p.withdrawn.by} · ${p.withdrawn.byId}`, p.withdrawn.at, 'withdrawn']);
+    for (const r of p.reminders ?? []) rows.push(['reminder', title, '', p.id, p.title, `waiting ${r.days} days${r.commentId ? ` · page comment ${r.commentId}` : ''}`, `to ${r.to}`, r.at, 'reminded']);
     for (const c of p.cancelled ?? []) rows.push(['publish cancelled', title, '', p.id, p.title, `was to publish ${c.was}${c.reason ? ` · ${c.reason}` : ''}`, `${c.by} · ${c.byId}`, c.at, 'cancelled']);
   }
   // Must read as of each due date: the frozen verdict per person, dated by the due date.

@@ -15,6 +15,7 @@ import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { appendChain, chainState } from './chain.js';
+import { moneyMoves } from './money.js';
 import { approvalPage, EMAIL, linkProblem, newLink, newToken, stampOf, tokenHash } from './external.js';
 import { channelSettings, commentAll, tellReadersAtPublish, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -92,7 +93,9 @@ const SHOWN_CHANGES = 5;
 const approveBlocks = async (text, p) => {
   const hidden = Math.max(0, p.changes.length - SHOWN_CHANGES);
   const board = await boardLink(p.pageId, p.id);
+  const money = moneyMoves(p.changes); // an approver on a phone sees what the money does before the wording
   return [
+    ...(money.length ? [{ type: 'section', text: { type: 'mrkdwn', text: `*Money:* ${money.join(' · ')}` } }] : []),
     { type: 'section', text: { type: 'mrkdwn', text } },
     ...p.changes.slice(0, SHOWN_CHANGES).map((c) => ({ type: 'section', text: { type: 'mrkdwn', text: `• ${c.newText}${c.oldText ? `\n    _was: ${c.oldText}_` : ''}` } })),
     ...(hidden ? [{ type: 'section', text: { type: 'mrkdwn', text: `+${hidden} more · ${board ? `<${board}|Read all ${p.changes.length} on the board>` : `Read all ${p.changes.length} on the board`}` } }] : []),
@@ -1028,14 +1031,21 @@ async function remindProposal(p, page, client) {
     const posted = await postComment(p.pageId, `<p>${mention(p.authorId)} “${encode(p.title)}” · objection from ${encode(names(objected))} · ${days} days · your move${link}</p>`, client);
     if (!posted) return reminderFailed(p);
     await notify(`${await slackPage(p, page.title)} · “${p.title}” · reminder sent to ${p.author} · objection from ${names(objected)} · ${days} days`);
-    return { ...p, remindedAt: at, remindedCommentId: typeof posted === 'string' ? posted : null };
+    return remembered(p, { at, to: p.author, days, commentId: typeof posted === 'string' ? posted : null });
   }
   const standing = await standingFor(pending);
   const parts = pending.map((r) => { const left = reviewProgress(p, r.accountId).unreviewed; return `${mention(standing[r.accountId]?.accountId ?? r.accountId)} ${left} sentence${left === 1 ? '' : 's'} left for you`; });
   const posted = await postComment(p.pageId, `<p>“${encode(p.title)}” on “${encode(page.title)}” · ${days} days · ${parts.join(' · ')}${link}</p>`, client);
   if (!posted) return reminderFailed(p);
   await notify(`${await slackPage(p, page.title)} · “${p.title}” · reminder sent to ${names(pending)} · waiting ${days} days`);
-  return { ...p, remindedAt: at, remindedCommentId: typeof posted === 'string' ? posted : null };
+  return remembered(p, { at, to: names(pending), days, commentId: typeof posted === 'string' ? posted : null });
+}
+// Every reminder that landed goes on the page's audit chain and stays on the change (newest 20), so the evidence pack
+// can show each chase with the comment it posted, not only the last one.
+const REMINDERS_KEPT = 20;
+async function remembered(p, reminder) {
+  await record(p.pageId, { type: 'reminded', proposalId: p.id, revision: p.revision, to: reminder.to, days: reminder.days, commentId: reminder.commentId, by: 'Policy Approvals', at: reminder.at });
+  return { ...p, remindedAt: reminder.at, remindedCommentId: reminder.commentId, reminders: [reminder, ...(p.reminders ?? [])].slice(0, REMINDERS_KEPT) };
 }
 // The comment did not land: not marked reminded, so the next hourly run tries again; the failure is kept on the
 // change so the report says the chase is failing instead of looking silent.
