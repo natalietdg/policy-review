@@ -2464,7 +2464,8 @@ function popupView(): HTMLElement[] {
   // One line per open change, not one run-on line.
   const status = el('div', 'small');
   if (!open.length) status.append(el('p', undefined, queued ? `${queued} queued to publish · none waiting on anyone` : 'No open changes'));
-  for (const p of open) status.append(el('p', undefined, `“${p.title}” · ${p.author} · ${p.scheduled ? `effective ${longDate(p.scheduled.at)}` : reviewState(p).ready ? 'ready to publish' : `waiting on ${andList(reviewState(p).pending.map(roleOf))}`}`));
+  // State first: at 288px the end of the line is what gets cut, so only the title may run out; the author is on the board.
+  for (const p of open) status.append(el('p', undefined, `${p.scheduled ? `Effective ${longDate(p.scheduled.at)}` : reviewState(p).ready ? 'Ready to publish' : `Waiting on ${andList(reviewState(p).pending.map(roleOf))}`} · “${p.title}”`));
   // One line for the read receipt: the popup has a fixed height, so the full box lives on the board.
   const mine = (data!.acks ?? {})[data!.me.accountId];
   const ack = mine?.version === v ? el('p', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`) : listedHere ? null : button(`I’ve read version ${v}`, ackNow, 'link');

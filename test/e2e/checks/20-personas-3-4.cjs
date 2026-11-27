@@ -560,7 +560,7 @@ module.exports = [
     path: 'demo&view=popup', viewports: ALL,
     run: async ({ texts, expect }) => {
       const lines = await texts('div.small > p');
-      expect.equal(lines[0], '“Raise the support fee and require purchase orders” · Priya · waiting on Legal and HR', 'change line');
+      expect.equal(lines[0], 'Waiting on Legal and HR · “Raise the support fee and require purchase orders”', 'change line');
       expect.equal(lines[lines.length - 1], '1 Jira decision', 'Jira count on its own line');
     },
   },

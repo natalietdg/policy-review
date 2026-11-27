@@ -496,7 +496,7 @@ module.exports = [
       expect.includes(await text('.rail'), 'Waiting on Legal and HR', 'publish line');
       await page.goto(`${base}?demo&view=popup`); await page.waitForTimeout(300);
       const lines = (await page.evaluate(() => document.body.innerText)).split('\n').map((l) => l.trim());
-      expect.true(lines.includes('“Raise the support fee and require purchase orders” · Priya · waiting on Legal and HR'), `popup lines ${JSON.stringify(lines)}`);
+      expect.true(lines.includes('Waiting on Legal and HR · “Raise the support fee and require purchase orders”'), `popup lines ${JSON.stringify(lines)}`);
     },
   },
 

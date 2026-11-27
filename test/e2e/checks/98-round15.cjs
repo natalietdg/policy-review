@@ -42,3 +42,20 @@ module.exports.push(
     for (const x of seen) expect.true(x.bottom <= 112, `"${x.text}" ends at ${x.bottom}px`);
   } },
 );
+module.exports.push(
+  // Round 17 personas (Sam, Farah): an open change's line was cut before "waiting on"; the state now comes first and fits.
+  { name: 'round 17 · each open change in the popup says its state first, and the state fits in 288px', path: 'demo&view=popup', viewports: ['popup'], run: async ({ page, expect }) => {
+    await page.waitForSelector('.small > p', { timeout: 5000 }).catch(() => {});
+    const lines = await page.evaluate(() => [...document.querySelectorAll('.small > p')].filter((n) => n.textContent.includes('“')).map((n) => {
+      const text = n.textContent.trim();
+      const probe = document.createElement('span'); probe.textContent = text.split(' · “')[0]; probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:inherit';
+      n.append(probe); const stateWidth = probe.getBoundingClientRect().width; probe.remove();
+      return { text, stateWidth: Math.round(stateWidth), lineWidth: Math.round(n.clientWidth) };
+    }));
+    for (const l of lines) {
+      expect.true(/^(Waiting on|Ready to publish|Effective) /.test(l.text), `state first: "${l.text}"`);
+      expect.true(l.stateWidth <= l.lineWidth, `state fits: ${l.stateWidth}px of ${l.lineWidth}px in "${l.text}"`);
+    }
+    console.log(`     open-change lines in the popup: ${lines.length} ${JSON.stringify(lines.map((l) => l.text))}`);
+  } },
+);
