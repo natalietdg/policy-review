@@ -3,7 +3,7 @@
 export const state = { plain: {}, secrets: {}, pages: {}, versions: {}, comments: [], created: [], posts: [], properties: {}, me: { accountId: 'priya', displayName: 'Priya' } };
 
 export function reset() {
-  state.plain = {}; state.secrets = { channels: { slackUrl: 'https://hooks.slack.com/services/T/B/x', siteUrl: 'https://x.atlassian.net' } };
+  state.plain = {}; state.secrets = { channels: { slackUrl: 'https://hooks.slack.com/services/T/B/x', siteUrl: 'https://x.atlassian.net', homeUrl: 'https://x.atlassian.net/wiki/apps/a/b/board' } }; // a board link puts ?page=…&change= in comments
   state.pages = {}; state.versions = {}; state.commentsFail = false; state.comments = []; state.properties = {}; state.created = []; state.posts = [];
   state.me = { accountId: 'priya', displayName: 'Priya' };
 }
@@ -38,6 +38,9 @@ async function confluence(path, init = {}) {
   if (path.startsWith('/wiki/rest/api/user/current')) return json(200, state.me);
   if ((m = /^\/wiki\/rest\/api\/user\?accountId=(.+)$/.exec(path))) return json(200, { displayName: m[1] });
   if (path === '/wiki/api/v2/footer-comments' && method === 'POST' && state.commentsFail) return json(403, {});
+  // Confluence parses storage as XHTML: a bare & (not an entity) refuses the whole comment, as the live site does.
+  const BARE_AMP = /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/i;
+  if (path === '/wiki/api/v2/footer-comments' && method === 'POST' && BARE_AMP.test(body.body?.value ?? '')) return json(400, { errors: [{ title: 'Error parsing xhtml' }] });
   if (path === '/wiki/api/v2/footer-comments' && method === 'POST') { state.comments.push(body); return json(200, { id: String(state.comments.length) }); }
   if (path === '/wiki/api/v2/pages' && method === 'POST') {
     if (Object.values(state.pages).some((p) => p.spaceId === body.spaceId && p.title === body.title)) return json(400, { message: 'A page with this title already exists' });

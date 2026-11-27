@@ -160,7 +160,7 @@ async function standingFor(reviewers) {
 }
 // The board link that opens on one change: the page and the change ride in the query string.
 async function boardLink(pageId, proposalId) { const board = await homeUrl(); return board ? `${board}?page=${pageId}${proposalId ? `&change=${proposalId}` : ''}` : ''; }
-const linkTo = (url, text) => (url ? ` · <a href="${url}">${text}</a>` : '');
+const linkTo = (url, text) => (url ? ` · <a href="${encode(url).replace(/"/g, '&quot;')}">${text}</a>` : ''); // a raw & in ?page=…&change= makes Confluence refuse the whole comment
 
 // A display name for an account id; the id itself when the lookup fails, never a guess.
 async function displayName(accountId) {
