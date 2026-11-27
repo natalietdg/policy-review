@@ -143,10 +143,11 @@ export function moneyChanges(changes) {
   }
   return out;
 }
-// "RM 40 → RM 60 (+50%) · RM 90 new": the amounts that moved, the same words the board shows; otherwise a count.
+// "RM 40 → RM 60 (+50%) · RM 90 new": the amounts that moved, in the words the board shows; '' when none moved.
+export const moneyLine = (changes) => moneyChanges(changes).map((m) => (m.from ? `${m.from} → ${m.to}${m.pct === null ? '' : ` (${m.pct > 0 ? '+' : ''}${m.pct}%)`}` : `${m.to} new`)).join(' · ');
+// The amounts that moved, otherwise a count of changed sentences.
 export function whatChanged(changes) {
-  const money = moneyChanges(changes).map((m) => (m.from ? `${m.from} → ${m.to}${m.pct === null ? '' : ` (${m.pct > 0 ? '+' : ''}${m.pct}%)`}` : `${m.to} new`));
-  return money.length ? money.join(' · ') : `${changes.length} sentence${changes.length === 1 ? '' : 's'} changed`;
+  return moneyLine(changes) || `${changes.length} sentence${changes.length === 1 ? '' : 's'} changed`;
 }
 // Amounts the title names that no changed sentence carries, before or after: a title gone stale after a reword.
 export function titleAmountMismatch(proposal) {

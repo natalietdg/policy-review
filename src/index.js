@@ -10,12 +10,11 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
+import { canonicalJson, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { appendChain, chainState } from './chain.js';
-import { moneyMoves } from './money.js';
 import { approvalPage, EMAIL, linkProblem, newLink, newToken, stampOf, tokenHash } from './external.js';
 import { channelSettings, commentAll, tellReadersAtPublish, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
@@ -93,9 +92,9 @@ const SHOWN_CHANGES = 5;
 const approveBlocks = async (text, p) => {
   const hidden = Math.max(0, p.changes.length - SHOWN_CHANGES);
   const board = await boardLink(p.pageId, p.id);
-  const money = moneyMoves(p.changes); // an approver on a phone sees what the money does before the wording
+  const money = moneyLine(p.changes); // an approver on a phone sees what the money does before the wording
   return [
-    ...(money.length ? [{ type: 'section', text: { type: 'mrkdwn', text: `*Money:* ${money.join(' · ')}` } }] : []),
+    ...(money ? [{ type: 'section', text: { type: 'mrkdwn', text: `*Money:* ${money}` } }] : []),
     { type: 'section', text: { type: 'mrkdwn', text } },
     ...p.changes.slice(0, SHOWN_CHANGES).map((c) => ({ type: 'section', text: { type: 'mrkdwn', text: `• ${c.newText}${c.oldText ? `\n    _was: ${c.oldText}_` : ''}` } })),
     ...(hidden ? [{ type: 'section', text: { type: 'mrkdwn', text: `+${hidden} more · ${board ? `<${board}|Read all ${p.changes.length} on the board>` : `Read all ${p.changes.length} on the board`}` } }] : []),
@@ -179,7 +178,7 @@ async function postComment(pageId, value, client = api.asUser()) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ pageId, body: { representation: 'storage', value } }),
   });
-  if (!res.ok) return false;
+  if (!res.ok) { console.warn(`comment on page ${pageId} refused: ${res.status} ${(await res.text().catch(() => '')).slice(0, 300)}`); return false; }
   const created = await res.json().catch(() => ({}));
   return created.id ?? true; // the comment's id, so a reminder can point at the comment it posted
 }
