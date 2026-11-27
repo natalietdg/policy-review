@@ -267,7 +267,7 @@ export function waitingReport(pages, now, days = 7, standing = {}) {
       const waitingOn = objected.length
         ? [{ name: p.author, role: 'proposer', accountId: p.authorId, delegate: null }]
         : pending.map((r) => ({ name: r.name, role: r.role, accountId: r.accountId, delegate: delegateActive(standing[r.accountId], today) ? standing[r.accountId].accountId : null }));
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, authorId: p.authorId, pending: waitingOn, objectedBy: objected.map((r) => r.role || r.name), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null, reminderFailedAt: p.reminderFailedAt ?? null, amount: largestMoneyChange(p.changes), what: whatChanged(p.changes), authorMayApprove: !selfApprovalBlocked(p, p.authorId) });
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, authorId: p.authorId, pending: waitingOn, objectedBy: objected.map((r) => r.role || r.name), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null, remindedCommentId: p.remindedCommentId ?? null, reminderFailedAt: p.reminderFailedAt ?? null, amount: largestMoneyChange(p.changes), what: whatChanged(p.changes), authorMayApprove: !selfApprovalBlocked(p, p.authorId) });
     }
   }
   return rows.sort((a, b) => b.days - a.days);
@@ -530,7 +530,7 @@ export function inForce(proposals) {
   const last = proposals.filter((p) => p.merged).sort((a, b) => b.merged.version - a.merged.version)[0];
   if (!last) return null;
   const { approved } = reviewState(last);
-  return { version: last.merged.version, proposalId: last.id, title: last.title, effectiveDate: last.effectiveDate, proposedBy: last.author, proposedById: last.authorId, ...(last.reverts ? { reverts: last.reverts } : {}), approvals: approved.map((r) => signoff(last, r)) };
+  return { version: last.merged.version, proposalId: last.id, title: last.title, effectiveDate: last.effectiveDate, publishedAt: last.merged.at, proposedBy: last.author, proposedById: last.authorId, ...(last.reverts ? { reverts: last.reverts } : {}), approvals: approved.map((r) => signoff(last, r)) };
 }
 // One sign-off as the record keeps it: the reviewer's role, the account that pressed, and whom they pressed for.
 function signoff(proposal, r) {

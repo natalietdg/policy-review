@@ -1,7 +1,7 @@
 // Round 15 · remaining round-14 findings, 2026-11-26.
 // Every popup line that carries a date, and whether the frame cuts the date itself (names after it may end in an ellipsis).
 const datedLines = (page) => page.evaluate(() => [...document.querySelectorAll('.panel p')].flatMap((n) => {
-  const m = /\d{1,2} \w{3,9} \d{4}|\w+ \d{1,2}, \d{4}/.exec(n.textContent);
+  const m = /\d{1,2} \w{3,9} \d{4}|\w+ \d{1,2}, \d{4}|\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/.exec(n.textContent); // round 17: this year's dates print as \"1 Oct\"
   const text = n.firstChild?.nodeType === 3 ? n.firstChild : null;
   if (!m || !text || m.index + m[0].length > text.length) return [];
   const range = document.createRange(); range.setStart(text, m.index); range.setEnd(text, m.index + m[0].length);

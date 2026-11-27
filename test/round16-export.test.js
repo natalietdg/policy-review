@@ -46,7 +46,7 @@ describe('round 16 QA · the file names its page and says how to check it', () =
   it('a change with no effective date says when it went into force', () => {
     const r = approvedVersionRecord({ page, inForce: { ...inForce, effectiveDate: null }, receipts, readCount: 0, chain: null, sha256, generatedAt: '2026-11-26T12:00:00.000Z' });
     expect(r.subtitle).toBe('Version 8 · in force since 21 Nov 2026 · Confluence page 1');
-    expect(r.record.lines).toContain('To check: hash the text of version 8 of Confluence page 1, one block per line; it must equal the value above.');
+    expect(r.record.lines).toContain('To check: take the page text printed above, each paragraph, heading and table cell on its own line, and hash it with SHA-256; it must equal the value above.');
   });
 });
 

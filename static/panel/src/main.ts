@@ -73,7 +73,7 @@ const objectionText = objectionTextUntyped as (p: Proposal, accountId: string) =
 const objectionNotes = objectionNotesUntyped as (p: Proposal, accountId: string) => { index: number; verdict: 'no' | 'wording'; text: string }[];
 const waitingReport = waitingReportUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[], now: string, days?: number, standing?: Record<string, Delegate>) => ReportRow[];
 // One open change still waiting on someone, from the pages resolver; late after seven days.
-interface ReportRow { pageId: string; pageTitle: string; proposalId: string; title: string; author: string; authorId?: string; authorMayApprove?: boolean; pending: { name: string; role: string; accountId?: string; delegate?: string | null }[]; objectedBy?: string[]; since: string; days: number; late: boolean; remindedAt?: string | null; reminderFailedAt?: string | null; amount?: { text: string; delta: number } | null; what?: string }
+interface ReportRow { pageId: string; pageTitle: string; proposalId: string; title: string; author: string; authorId?: string; authorMayApprove?: boolean; pending: { name: string; role: string; accountId?: string; delegate?: string | null }[]; objectedBy?: string[]; since: string; days: number; late: boolean; remindedAt?: string | null; remindedCommentId?: string | null; reminderFailedAt?: string | null; amount?: { text: string; delta: number } | null; what?: string }
 import { blocksOf as blocksOfUntyped, diffBlocks as diffBlocksUntyped, withJiraKeys } from '../../../src/storage-text.js';
 const blocksOf = blocksOfUntyped as (storage: string) => Block[];
 const diffBlocks = diffBlocksUntyped as (before: Block[], after: Block[]) => Change[];
@@ -100,7 +100,7 @@ interface Ack { name: string; version: number; at: string; history?: { version: 
 interface Person { accountId: string; name: string }
 interface Decision { issueKey: string; commentId: string; text: string; by: string; at: string }
 // The version in force and the sign-offs that put it there; null when the page has no merge on record.
-interface InForce { version: number; proposalId?: string; approvals: Signoff[]; effectiveDate: string | null; title: string; proposedBy?: string; proposedById?: string; reverts?: Reverts }
+interface InForce { version: number; publishedAt?: string; proposalId?: string; approvals: Signoff[]; effectiveDate: string | null; title: string; proposedBy?: string; proposedById?: string; reverts?: Reverts }
 // What a revert undid: the version and change it swapped back.
 interface Reverts { proposalId: string; version: number; title: string }
 interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; jiraIssues?: string[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null; receiptsCheck?: { state: 'match' | 'mismatch' | 'missing' | 'unknown' | 'none'; differing: string[] } | null; controlId?: string | null; audienceGroups?: Group[]; lock?: { on: boolean; locked: boolean; error: string | null }; signing?: { required: boolean; state: 'none' | 'active' | 'expired'; expires: string | null } }
@@ -175,6 +175,8 @@ const when = (iso: string | null): string => { if (!iso) return ''; return new D
 const isFuture = (date: string | null): boolean => Boolean(date && date > new Date().toISOString().slice(0, 10));
 const longDate = (iso: string | null): string => { if (!iso) return 'on publish'; return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }); };
 // The popup's date: "1 Oct 2026", short enough to sit before the names in the 328px frame.
+// The popup's 288px line: "14 Nov", the year only when it is not this year.
+const dayMonth = (iso: string | null): string => { if (!iso) return 'on publish'; const d = new Date(iso); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
 const shortDate = (iso: string | null): string => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'on publish');
 const daysSince = (iso: string): number => Math.floor((Date.now() - Date.parse(iso)) / 86400000);
 // A button whose action is still running is disabled, so a double click never sends the action twice.
@@ -502,7 +504,7 @@ function readReceipts(): HTMLElement {
   left.append(el('p', 'label', `Version ${v} is in force`));
   // The version's own receipt: the change that made it, who approved it, from when. A page with no merge says so.
   const f = data!.inForce;
-  if (f && f.version === v) left.append(rows([['Change', `“${f.title}”`], ['Approved by', f.approvals.map((a) => `${roleOf(a)} (${a.name}${a.for ? ` for ${a.for}` : ''}) · ${when(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}${selfApproved(f, a) ? ' · self-approved' : ''}`).join(', ') || 'nobody on record'], ['Effective', longDate(f.effectiveDate)], ...(f.reverts ? [['Reverts', `version ${f.reverts.version} “${f.reverts.title}”`] as [string, string]] : [])]));
+  if (f && f.version === v) left.append(rows([['Change', `“${f.title}”`], ['Approved by', f.approvals.map((a) => `${roleOf(a)} (${a.name}${a.for ? ` for ${a.for}` : ''}) · ${when(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}${selfApproved(f, a) ? ' · self-approved' : ''}`).join(', ') || 'nobody on record'], ['Effective', f.effectiveDate ? longDate(f.effectiveDate) : f.publishedAt ? `${longDate(f.publishedAt)} · on publish` : 'on publish'], ...(f.reverts ? [['Reverts', `version ${f.reverts.version} “${f.reverts.title}”`] as [string, string]] : [])]));
   else left.append(el('p', 'small', `Written before tracking · version ${v}`));
   if (f && f.version === v) { const dl = el('p', 'small download-version'); dl.append(document.createTextNode('Download this version · '), button('Word', () => void downloadVersion('docx'), 'link'), document.createTextNode(' · '), button('PDF', () => void downloadVersion('pdf'), 'link')); left.append(dl); }
   if (f && f.version === v && f.proposalId && data!.canEdit !== false) left.append(revertBlock(f));
@@ -1348,9 +1350,11 @@ async function downloadSigned(p: Proposal, r: Reviewer): Promise<void> {
 async function downloadVersion(kind: 'docx' | 'pdf'): Promise<void> {
   const { approvedVersionRecord, recordDocx, recordPdf, versionText } = await import('../../../src/export.js');
   const page = data!.page;
-  const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(versionText(page.blocks))))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const keyed = blocksOf(withJiraKeys(page.storage)); // printed with issue keys; matched to receipts without, as stored
+  const shown = keyed.length === page.blocks.length ? keyed : page.blocks;
+  // The hash covers exactly the lines the file prints, so anyone can check the file against itself.
+  const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(versionText(shown))))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const readCount = Object.values(data!.acks ?? {}).filter((a) => a.version === page.version).length;
-  const shown = blocksOf(withJiraKeys(page.storage)); // printed with issue keys; hashed and matched without, as stored
   const record = approvedVersionRecord({ page, inForce: data!.inForce, receipts: data!.receipts, readCount, chain: chainLine(chainCheck), sha256, generatedAt: new Date().toISOString(), shown });
   const bytes = kind === 'docx' ? await recordDocx(record) : await recordPdf(record);
   const type = kind === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf';
@@ -2234,13 +2238,14 @@ function topBar(): HTMLElement {
 // Every open change across pages still waiting on someone, longest wait first; a row opens the change.
 // The report has inputs: mine only, a nudge per row, the publish calendar, and a CSV of what is on screen.
 // One nudge from a row: the pending approvers are mentioned on the page; once a day per change.
-function remindCell(r: { pageId: string; proposalId: string; remindedAt?: string | null; reminderFailedAt?: string | null }, names: string[]): HTMLElement { const td = el('td'); td.append(remindControl(r, names)); return td; }
-function remindControl(r: { pageId: string; proposalId: string; remindedAt?: string | null; reminderFailedAt?: string | null }, names: string[]): HTMLElement {
+function remindCell(r: { pageId: string; proposalId: string; remindedAt?: string | null; remindedCommentId?: string | null; reminderFailedAt?: string | null }, names: string[]): HTMLElement { const td = el('td'); td.append(remindControl(r, names)); return td; }
+function remindControl(r: { pageId: string; proposalId: string; remindedAt?: string | null; remindedCommentId?: string | null; reminderFailedAt?: string | null }, names: string[]): HTMLElement {
   const td = el('span', 'remind');
   if (r.reminderFailedAt && (!r.remindedAt || r.reminderFailedAt > r.remindedAt)) td.append(el('span', 'small error', `last chase failed ${when(r.reminderFailedAt)} · `));
   const today = r.remindedAt && Date.now() - Date.parse(r.remindedAt) < 86400000;
   // The last chase is always named, so a row never looks silent when it was chased, or chased when it was not.
-  if (r.remindedAt && !today) td.append(el('span', 'small muted', `last reminded ${when(r.remindedAt)} · `));
+  // The chase links to the comment it posted, so "last reminded" can be checked on the page.
+  if (r.remindedAt && !today) { const s = el('span', 'small muted'); if (r.remindedCommentId) { const a = el('a', undefined, `last reminded ${when(r.remindedAt)}`); a.href = `/wiki/pages/viewpage.action?pageId=${r.pageId}&focusedCommentId=${r.remindedCommentId}`; a.target = '_blank'; a.rel = 'noopener'; s.append(a); } else s.append(`last reminded ${when(r.remindedAt)} (comment not recorded)`); s.append(' · '); td.append(s); }
   td.append(today ? el('span', 'small muted', `reminded ${when(r.remindedAt!)}`) : button('Remind', async () => {
     if (demo()) { const at = new Date().toISOString(); for (const x of [...report, ...sent]) if (x.proposalId === r.proposalId) x.remindedAt = at; say(`Reminded ${andList(names) || 'the approvers'} · on the page`); render(); return; }
     const res = (await invoke('remind', { pageId: r.pageId, proposalId: r.proposalId })) as { error?: string; reminded?: string[] };
@@ -2438,7 +2443,7 @@ function popupView(): HTMLElement[] {
   // First line: what is in force and who signed it, from the last merge; without one, the version alone.
   const f = data!.inForce;
   const inForce = el('p', 'in-force', f && f.version === v
-    ? `Version ${v} · ${f.effectiveDate ? `effective ${shortDate(f.effectiveDate)}` : 'on publish'} · ${f.approvals.map((a) => (selfApproved(f, a) ? `${a.name} (self-approved)` : `${a.role} (${a.name})`)).join(', ') || 'approved by nobody on record'}` // 288px: a self-approval drops the role so the name and the flag both fit
+    ? `Version ${v} · ${dayMonth(f.effectiveDate ?? f.publishedAt ?? null)} · ${f.approvals.map((a) => (selfApproved(f, a) ? `${a.name} (self-approved)` : `${a.role} (${a.name})`)).join(', ') || 'approved by nobody on record'}` // 288px: a self-approval drops the role so the name and the flag both fit
     : `Version ${v} in force`);
   const since = sinceLastRead();
   const listedHere = effectiveAudience(data!.audience ?? [], data!.audienceGroups ?? []).some((a) => a.accountId === data!.me.accountId) && (data!.acks ?? {})[data!.me.accountId]?.version !== data!.page.version;

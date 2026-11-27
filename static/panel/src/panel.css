@@ -640,3 +640,6 @@ body.popup .panel > .small { min-width: 0; }
 .reword-confirm .reword-field { display: grid; gap: 2px; }
 .reword-confirm .reword-field input { width: 100%; box-sizing: border-box; }
 .reword-confirm .title-flag, .rail .title-flag { margin: 4px 0 0; }
+
+/* The popup frame is fixed; fitPopup drops lines to fit, so the frame itself never scrolls. */
+html:has(body.popup), body.popup { overflow: hidden; }

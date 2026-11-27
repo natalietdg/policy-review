@@ -173,5 +173,6 @@ describe('a failed reminder is not recorded as sent', () => {
     const sent = await handler.remind({ payload: { pageId: '1', proposalId: proposal.id } });
     expect(sent.error).toBeUndefined();
     expect(sent.proposal.remindedAt).toBeTruthy();
+    expect(sent.proposal.remindedCommentId).toBe(String(state.comments.length)); // round 17: the chase points at its comment
   });
 });

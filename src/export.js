@@ -16,7 +16,7 @@ const clean = (text) => text.replace(CONTROL, '');
 // The text the wording hash covers: every block of the version, one per line, in page order.
 export const versionText = (blocks) => blocks.map((b) => b.text).join('\n');
 
-// Everything both files print, decided once. `sha256` is the hex SHA-256 of versionText(page.blocks).
+// Everything both files print, decided once. `sha256` is the hex SHA-256 of versionText(shown): the printed lines.
 // `shown`: the same blocks read with Jira issue keys kept (the page's macros), printed instead of `page.blocks` when they line up.
 /** @param {{ page: any, inForce: any, receipts: any[], readCount: number, chain: string | null, sha256: string, generatedAt: string, shown?: any[] | null }} args */
 export function approvedVersionRecord({ page, inForce, receipts = [], readCount = 0, chain = null, sha256, generatedAt, shown = null }) {
@@ -48,7 +48,7 @@ export function approvedVersionRecord({ page, inForce, receipts = [], readCount 
         `Read and confirmed by ${readCount} ${readCount === 1 ? 'person' : 'people'}`,
         ...(chain ? [chain] : []),
         `Wording SHA-256: ${sha256}`,
-        `To check: hash the text of version ${page.version} of Confluence page ${page.id}, one block per line; it must equal the value above.`,
+        `To check: take the page text printed above, each paragraph, heading and table cell on its own line, and hash it with SHA-256; it must equal the value above.`,
         `Generated ${day(generatedAt)} by Policy Approvals for Confluence`,
       ],
       rows,

@@ -176,7 +176,9 @@ async function postComment(pageId, value, client = api.asUser()) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ pageId, body: { representation: 'storage', value } }),
   });
-  return res.ok;
+  if (!res.ok) return false;
+  const created = await res.json().catch(() => ({}));
+  return created.id ?? true; // the comment's id, so a reminder can point at the comment it posted
 }
 // A comment for an event nobody has to act on: posted only when the site asks for every event on the page.
 // Otherwise the event stays on the change's own record on the board.
@@ -192,7 +194,7 @@ export async function deliverOnce(key, pageId, value, client = api.asUser()) {
   if (!(await claimOnce(key))) return false;
   const ok = await postComment(pageId, value, client).catch(() => false);
   if (!ok) await kvs.delete(`delivered:${key}`);
-  return ok;
+  return Boolean(ok); // landed or not; the id is only kept for reminders
 }
 const eventKey = (p, event, extra = '') => `${p.pageId}:${p.id}:${event}:r${p.revision}${extra ? `:${extra}` : ''}`;
 const withHead = (head, line) => `${head}\n${line}`;
@@ -1023,15 +1025,17 @@ async function remindProposal(p, page, client) {
   const days = sentDays(p, at); // the same count as the report's Days column
   const link = linkTo(await boardLink(p.pageId, p.id), 'Open the change');
   if (objected.length && p.authorId && p.authorId !== 'rovo') {
-    if (!(await postComment(p.pageId, `<p>${mention(p.authorId)} “${encode(p.title)}” · objection from ${encode(names(objected))} · ${days} days · your move${link}</p>`, client))) return reminderFailed(p);
+    const posted = await postComment(p.pageId, `<p>${mention(p.authorId)} “${encode(p.title)}” · objection from ${encode(names(objected))} · ${days} days · your move${link}</p>`, client);
+    if (!posted) return reminderFailed(p);
     await notify(`${await slackPage(p, page.title)} · “${p.title}” · reminder sent to ${p.author} · objection from ${names(objected)} · ${days} days`);
-    return { ...p, remindedAt: at };
+    return { ...p, remindedAt: at, remindedCommentId: typeof posted === 'string' ? posted : null };
   }
   const standing = await standingFor(pending);
   const parts = pending.map((r) => { const left = reviewProgress(p, r.accountId).unreviewed; return `${mention(standing[r.accountId]?.accountId ?? r.accountId)} ${left} sentence${left === 1 ? '' : 's'} left for you`; });
-  if (!(await postComment(p.pageId, `<p>“${encode(p.title)}” on “${encode(page.title)}” · ${days} days · ${parts.join(' · ')}${link}</p>`, client))) return reminderFailed(p);
+  const posted = await postComment(p.pageId, `<p>“${encode(p.title)}” on “${encode(page.title)}” · ${days} days · ${parts.join(' · ')}${link}</p>`, client);
+  if (!posted) return reminderFailed(p);
   await notify(`${await slackPage(p, page.title)} · “${p.title}” · reminder sent to ${names(pending)} · waiting ${days} days`);
-  return { ...p, remindedAt: at };
+  return { ...p, remindedAt: at, remindedCommentId: typeof posted === 'string' ? posted : null };
 }
 // The comment did not land: not marked reminded, so the next hourly run tries again; the failure is kept on the
 // change so the report says the chase is failing instead of looking silent.
