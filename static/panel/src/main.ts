@@ -58,7 +58,7 @@ const addMonthsTo = addMonthsUntyped as (day: string, months: number) => string;
 const decisionsAfter = decisionsAfterUntyped as (d: Decision[], a: { version: number; versionAt?: string | null; check?: Data['decisionCheck'] }) => Decision[];
 const signedSentences = signedSentencesUntyped as (p: Proposal, accountId: string) => string | null;
 // The viewer's own live changes across pages; `stuck` says why one can never publish.
-interface SentRow { pageId: string; pageTitle: string; proposalId: string; title: string; state: string; stuck: string | null; publishesAt: string | null; since: string; sentAt?: string; remindable?: boolean; remindedAt?: string | null; staleTitle?: string[] }
+interface SentRow { pageId: string; pageTitle: string; proposalId: string; title: string; state: string; stuck: string | null; publishesAt: string | null; since: string; sentAt?: string; remindable?: boolean; remindedAt?: string | null; remindedCommentId?: string | null; staleTitle?: string[] }
 const sentBy = sentByUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[], accountId: string) => SentRow[];
 // One verdict on one sentence; a question is not a verdict.
 interface Verdict { verdict: 'ok' | 'no' | 'wording' | 'ask'; reason?: string; wording?: string; question?: string; used?: boolean; at: string }
@@ -2239,18 +2239,25 @@ function topBar(): HTMLElement {
 // The report has inputs: mine only, a nudge per row, the publish calendar, and a CSV of what is on screen.
 // One nudge from a row: the pending approvers are mentioned on the page; once a day per change.
 function remindCell(r: { pageId: string; proposalId: string; remindedAt?: string | null; remindedCommentId?: string | null; reminderFailedAt?: string | null }, names: string[]): HTMLElement { const td = el('td'); td.append(remindControl(r, names)); return td; }
+// "reminded 27 Nov" as a link to the comment the chase posted, so it can be checked on the page the same day.
+function remindedLabel(r: { pageId: string; remindedAt?: string | null; remindedCommentId?: string | null }, words: string): HTMLElement {
+  const s = el('span', 'small muted');
+  if (!r.remindedCommentId) { s.append(`${words} ${when(r.remindedAt!)} (comment not recorded)`); return s; }
+  const a = el('a', undefined, `${words} ${when(r.remindedAt!)}`); a.href = `/wiki/pages/viewpage.action?pageId=${r.pageId}&focusedCommentId=${r.remindedCommentId}`; a.target = '_blank'; a.rel = 'noopener';
+  s.append(a); return s;
+}
 function remindControl(r: { pageId: string; proposalId: string; remindedAt?: string | null; remindedCommentId?: string | null; reminderFailedAt?: string | null }, names: string[]): HTMLElement {
   const td = el('span', 'remind');
   if (r.reminderFailedAt && (!r.remindedAt || r.reminderFailedAt > r.remindedAt)) td.append(el('span', 'small error', `last chase failed ${when(r.reminderFailedAt)} · `));
   const today = r.remindedAt && Date.now() - Date.parse(r.remindedAt) < 86400000;
   // The last chase is always named, so a row never looks silent when it was chased, or chased when it was not.
   // The chase links to the comment it posted, so "last reminded" can be checked on the page.
-  if (r.remindedAt && !today) { const s = el('span', 'small muted'); if (r.remindedCommentId) { const a = el('a', undefined, `last reminded ${when(r.remindedAt)}`); a.href = `/wiki/pages/viewpage.action?pageId=${r.pageId}&focusedCommentId=${r.remindedCommentId}`; a.target = '_blank'; a.rel = 'noopener'; s.append(a); } else s.append(`last reminded ${when(r.remindedAt)} (comment not recorded)`); s.append(' · '); td.append(s); }
-  td.append(today ? el('span', 'small muted', `reminded ${when(r.remindedAt!)}`) : button('Remind', async () => {
-    if (demo()) { const at = new Date().toISOString(); for (const x of [...report, ...sent]) if (x.proposalId === r.proposalId) x.remindedAt = at; say(`Reminded ${andList(names) || 'the approvers'} · on the page`); render(); return; }
-    const res = (await invoke('remind', { pageId: r.pageId, proposalId: r.proposalId })) as { error?: string; reminded?: string[] };
+  if (r.remindedAt && !today) { const s = remindedLabel(r, 'last reminded'); s.append(' · '); td.append(s); }
+  td.append(today ? remindedLabel(r, 'reminded') : button('Remind', async () => {
+    if (demo()) { const at = new Date().toISOString(); for (const x of [...report, ...sent]) if (x.proposalId === r.proposalId) { x.remindedAt = at; x.remindedCommentId = 'demo'; } say(`Reminded ${andList(names) || 'the approvers'} · on the page`); render(); return; }
+    const res = (await invoke('remind', { pageId: r.pageId, proposalId: r.proposalId })) as { error?: string; reminded?: string[]; proposal?: { remindedCommentId?: string | null } };
     if (res.error) { td.querySelector('.remind-error')?.remove(); td.prepend(el('span', 'small error remind-error', `${res.error} `)); return; } // the button stays for another try
-    const at = new Date().toISOString(); for (const x of [...report, ...sent]) if (x.proposalId === r.proposalId) x.remindedAt = at;
+    const at = new Date().toISOString(); for (const x of [...report, ...sent]) if (x.proposalId === r.proposalId) { x.remindedAt = at; x.remindedCommentId = res.proposal?.remindedCommentId ?? null; }
     say(`Reminded ${andList(res.reminded ?? [])} · on the page`); render();
   }, 'link'));
   return td;
