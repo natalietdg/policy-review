@@ -83,7 +83,7 @@ module.exports = [
     name: 'fixes · round 1 · CFO · who decides has names and who named them',
     path: 'demo&mine',
     run: async ({ page, text, expect }) => {
-      expect.includes(await myApproval(page).innerText(), 'Legal (Lim Wei) and CFO (Mei Tan) decide', 'proposer block');
+      expect.includes(await myApproval(page).innerText(), 'You can’t approve your own change · replace yourself under Approvals · Legal (Lim Wei), CFO (Mei Tan) and your replacement decide', 'proposer block (round 22 · 9: one instruction)');
       expect.match(await text('.rail'), /Approvals · 1 of 3 · named by Dana Ong/i, 'approvals label');
     },
   },

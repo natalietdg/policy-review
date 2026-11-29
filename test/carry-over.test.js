@@ -21,7 +21,7 @@ describe('record approval from your old app', () => {
     expect(res.receipts).toHaveLength(2);
     expect(res.receipts[0]).toMatchObject({ version: 7, proposalId: null, newText: 'The support fee is RM 40 per seat a month.', approvedBy: [{ name: 'Aida', role: 'Head of Risk', at: '2025-03-03' }], carriedOver: { from: 'Comala Document Management', approvedOn: '2025-03-03', recordedBy: 'Priya' } });
     expect(res.receipts[0].carriedOver.storageSha).toMatch(/^[0-9a-f]{64}$/);
-    expect(carriedOverLine(res.receipts[0])).toMatch(/^Carried over from Comala Document Management · approved by Aida \(Head of Risk\) on 3 March 2025 · recorded by Priya on \d+ \w+ \d{4} · not approved in Policy$/);
+    expect(carriedOverLine(res.receipts[0])).toMatch(/^Carried over from Comala Document Management · approved by Head of Risk \(Aida\) on 3 March 2025 · recorded by Priya on \d+ \w+ \d{4} · not approved in Policy$/);
     const page = await handler.page({ payload: { pageId: '1' } });
     expect(page.receipts.map((r) => r.newText)).toEqual(['The support fee is RM 40 per seat a month.', 'Invoices are payable within 30 days.']);
   });

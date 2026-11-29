@@ -41,7 +41,7 @@ module.exports = [
   } },
   { name: 'round 11 · 5 · the Jira block counts issues and decisions apart', path: 'demo&current', run: async ({ page, text, expect }) => {
     expect.equal(await page.locator('.rail-block.jira .label').textContent(), 'Jira · 2 issues · 1 decision', 'label');
-    expect.equal((await page.locator('.rail-block.jira .jira-issues a').allInnerTexts()).join(','), 'PAY-512,PAY-530', 'issue links');
+    expect.equal((await page.locator('.rail-block.jira .jira-issues .key').allInnerTexts()).join(','), 'PAY-512,PAY-530', 'issue links');
   } },
   { name: 'round 11 · 6 · Waiting headers and Remind stay on one line, Amount says what moved', path: 'demo&report', viewports: ['1280', '768'], run: async ({ page, expect }) => {
     for (const label of ['Amount', 'Days']) expect.equal(await lines(page, `table.report th .th-sort:has-text("${label}")`), 1, `${label} header lines`);

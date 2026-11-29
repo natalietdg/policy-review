@@ -650,3 +650,9 @@ html[data-color-mode="dark"] { color-scheme: dark; } /* Confluence's own dark mo
 .carried-over .row-tag { flex-basis: 92px; white-space: nowrap; }
 .carried-over > p { margin: 6px 0 0; }
 .acks .download-version { margin-top: 6px; }
+/* Round 21/22 */
+.nowrap { white-space: nowrap; }
+.carried-over .old-record { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.carry-over-link { margin: 6px 0 0; text-align: left; }
+.carry-over-link .link { text-align: left; }
+:root[data-theme="dark"] .button.primary, :root[data-theme="dark"] .button.primary:hover { color: #161c2a; } /* dark text on the light blue: white on it fails contrast */

@@ -16,7 +16,7 @@ module.exports = [
     await click(`${FORM} button:has-text("Record as carried over")`);
     const line = await text(`${ACKS} .carried-over`);
     expect.match(line, /Approved in\s*Comala Document Management/i, 'where');
-    expect.match(line, /Approved by\s*Head of Risk \(Farah Lim\) · 3 Mar 2025/i, 'who and when');
+    expect.match(line, /Approved by\s*Head of Risk \(Farah Lim\) · Mar 3, 2025/i, 'who and when');
     expect.includes(line, 'Not approved in Policy', 'not seen by Policy');
     expect.excludes(await text(ACKS), 'Record approval from your old app', 'once only');
     expect.excludes(await text(ACKS), 'sentences changed', 'a carry-over changes no sentences');

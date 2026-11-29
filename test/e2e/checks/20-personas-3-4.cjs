@@ -152,7 +152,7 @@ module.exports = [
     name: `${R3}auditor · the proposer who is also an approver is told it can't publish`,
     path: 'demo&mine', viewports: ALL,
     run: async ({ text, expect }) => {
-      expect.equal(await text('.rail-block.status .cannot'), 'Can’t publish · you are an approver on it · withdraw and resend without you', 'status line');
+      expect.equal(await text('.rail-block.status .cannot'), 'Can’t publish · you are an approver on it · replace yourself under Approvals', 'status line');
     },
   },
 
@@ -568,7 +568,7 @@ module.exports = [
     name: `${R3}reader · a Jira decision after this version is flagged on Current`,
     path: 'demo&current', viewports: ALL,
     run: async ({ text, expect }) => {
-      expect.includes(await text('.decision-flag'), 'Decided in PAY-512 after this version · Nov 4, 2026 ›', 'decision line');
+      expect.includes(await text('.decision-flag'), 'Decided in PAY-512 after this version · Nov 4, 2026', 'decision line');
     },
   },
   {

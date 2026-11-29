@@ -10,7 +10,8 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
   effectiveDate: effectiveDate ?? null,
   revision: 1,
   approvals: {}, // accountId -> { name, revision, at }
-  objections: {}, // accountId -> { name, role, reason, at }: a reviewer's no, which holds the merge until withdrawn
+  objections: {}, // accountId -> { name, role, reason, at, revision }: a reviewer's no, which holds the merge until withdrawn
+  pastObjections: [], // [{ accountId, name, role, reason, at, revision, ended: 'reworded'|'withdrawn'|'approved', endedAt }]
   held, // true for AI drafts: never merges until a person edits or approves it
   verdicts: {}, // accountId -> { revision, sentences: { [changeIndex]: { verdict: 'ok'|'no'|'wording'|'ask', reason?, wording?, question?, used?, at } } }
   answers: {}, // changeIndex -> { text, by, byId, at }: the proposer's reply to the question on that sentence
@@ -34,11 +35,15 @@ export const isOpen = (proposal) => !proposal.merged && !proposal.withdrawn;
 // Editing the wording makes a new revision. Approvals stay on the record, pinned to the revision they were given for,
 // so the rail can say "approved revision 1, not this one"; objections were about the old wording and are cleared.
 // A reword may also restate the title and reason; the ones it replaced stay in the history entry.
+// A cleared objection moves to pastObjections, and a stopped publish to cancelled, so the register still lists both.
 export function revise(proposal, changes, at, { title = proposal.title, reason = proposal.reason } = {}) {
   const revision = proposal.revision + 1;
   const history = [...(proposal.history ?? []), { revision: proposal.revision, changes: proposal.changes, title: proposal.title, reason: proposal.reason ?? '', at: proposal.revisedAt ?? proposal.createdAt }];
-  return { ...proposal, title, reason, changes, revision, history, objections: {}, held: false, revisedAt: at, verdicts: creditUsedWordings(proposal, changes, carryVerdicts(proposal, changes, revision), at) };
+  const pastObjections = [...(proposal.pastObjections ?? []), ...Object.entries(proposal.objections ?? {}).map(([id, o]) => endedObjection(proposal, id, o, 'reworded', at))];
+  const stopped = proposal.scheduled?.error ? [{ at, by: proposal.author, byId: proposal.authorId, was: proposal.scheduled.at, reason: `publish stopped: ${proposal.scheduled.error} · reworded` }] : [];
+  return { ...proposal, title, reason, changes, revision, history, objections: {}, pastObjections, scheduled: null, cancelled: [...(proposal.cancelled ?? []), ...stopped], held: false, revisedAt: at, verdicts: creditUsedWordings(proposal, changes, carryVerdicts(proposal, changes, revision), at) };
 }
+const endedObjection = (proposal, accountId, o, ended, endedAt) => ({ accountId, name: o.name, role: o.role ?? '', reason: o.reason, at: o.at, revision: o.revision ?? proposal.revision, ended, endedAt });
 // A suggested wording taken verbatim is that reviewer's tick: the sentence now reads exactly what they asked for.
 function creditUsedWordings(proposal, changes, verdicts, at) {
   const out = { ...verdicts };
@@ -221,22 +226,40 @@ export const objectionText = (proposal, accountId) => objectionNotes(proposal, a
 // Approving withdraws your own objection: the two are answers to the same question about this wording.
 // A delegate's press is recorded under the reviewer's slot, in the delegate's name, "for" the reviewer.
 export function approve(proposal, reviewer, at, by = null, signature = null) {
-  const objections = { ...(proposal.objections ?? {}) };
-  delete objections[reviewer.accountId];
+  const { objections, pastObjections } = withdrawObjection(proposal, reviewer.accountId, at, 'approved');
   const acting = by && by.accountId !== reviewer.accountId ? { name: by.name, byId: by.accountId, for: reviewer.name } : { name: reviewer.name, byId: reviewer.accountId };
-  return { ...proposal, objections, approvals: { ...proposal.approvals, [reviewer.accountId]: { ...acting, revision: proposal.revision, at, ...(signature?.intent ? { signature: { method: signature.method ?? 'signing code', intent: signature.intent } } : {}) } } };
+  return { ...proposal, objections, pastObjections, approvals: { ...proposal.approvals, [reviewer.accountId]: { ...acting, revision: proposal.revision, at, ...(signature?.intent ? { signature: { method: signature.method ?? 'signing code', intent: signature.intent } } : {}) } } };
 }
 
 export function object(proposal, reviewer, reason, at) {
   const approvals = { ...proposal.approvals };
   delete approvals[reviewer.accountId];
-  return { ...proposal, approvals, objections: { ...(proposal.objections ?? {}), [reviewer.accountId]: { name: reviewer.name, role: reviewer.role, reason, at } } };
+  return { ...proposal, approvals, objections: { ...(proposal.objections ?? {}), [reviewer.accountId]: { name: reviewer.name, role: reviewer.role, reason, at, revision: proposal.revision } } };
 }
 
-export function withdrawObjection(proposal, accountId) {
-  const objections = { ...(proposal.objections ?? {}) };
+// The objection leaves the live list and stays in pastObjections with how it ended.
+export function withdrawObjection(proposal, accountId, at = new Date().toISOString(), how = 'withdrawn') {
+  const o = proposal.objections?.[accountId];
+  if (!o) return { ...proposal, objections: { ...(proposal.objections ?? {}) }, pastObjections: proposal.pastObjections ?? [] };
+  const objections = { ...proposal.objections };
   delete objections[accountId];
-  return { ...proposal, objections };
+  return { ...proposal, objections, pastObjections: [...(proposal.pastObjections ?? []), endedObjection(proposal, accountId, o, how, at)] };
+}
+
+// Every event on one change that the register and the evidence pack list, in one shape, oldest first per kind:
+// proposed, each reword, every objection ever raised (with how it ended), the schedule, and outside approvals.
+const ENDED = { reworded: 'cleared by a reword', withdrawn: 'withdrawn', approved: 'withdrawn by approving' };
+export function changeEvents(p) {
+  const events = [{ type: 'proposed', at: p.createdAt, revision: 1, by: p.author, byId: p.authorId, detail: p.reason ?? '', state: '' }];
+  for (const h of p.history ?? []) {
+    const to = h.revision + 1;
+    events.push({ type: 'reworded', at: (p.history.find((x) => x.revision === to)?.at ?? p.revisedAt) || '', revision: to, by: p.author, byId: p.authorId, detail: `wording ${h.revision} → ${to}`, state: '' });
+  }
+  for (const o of p.pastObjections ?? []) events.push({ type: 'objection', at: o.at, revision: o.revision, by: o.name, byId: o.accountId, role: o.role, detail: o.reason, state: `${ENDED[o.ended] ?? o.ended} ${String(o.endedAt ?? '').slice(0, 10)}`.trim() });
+  for (const [id, o] of Object.entries(p.objections ?? {})) events.push({ type: 'objection', at: o.at, revision: o.revision ?? p.revision, by: o.name, byId: id, role: o.role, detail: o.reason, state: 'stands' });
+  if (p.scheduled) events.push({ type: 'scheduled', at: p.scheduled.since ?? '', revision: p.revision, by: p.scheduled.by, byId: p.scheduled.byId, detail: `to publish ${p.scheduled.at}`, state: p.scheduled.error ? `publish stopped: ${p.scheduled.error}` : 'scheduled' });
+  for (const x of p.externalApprovals ?? []) events.push({ type: 'outside approval', at: x.at, revision: x.revision, by: `${x.name} (${x.email})`, byId: '', detail: `through a one-time link ${x.sentBy} sent · SHA-256 of the wording ${x.sha256}`, state: x.revision === p.revision ? 'approved' : 'earlier wording' });
+  return events;
 }
 
 // The proposer may approve their own change only when nobody else is named: a one-person team, not a shortcut past others.
@@ -288,7 +311,7 @@ export function sentBy(pages, accountId) {
       const stuck = !p.scheduled && (selfSlot || objected.length > 0) ? (selfSlot ? 'you are an approver on it' : 'an objection stands') : null;
       // Remind is the same nudge the report gives: only while someone else still has to answer.
       const remindable = !p.scheduled && pending.length > 0 && !ready;
-      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, state, stuck, publishesAt: p.scheduled && !p.scheduled.error ? p.scheduled.at : null, effectiveDate: p.effectiveDate ?? null, needs: pending.filter((r) => r.accountId !== accountId).map((r) => r.role || r.name), needsMe: !selfSlot && pending.some((r) => r.accountId === accountId), selfSlot, objectedBy: objected.map((r) => r.role || r.name), since: p.revisedAt ?? p.createdAt, sentAt: p.createdAt, remindable, remindedAt: p.remindedAt ?? null, remindedCommentId: p.remindedCommentId ?? null, staleTitle: p.scheduled ? [] : titleAmountMismatch(p) }); // revise refuses a scheduled change, so no retitle to ask for
+      rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, state, stuck, publishesAt: p.scheduled && !p.scheduled.error ? p.scheduled.at : null, effectiveDate: p.effectiveDate ?? null, needs: pending.filter((r) => r.accountId !== accountId).map((r) => r.role || r.name), needsMe: !selfSlot && pending.some((r) => r.accountId === accountId), selfSlot, objectedBy: objected.map((r) => r.role || r.name), since: p.revisedAt ?? p.createdAt, sentAt: p.createdAt, remindable, remindedAt: p.remindedAt ?? null, remindedCommentId: p.remindedCommentId ?? null, staleTitle: isQueued(p) ? [] : titleAmountMismatch(p) }); // revise refuses a queued change, so no retitle to ask for
     }
   }
   return rows.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
@@ -298,7 +321,7 @@ export function sentBy(pages, accountId) {
 // date only once it is scheduled. `today` is a calendar date; dates are read as UTC days.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const fullDate = (d) => { const x = new Date(`${d}T00:00:00Z`); return `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}`; };
+export const fullDate = (d) => { const x = new Date(`${d}T00:00:00Z`); return `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}`; };
 const daysUntil = (d, today) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
 function dueWord(d, today, first) {
   const n = daysUntil(d, today);
@@ -761,9 +784,10 @@ export function carriedOverReceipts({ pageId, version, blocks, source, approvers
   }));
 }
 const isoDay = (d) => { const [y, m, day] = d.slice(0, 10).split('-').map(Number); return `${day} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1]} ${y}`; };
-// "Carried over from Comala Document Management · approved by Aida (Head of Risk) on 3 March 2025 · recorded by Ben on 29 November 2026 · not approved in Policy"
-export function carriedOverLine(r) {
+// "Carried over from Comala Document Management · approved by Head of Risk (Aida) on 3 March 2025 · recorded by Ben on 29 November 2026 · not approved in Policy"
+// `dayOf` turns the recorded time into a calendar day; the browser passes the viewer's local day.
+export function carriedOverLine(r, dayOf = (iso) => iso.slice(0, 10)) {
   const c = r.carriedOver;
-  const who = r.approvedBy.map((a) => (a.role ? `${a.name} (${a.role})` : a.name)).join(', ');
-  return `Carried over from ${c.from} · approved by ${who} on ${isoDay(c.approvedOn)} · recorded by ${c.recordedBy} on ${isoDay(c.recordedAt)} · not approved in Policy`;
+  const who = r.approvedBy.map((a) => (a.role ? `${a.role} (${a.name})` : a.name)).join(', ');
+  return `Carried over from ${c.from} · approved by ${who} on ${isoDay(c.approvedOn)} · recorded by ${c.recordedBy} on ${isoDay(dayOf(c.recordedAt))} · not approved in Policy`;
 }

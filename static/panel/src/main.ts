@@ -16,7 +16,7 @@ import { headline as headlineUntyped } from '../../../src/delivery.js';
 const headline = headlineUntyped as (event: string, p: { changes: Change[]; reviewers: Reviewer[]; approvals: Record<string, unknown>; objections: Record<string, unknown>; revision: number; effectiveDate: string | null; author?: string }) => string;
 import { statusLine as statusLineUntyped } from '../../../src/proposals.js';
 const statusLine = statusLineUntyped as (a: { toRead: { title: string; dueDate: string | null }[]; waiting: { days: number }[]; mine: SentRow[]; today: string }) => string[];
-import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped, waitsOn as waitsOnUntyped, titleAmountMismatch as titleAmountMismatchUntyped, chainLine as chainLineUntyped, selfApproved as selfApprovedUntyped, carriedOverLine as carriedOverLineUntyped, carriedOverReceipts as carriedOverReceiptsUntyped, carryOverError as carryOverErrorUntyped, CARRY_SOURCES } from '../../../src/proposals.js';
+import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped, waitsOn as waitsOnUntyped, titleAmountMismatch as titleAmountMismatchUntyped, chainLine as chainLineUntyped, selfApproved as selfApprovedUntyped, carriedOverLine as carriedOverLineUntyped, carriedOverReceipts as carriedOverReceiptsUntyped, carryOverError as carryOverErrorUntyped, changeEvents as changeEventsUntyped, withdrawObjection as withdrawObjectionUntyped, CARRY_SOURCES } from '../../../src/proposals.js';
 type Check = NonNullable<Data['receiptsCheck']>;
 const railWarnings = railWarningsUntyped as (a: { receiptsCheck: Data['receiptsCheck'] | undefined; outside: Outside[] }) => { receipts: string[] | null; outside: Outside[] };
 const receiptsCheckText = receiptsCheckTextUntyped as (c: Check) => string;
@@ -47,7 +47,9 @@ const publishCalendar = publishCalendarUntyped as (pages: { pageId: string; titl
 const selfApproved = selfApprovedUntyped as (r: { proposedBy?: string; proposedById?: string }, a: Signoff) => boolean;
 const reviewState = reviewStateUntyped as (p: Proposal) => { approved: Reviewer[]; pending: Reviewer[]; ready: boolean };
 const blame = blameUntyped as (receipts: Receipt[], text: string) => Receipt | null;
-const carriedOverLine = carriedOverLineUntyped as (r: Receipt) => string;
+const carriedOverLine = carriedOverLineUntyped as (r: Receipt, dayOf?: (iso: string) => string) => string;
+const changeEvents = changeEventsUntyped as (p: Proposal) => { type: string; at: string; revision: number; by: string; byId: string; role?: string; detail: string; state: string }[];
+const withdrawObjection = withdrawObjectionUntyped as (p: Proposal, accountId: string, at: string, how?: string) => Proposal;
 const carriedOverReceipts = carriedOverReceiptsUntyped as (a: { pageId: string; version: number; blocks: Block[]; source: string; approvers: Reviewer[]; approvedOn: string; link: string; by: string; byId: string; at: string; storageSha: string }) => Receipt[];
 const carryOverError = carryOverErrorUntyped as (a: { receipts: Receipt[]; proposals: Proposal[]; source: string; approvers: Reviewer[]; approvedOn: string; today: string }) => string | null;
 const queueFor = queueForUntyped as (proposals: Proposal[]) => QueueItem[];
@@ -89,7 +91,7 @@ interface Clash { proposalId: string; title: string; sentence: string; kept?: st
 // The page's publish queue, in the order the app will write it.
 interface QueueItem { proposalId: string; title: string; effectiveDate: string; position: number }
 interface Approval { name: string; revision: number; at: string; via?: string; byId?: string; for?: string; signature?: { method: string; intent: string } }
-interface Proposal { externalApprovals?: OutsideStamp[]; id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string; reason?: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; reverts?: Reverts; withdrawn?: { at: string; by: string; byId: string; reason?: string } | null; required?: Reviewer[] }
+interface Proposal { externalApprovals?: OutsideStamp[]; id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string; revision?: number }>; pastObjections?: { accountId: string; name: string; role: string; reason: string; at: string; revision: number; ended: string; endedAt: string }[]; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string; reason?: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; reverts?: Reverts; withdrawn?: { at: string; by: string; byId: string; reason?: string } | null; required?: Reviewer[] }
 interface Signoff { name: string; role: string; at: string; via?: string; accountId?: string; for?: string; signature?: { method: string; intent: string } }
 interface CarriedOver { from: string; approvedOn: string; link: string; recordedBy: string; recordedAt: string; storageSha: string }
 interface Receipt { id: string; proposalId: string | null; carriedOver?: CarriedOver; version: number; oldText: string | null; newText: string; proposedBy: string; proposedById?: string; approvedBy: Signoff[]; mergedBy: string; mergedById?: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string; reviewedBy?: { name: string; role: string; at: string }[]; revision?: number }
@@ -182,6 +184,10 @@ const longDate = (iso: string | null): string => { if (!iso) return 'on publish'
 // The popup's 288px line: "14 Nov", the year only when it is not this year.
 const dayMonth = (iso: string | null): string => { if (!iso) return 'on publish'; const d = new Date(iso); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
 const shortDate = (iso: string | null): string => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'on publish');
+// A stored time as the viewer's own calendar day (YYYY-MM-DD): before 8am in Kuala Lumpur, UTC is still yesterday.
+const localDayOf = (iso: string): string => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// A Jira key: a link to the site's issue, or plain text when the site is unknown (the demo), never a link to this host.
+const jiraKey = (key: string, text = key, query = '', className = 'key'): HTMLElement => { if (!siteUrl) return el('span', className, text); const a = el('a', className, text); a.href = `${siteUrl}/browse/${key}${query}`; a.target = '_blank'; a.rel = 'noopener'; return a; };
 const daysSince = (iso: string): number => Math.floor((Date.now() - Date.parse(iso)) / 86400000);
 // A button whose action is still running is disabled, so a double click never sends the action twice.
 const button = (text: string, onClick: () => void | Promise<void>, className = 'button'): HTMLButtonElement => { const b = el('button', className, text); b.type = 'button'; const icon = ({ '×': 'Remove', '‹': 'Previous sentence', '›': 'Next sentence' } as Record<string, string>)[text]; if (icon) b.setAttribute('aria-label', icon); b.addEventListener('click', () => { if (b.dataset.busy) return; const r = onClick(); if (r instanceof Promise) { b.dataset.busy = '1'; b.disabled = true; void r.finally(() => { delete b.dataset.busy; b.disabled = false; }); } }); return b; };
@@ -291,7 +297,7 @@ const DEMO_STATE_KEY = 'policy-review:demo-state';
 const demoProposals = (): Proposal[] => [...DEMO.proposals, ...DEMO_LEAVE];
 // Everything the demo did this session, per link: a reload or an interruption brings it back as it was.
 const demoStateKey = (): string => `${DEMO_STATE_KEY}:${location.search}`;
-function saveDemoState(): void { if (!demo()) return; try { sessionStorage.setItem(demoStateKey(), JSON.stringify({ proposals: DEMO.proposals, leave: DEMO_LEAVE, audience: DEMO.audience, review: DEMO.review, acks: DEMO.acks, audienceLog: DEMO.audienceLog, standing: DEMO.standing, myDelegate: DEMO.myDelegate, sentenceAcks: DEMO.sentenceAcks, usual: DEMO.usual, usualFrom: DEMO.usualFrom, required: DEMO.required, cycle: DEMO.cycle, periodic: DEMO.periodic, reviews: DEMO.reviews, decisionCheck: DEMO.decisionCheck, spaceUsual: DEMO_SPACE_USUAL })); } catch { /* storage blocked: the demo forgets on reload */ } }
+function saveDemoState(): void { if (!demo()) return; try { sessionStorage.setItem(demoStateKey(), JSON.stringify({ proposals: DEMO.proposals, receipts: DEMO.receipts, inForce: DEMO.inForce, leave: DEMO_LEAVE, audience: DEMO.audience, review: DEMO.review, acks: DEMO.acks, audienceLog: DEMO.audienceLog, standing: DEMO.standing, myDelegate: DEMO.myDelegate, sentenceAcks: DEMO.sentenceAcks, usual: DEMO.usual, usualFrom: DEMO.usualFrom, required: DEMO.required, cycle: DEMO.cycle, periodic: DEMO.periodic, reviews: DEMO.reviews, decisionCheck: DEMO.decisionCheck, spaceUsual: DEMO_SPACE_USUAL })); } catch { /* storage blocked: the demo forgets on reload */ } }
 function restoreDemoState(): void {
   try {
     const saved = JSON.parse(sessionStorage.getItem(demoStateKey()) ?? 'null') as (Partial<Data> & { leave: Proposal[]; spaceUsual: Reviewer[] }) | null;
@@ -347,7 +353,7 @@ async function load(): Promise<void> {
   if (theme) document.documentElement.dataset.theme = theme;
   if (params.has('demo')) {
     data = DEMO; pageId = '1'; demoMode = true;
-    if (params.has('fresh')) { DEMO.receipts = []; DEMO.proposals = DEMO.proposals.filter((p) => !p.merged); DEMO.inForce = null; } // a page with no Policy history yet
+    if (params.has('fresh')) { DEMO.receipts = []; DEMO.proposals = DEMO.proposals.filter((p) => !p.merged); DEMO.inForce = null; DEMO.cycle = null; DEMO.periodic = null; DEMO.reviews = []; } // a page with no Policy history yet
     if (params.get('view') === 'popup') { if (params.has('guest')) DEMO.me = { accountId: 'farah', displayName: 'Farah Lim' }; surface = 'popup'; render(); return; }
     // Every other demo link lands on the board; the old modal views are gone.
     surface = 'board'; pagesList = [{ pageId: '1', title: 'Service fee schedule', open: 1, queued: 2, total: 4, audience: 4, toRead: 3, dueDate: '2027-05-01' }, { pageId: '2', title: 'Leave policy', open: 2, total: 3 }, { pageId: '3', title: 'Travel policy', open: 0, total: 0, audience: 12, toRead: 5, meToRead: true, dueDate: '2026-12-01' }]; boardMode = { kind: 'proposal', id: '1-3' };
@@ -369,6 +375,8 @@ async function load(): Promise<void> {
     if (params.has('signing')) DEMO.signing = { required: true, state: 'none', expires: null };
     if (params.has('outside')) integrity = [{ version: 6, by: 'Sam Lee', at: '2026-08-01T09:00:00.000Z', message: 'Fixed a typo' }];
     if (params.has('mine')) { const p = DEMO.proposals[0]; p.authorId = DEMO.me.accountId; p.author = DEMO.me.displayName; p.stale = true; p.baseVersion = 6; delete p.verdicts?.dana; p.clashes = [{ proposalId: '1-5', title: 'Answer disputed invoices within 10 days', sentence: 'The support fee is RM 40 per seat a month.' }]; }
+    // ?demo&stopped: the viewer is Sam, whose 1 February publish stopped because the page moved under it.
+    if (params.has('stopped')) { DEMO.me = { accountId: 'sam', displayName: 'Sam Lee' }; const p = DEMO.proposals.find((x) => x.id === '1-6')!; p.scheduled = { ...p.scheduled!, error: 'The page moved to version 8 before the effective date and 1 sentence this change edits is no longer on it; reword it and approve again.' }; boardMode = { kind: 'proposal', id: '1-6' }; }
     restoreDemoState();
     report = waitingReport([{ pageId: '1', title: 'Service fee schedule', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], new Date().toISOString());
     calendar = publishCalendar([{ pageId: '1', title: 'Service fee schedule', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }]);
@@ -500,18 +508,27 @@ function ackLocal(v: number): void { const me = data!.me; const before = data!.a
 // A carried-over version laid out like an approved one: where, who and when, then the line that Policy did not see it.
 const carriedOverRows = (r: Receipt): HTMLElement => {
   const c = r.carriedOver!;
-  const box = rows([['Approved in', c.from], ['Approved by', `${r.approvedBy.map((a) => (a.role ? `${a.role} (${a.name})` : a.name)).join(', ')} · ${shortDate(c.approvedOn)}`], ['Recorded by', `${c.recordedBy} · ${shortDate(c.recordedAt)}`], ...(c.link ? [['Old record', c.link] as [string, string]] : [])]);
+  const keep = (text: string): HTMLElement => el('span', 'nowrap', text); // a name or a date never breaks across lines
+  const line = (...parts: (string | HTMLElement)[]): HTMLElement => { const span = el('span'); span.append(...parts); return span; };
+  const approvers = r.approvedBy.flatMap((a, k) => [...(k ? [', '] : []), keep(a.role ? `${a.role} (${a.name})` : a.name)]);
+  const box = rows([['Approved in', c.from], ['Approved by', line(...approvers, ' · ', keep(when(c.approvedOn)))], ['Recorded by', line(keep(c.recordedBy), ' · ', keep(when(c.recordedAt)))], ...(c.link ? [['Old record', oldRecordLink(c.link)] as [string, Node | string]] : [])]);
   box.classList.add('carried-over');
   box.append(el('p', 'small muted', 'Not approved in Policy'));
   return box;
+};
+// The old app's record: a link showing only its host when it is https, plain text otherwise; one line, ellipsised.
+const oldRecordLink = (link: string): HTMLElement => {
+  let url: URL | null = null; try { url = new URL(link); } catch { /* not a URL: shown as typed */ }
+  if (!url || url.protocol !== 'https:') return el('span', 'old-record', link);
+  const a = el('a', 'old-record', `${url.host} ›`); a.href = url.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = url.href; return a;
 };
 // Today where the viewer is, as YYYY-MM-DD: UTC's date is yesterday until 8am in Kuala Lumpur.
 const localDay = (): string => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 // Carried over: recorded once by a page editor, for a page approved in another app before Policy Approvals.
 let carryDraft: { source: string; other: string; approvers: Reviewer[]; approvedOn: string; link: string } | null = null;
 function carryOverBlock(v: number): HTMLElement {
+  if (!carryDraft) { const line = el('p', 'small carry-over-link'); line.append(button('Record approval from your old app', () => { carryDraft = { source: CARRY_SOURCES[0], other: '', approvers: [], approvedOn: '', link: '' }; render(); }, 'link')); return line; }
   const block = el('div', 'rail-block carry-over');
-  if (!carryDraft) { block.append(button('Record approval from your old app', () => { carryDraft = { source: CARRY_SOURCES[0], other: '', approvers: [], approvedOn: '', link: '' }; render(); }, 'link')); return block; }
   const d = carryDraft;
   const field = (label: string, input: HTMLElement): HTMLElement => { const l = el('label', 'small field'); l.append(document.createTextNode(`${label} `), input); return l; };
   const source = el('select'); for (const name of CARRY_SOURCES) { const o = el('option', undefined, name); o.value = name; source.append(o); } source.value = d.source;
@@ -954,7 +971,7 @@ function decisionFlag(): HTMLElement | null {
   const newer = decisionsAfter(data!.decisions ?? [], { version: data!.page.version, versionAt: data!.page.versionAt, check: data!.decisionCheck });
   const d = newer[0]; if (!d) return null;
   const line = el('p', 'doc-note decision-flag');
-  const open = el('a', undefined, `Decided in ${d.issueKey} after this version · ${when(d.at)} ›`); open.href = `${siteUrl}/browse/${d.issueKey}${d.commentId ? `?focusedCommentId=${d.commentId}` : ''}`; open.target = '_blank'; open.rel = 'noopener'; open.title = d.text.replace(/^decided:\s*/i, '');
+  const open = jiraKey(d.issueKey, `Decided in ${d.issueKey} after this version · ${when(d.at)}${siteUrl ? ' ›' : ''}`, d.commentId ? `?focusedCommentId=${d.commentId}` : '', 'decision-open'); open.title = d.text.replace(/^decided:\s*/i, '');
   line.append(open);
   if (data!.canEdit !== false) {
     line.append(document.createTextNode(' · '), button('Propose a change from it', () => { fromDecision = d; boardMode = { kind: 'propose' }; picked = null; draft = null; compose = null; forgetCompose(); render(); }, 'link'));
@@ -1071,13 +1088,13 @@ function decisionsBlock(): HTMLElement {
   if (issues.length) {
     const line = el('p', 'small jira-issues');
     line.append(document.createTextNode('Told when this page changes · '));
-    issues.forEach((key, k) => { const a = el('a', 'key', key); a.href = `${siteUrl}/browse/${key}`; a.target = '_blank'; a.rel = 'noopener'; line.append(...(k ? [document.createTextNode(', '), a] : [a])); });
+    issues.forEach((key, k) => { const a = jiraKey(key); line.append(...(k ? [document.createTextNode(', '), a] : [a])); });
     block.append(line);
   }
   if (!list.length) block.append(el('p', 'small', 'No decisions picked for this page yet'));
   // One decision per row: the issue, what was decided, who and when.
   for (const d of list.slice(-5).reverse()) {
-    const a = el('a', 'key', d.issueKey); a.href = `${siteUrl}/browse/${d.issueKey}`; a.target = '_blank'; a.rel = 'noopener';
+    const a = jiraKey(d.issueKey);
     block.append(relatedRow([a, ' ', lozenge('Decided', 'decided')], `${d.by} · ${longDate(d.at.slice(0, 10))}`, d.text.replace(/^decided:\s*/i, '')));
   }
   return block;
@@ -1348,7 +1365,12 @@ function registerRows(d: Data, outside: Outside[]): string[][] {
       const self = p.authorId === id && p.reviewers.length === 1;
       rows.push(['approval', title, String(p.baseVersion), p.id, String(a.revision), p.title, `wording ${a.revision}${a.revision !== p.revision ? ' (earlier)' : ''}${a.via === 'slack' ? ' · from Slack' : ''}${a.for ? ` · by ${a.name} for ${a.for}` : ''}${self ? ' · self-approved · sole approver' : ''}${a.signature ? ` · signed with ${a.signature.method}: ${a.signature.intent}` : ''}`, (wordingAt(p, a.revision) ?? []).map((c) => c.newText).join(' | '), '', p.author, a.for ? `${a.name} (${a.byId ?? ''}) for ${roleFor(id)}` : roleFor(id), '', '', '', roleFor(id), '', '', a.at, state]);
     }
-    for (const [id, o] of Object.entries(p.objections ?? {})) rows.push(['objection', title, String(p.baseVersion), p.id, String(p.revision), p.title, o.reason, '', '', p.author, '', '', '', '', roleFor(id), '', '', o.at, state]);
+    // Proposed, reworded, every objection ever raised, the schedule and outside approvals: a reword drops none of them.
+    for (const e of changeEvents(p)) {
+      const person = e.type === 'objection' ? roleFor(e.byId) : e.byId ? `${e.by} (${e.byId})` : e.by;
+      const why = e.type === 'objection' && e.state !== 'stands' ? `${e.detail} · ${e.state}` : e.detail;
+      rows.push([e.type, title, String(p.baseVersion), p.id, String(e.revision), p.title, why, e.type === 'outside approval' ? (wordingAt(p, e.revision) ?? []).map((c) => c.newText).join(' | ') : '', '', p.author, e.type === 'outside approval' ? `${e.by} · outside Confluence` : '', '', '', e.type === 'scheduled' ? p.scheduled?.at ?? '' : '', person, '', '', e.at, e.type === 'scheduled' ? e.state : state]);
+    }
     for (const [id, v] of Object.entries(p.verdicts ?? {})) for (const [i, sv] of Object.entries(v.sentences)) if (sv.verdict === 'wording' || sv.verdict === 'no') rows.push([sv.verdict === 'wording' ? 'suggestion' : 'objection', title, String(p.baseVersion), p.id, String(v.revision), p.title, sv.verdict === 'wording' ? sv.wording ?? '' : sv.reason ?? 'not this', p.changes[Number(i)]?.newText ?? '', '', p.author, '', '', '', '', roleFor(id), '', '', sv.at, state]);
     for (const [i, a] of Object.entries(p.answers ?? {})) rows.push(['answer', title, String(p.baseVersion), p.id, String(p.revision), p.title, a.text, p.changes[Number(i)]?.newText ?? '', '', p.author, '', '', '', '', `${a.by} (${a.byId})`, '', '', a.at, state]);
   }
@@ -1414,7 +1436,7 @@ async function downloadVersion(kind: 'docx' | 'pdf'): Promise<void> {
   // The hash covers exactly the lines the file prints, so anyone can check the file against itself.
   const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(versionText(shown))))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const readCount = Object.values(data!.acks ?? {}).filter((a) => a.version === page.version).length;
-  const record = approvedVersionRecord({ page, inForce: data!.inForce, receipts: data!.receipts, readCount, chain: chainLine(chainCheck), sha256, generatedAt: new Date().toISOString(), shown });
+  const record = approvedVersionRecord({ page, inForce: data!.inForce, receipts: data!.receipts, readCount, chain: chainLine(chainCheck), sha256, generatedAt: new Date().toISOString(), shown, dayOf: localDayOf });
   const bytes = kind === 'docx' ? await recordDocx(record) : await recordPdf(record);
   const type = kind === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf';
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type })); a.download = `${record.fileBase}.${kind}`; a.click();
@@ -1440,7 +1462,7 @@ function evidenceRows(d: Data, outside: Outside[]): string[][] {
   const title = d.page.title;
   const pad = (r: string[]): string[] => { while (r.length < REGISTER_HEAD.length) r.push(''); r[CONTROL] = d.controlId ?? ''; return r; };
   const published = new Map<number, Receipt>(); for (const r of d.receipts) if (!published.has(r.version)) published.set(r.version, r);
-  for (const [v, r] of published) rows.push(pad(['page version', title, String(v), r.proposalId ?? '', r.revision ? String(r.revision) : '', r.title ?? '', r.carriedOver ? carriedOverLine(r) : 'published by the app', '', '', r.proposedBy, r.approvedBy.map((a) => `${a.name} (${a.role}, ${a.accountId ?? ''})`).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']));
+  for (const [v, r] of published) rows.push(pad(['page version', title, String(v), r.proposalId ?? '', r.revision ? String(r.revision) : '', r.title ?? '', r.carriedOver ? carriedOverLine(r, localDayOf) : 'published by the app', '', '', r.proposedBy, r.approvedBy.map((a) => `${a.name} (${a.role}, ${a.accountId ?? ''})`).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']));
   for (const o of outside) rows.push(pad(['page version', title, String(o.version), '', '', o.message ?? '', 'published without approval', '', '', '', '', o.by, o.at, '', '', '', '', o.at, 'outside the app']));
   // Every version up to the one in force has a row; one with neither a receipt nor an outside record says so.
   for (let v = 1; v <= d.page.version; v++) if (!published.has(v) && !outside.some((o) => o.version === v)) rows.push(pad(['page version', title, String(v), '', '', '', unrecordedVersionLabel(v, [...published.keys()]), '', '', '', '', '', '', '', '', '', '', '', 'no receipt']));
@@ -1491,7 +1513,9 @@ async function downloadEvidencePack(): Promise<void> {
   const excluded = !r.from && !r.to ? 'nothing excluded' : `excluded: rows dated outside the period; undated current state${inPeriod(today) ? '' : ', including today’s live Must read (Must read at each due date in the period is kept)'}`;
   const brokenChains = chains.filter((c) => c.check && !c.check.ok);
   const unread = chains.filter((c) => !c.check).length;
-  const chainNote = brokenChains.length ? `chain BROKEN: ${brokenChains.map((c) => `${c.title} at record ${c.check!.brokenAt} of ${c.check!.count}`).join('; ')}` : `chain verified · ${chainCount({ ok: true, brokenAt: null, count: chains.reduce((n, c) => n + (c.check?.count ?? 0), 0), earlier: chains.reduce((n, c) => n + (c.check?.earlier ?? 0), 0) })}${unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : ''}`;
+  const records = chains.reduce((n, c) => n + (c.check?.count ?? 0), 0);
+  const unreadNote = unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : '';
+  const chainNote = brokenChains.length ? `chain BROKEN: ${brokenChains.map((c) => `${c.title} at record ${c.check!.brokenAt} of ${c.check!.count}`).join('; ')}` : records ? `chain verified · ${chainCount({ ok: true, brokenAt: null, count: records, earlier: chains.reduce((n, c) => n + (c.check?.earlier ?? 0), 0) })}${unreadNote}` : `no chain records yet${unreadNote}`;
   const cover = `# Evidence pack · ${pagesList.length} page${pagesList.length === 1 ? '' : 's'} · period ${r.from || 'start'} to ${r.to || 'today'} · generated ${new Date().toISOString()} by ${data!.me.displayName} (${data!.me.accountId}) · ${kept.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${excluded} · ${chainNote} · SHA-256 of the lines below: ${sha}`;
   downloadText(`evidence-pack-${periodName()}.csv`, `${cover}\n${body}`);
 }
@@ -1625,7 +1649,7 @@ function siteUsualAdmin(): HTMLElement {
     const next = draft.map((r) => ({ ...r, role: r.role.trim() }));
     let saved: { by: string; at: string } = { by: data?.me.displayName ?? 'you', at: new Date().toISOString() };
     if (!demo()) { const r = (await invoke('setSiteUsualApprovers', { usual: next })) as { error?: string; usual?: Reviewer[]; saved?: { by: string; at: string } }; if (r.error) { note.textContent = r.error; return; } if (r.saved) saved = r.saved; }
-    load(next); note.textContent = `Saved · ${next.length ? next.map(reviewerLine).join(', ') : 'none'}`; savedLine.textContent = `Last saved by ${saved.by} · ${shortDate(saved.at)}`;
+    load(next); note.textContent = `Saved · default approvers: ${next.length ? next.map(reviewerLine).join(', ') : 'none'}`; savedLine.textContent = `Last saved by ${saved.by} · ${shortDate(saved.at)}`;
   }, 'button primary');
   const row = el('div', 'compose-actions'); row.append(save);
   const savedLine = el('p', 'small muted');
@@ -1663,7 +1687,17 @@ function channelsAdmin(): HTMLElement {
     slack.value = teams.value = signing.value = '';
     await refresh();
   });
-  const disconnect = linkButton('Disconnect all', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
+  // Disconnecting stops every post, so it asks once, in place, then says what it did.
+  const toast = (text: string): void => { say(text); block.querySelector('.done-line')?.remove(); const line = doneLine(); if (line) block.append(line); };
+  const confirmRow = el('div', 'compose-actions disconnect-confirm'); confirmRow.style.display = 'none';
+  const disconnect = linkButton('Disconnect all', () => { confirmRow.style.display = ''; });
+  confirmRow.append(el('span', 'small', 'Disconnect Slack, Teams and the signing secret? Posts stop until you connect again.'), button('Yes, disconnect', async () => {
+    confirmRow.style.display = 'none';
+    if (demo()) { toast('Demo · nothing was disconnected'); return; }
+    const r = (await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' })) as { error?: string };
+    if (r?.error) { status.textContent = r.error; return; }
+    await refresh(); toast('Disconnected Slack, Teams and the signing secret');
+  }, 'link'), button('Keep them', () => { confirmRow.style.display = 'none'; }, 'link'));
   const row = el('div', 'compose-actions'); row.append(save, disconnect);
   // Off by default: page comments only where someone must act; every other event stays on the change's record.
   const every = el('label', 'small'); const box = el('input'); box.type = 'checkbox'; every.append(box, document.createTextNode(' Post every event as a page comment'));
@@ -1671,7 +1705,7 @@ function channelsAdmin(): HTMLElement {
   // On by default: Must read readers are mentioned on the page when a version goes live, so "on time" starts that day.
   const readers = el('label', 'small readers-at-publish'); const readersBox = el('input'); readersBox.type = 'checkbox'; readersBox.checked = true; readers.append(readersBox, document.createTextNode(' Tell Must read readers on the page when a version goes live'));
   readersBox.addEventListener('change', async () => { if (demo()) return; const r = (await invoke('channelSet', { siteUrl, tellReaders: readersBox.checked })) as { error?: string }; if (r.error) status.textContent = r.error; });
-  block.append(status, slack, teams, signing, row, readers, every, inbound);
+  block.append(status, slack, teams, signing, row, confirmRow, readers, every, inbound);
   void refresh();
   return block;
 }
@@ -1719,6 +1753,8 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const mine = slot?.reviewer;
   const mineId = mine?.accountId ?? me.accountId;
   const selfBlocked = isAuthor && p.reviewers.length > 1;   // the proposer approves alone or not at all
+  const queued = Boolean(p.scheduled && !p.scheduled.error); // a stopped publish is back in the proposer's hands
+  const SELF_SLOT_FIX = 'replace yourself under Approvals'; // one instruction for the proposer in their own approver slot
   const queue = queueOf();
   const place = queue.find((q) => q.proposalId === p.id);
   const ahead = place ? queue.filter((q) => q.position < place.position) : [];
@@ -1733,7 +1769,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
     const finished = progress.reviewed === progress.total && progress.total > 0;
     const box = el('div', selfBlocked ? 'rail-block' : finished && !p.objections?.[mineId] ? 'rail-block review' : 'rail-block quiet');
     if (selfBlocked) {
-      box.append(cardHead(lozenge('Your approval', 'neutral'), 'you proposed this'), el('p', 'small', `${andList(p.reviewers.filter((r) => r.accountId !== me.accountId).map((r) => `${roleOf(r)} (${r.name})`))} decide`));
+      box.append(cardHead(lozenge('Your approval', 'neutral'), 'you proposed this'), el('p', 'small', `You can’t approve your own change · ${SELF_SLOT_FIX} · ${andList([...p.reviewers.filter((r) => r.accountId !== me.accountId).map((r) => `${roleOf(r)} (${r.name})`), 'your replacement'])} decide`));
       return box;
     }
     const myObjection = p.objections?.[mineId];
@@ -1757,7 +1793,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
         const code = codeInput.value.trim();
         const signature = signingRequired ? { method: 'signing code', intent } : undefined;
         if (signingRequired && demo()) { const r = await verifyCode({ secret: demoSigning.secret, code, now: Date.now(), lastStep: demoSigning.lastStep }, hmacSha1); if (!r.ok) { note.textContent = signErrors[r.reason ?? 'wrong']; return; } demoSigning.lastStep = r.step ?? null; }
-        const err = await act('approve', { proposalId: p.id, ...(signingRequired ? { code, intent } : {}) }, () => { if (p.objections) delete p.objections[mineId]; p.approvals[mineId] = { name: me.displayName, byId: me.accountId, ...(slot?.delegate ? { for: mine.name } : {}), revision: p.revision, at: new Date().toISOString(), ...(signature ? { signature } : {}) }; });
+        const err = await act('approve', { proposalId: p.id, ...(signingRequired ? { code, intent } : {}) }, () => { Object.assign(p, withdrawObjection(p, mineId, new Date().toISOString(), 'approved')); p.approvals[mineId] = { name: me.displayName, byId: me.accountId, ...(slot?.delegate ? { for: mine.name } : {}), revision: p.revision, at: new Date().toISOString(), ...(signature ? { signature } : {}) }; });
         if (err) { note.textContent = err; return; }
         const fresh = data!.proposals.find((x) => x.id === p.id) ?? p; const left = reviewState(fresh).pending;
         const next = report.find((r) => r.proposalId !== p.id && waitsOnMe(r));
@@ -1794,7 +1830,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
     const objectRow = el('div', 'compose-actions'); objectRow.append(send, button('Cancel', () => { objectForm.style.display = 'none'; }, 'link'));
     objectForm.append(reason, objectRow);
     const actions = el('div', 'compose-actions');
-    if (myObjection) { actions.append(button('Withdraw my objection', async () => { const err = await act('withdrawObjection', { proposalId: p.id }, () => { if (p.objections) delete p.objections[mineId]; }); if (err) note.textContent = err; else { say('Objection withdrawn'); render(); } }, 'link')); if (clean) actions.append(approveButton); }
+    if (myObjection) { actions.append(button('Withdraw my objection', async () => { const err = await act('withdrawObjection', { proposalId: p.id }, () => { Object.assign(p, withdrawObjection(p, mineId, new Date().toISOString())); }); if (err) note.textContent = err; else { say('Objection withdrawn'); render(); } }, 'link')); if (clean) actions.append(approveButton); }
     else actions.append(approveButton, button('Object', () => { objectForm.style.display = ''; reason.focus(); }, 'link'));
     // On a phone the signature and the button dock to the screen bottom while the block is in view: no jump, no half button.
     const dock = el('div', clean ? 'approve-dock' : 'approve-row'); if (clean && signingRequired) dock.append(signRow); dock.append(actions);
@@ -1830,7 +1866,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
     if (stale.length) box.append(el('p', 'small warn-text title-flag', `Title names ${andList(stale)} · no changed sentence does`));
     const show = el('a', 'row-link', `Show ${changeCount(p.changes.length)}`); show.href = '#change-0';
     show.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('change-0')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
-    const behind = p.stale && isOpen(p) && !p.scheduled;
+    const behind = p.stale && isOpen(p) && !queued;
     const afterList = ahead.length ? (() => { const ul = el('span'); ul.textContent = ahead.map((q) => `“${q.title}” · ${longDate(q.effectiveDate)}`).join(' · '); return ul; })() : null;
     box.append(rows([
       pending.length && !ready && isOpen(p) && !p.scheduled ? ['Waiting on', pending.map(roleOf).join(', ')] : null,
@@ -1844,15 +1880,15 @@ function proposalRail(p: Proposal): HTMLElement[] {
       behind ? ['Page', `now version ${page.version}`] : null,
     ]));
     // A change that can never publish says so here, with the way out, not only on the report.
-    if (isOpen(p) && !p.scheduled) {
+    if (isOpen(p) && !queued) {
       const selfSlot = p.reviewers.length > 1 && pending.some((r) => r.accountId === p.authorId);
       const objectors = p.reviewers.filter((r) => p.objections?.[r.accountId]).map(roleOf);
-      const why = selfSlot ? (isAuthor ? 'you are an approver on it · withdraw and resend without you' : `${p.author.split(' ')[0]} is an approver on it`) : objectors.length ? `objection from ${andList(objectors)}${isAuthor ? ' · reword it, or ask them to withdraw' : ''}` : '';
+      const why = selfSlot ? (isAuthor ? `you are an approver on it · ${SELF_SLOT_FIX}` : `${p.author.split(' ')[0]} is an approver on it`) : objectors.length ? `objection from ${andList(objectors)}${isAuthor ? ' · reword it, or ask them to withdraw' : ''}` : '';
       if (why) box.append(el('p', 'small warn-text cannot', `Can’t publish · ${why}`));
     }
     if (behind && isAuthor) box.append(button(`Catch up to version ${page.version}`, async () => { const err = await act('rebase', { proposalId: p.id }, () => { p.baseVersion = page.version; p.stale = false; }); if (err) mnote.textContent = err; else { say(`Caught up to version ${page.version} · approvals kept`); render(); } }));
     // The proposer's two moves while it is open: reword it from the page draft, or take it back.
-    if (isAuthor && isOpen(p) && !p.scheduled) {
+    if (isAuthor && isOpen(p) && !queued) {
       const anote = el('p', 'small');
       const cleared = currentApprovals(p);
       // New sentences can leave the title and reason behind, so both are confirmed with them, filled in and editable.
@@ -1961,7 +1997,8 @@ function proposalRail(p: Proposal): HTMLElement[] {
       const head: (Node | string)[] = pill ? [el('span', 'key', r.name), ' ', state, pill] : [el('span', 'key', r.name), ' ', state];
       box.append(relatedRow(head, roleOf(r), sub || undefined));
       // The proposer swaps an approver who cannot answer; the other approvals stand.
-      if (canReplace && !o && a?.revision !== p.revision && r.accountId !== me.accountId) box.append(peoplePicker(`Replace ${r.name}`, 'Who takes their place', async (u) => {
+      const own = r.accountId === me.accountId;
+      if (canReplace && !o && a?.revision !== p.revision && (!own || isAuthor)) box.append(peoplePicker(own ? 'Replace yourself' : `Replace ${r.name}`, 'Who takes their place', async (u) => {
         if (p.reviewers.some((x) => x.accountId === u.accountId) || u.accountId === p.authorId) { mnote.textContent = `${u.displayName} is already on this change.`; return; } const err = await act('replaceApprover', { proposalId: p.id, fromId: r.accountId, to: { accountId: u.accountId, name: u.displayName } }, () => { p.reviewers = p.reviewers.map((x) => (x.accountId === r.accountId ? { ...x, accountId: u.accountId, name: u.displayName } : x)); delete p.approvals[r.accountId]; if (p.verdicts) delete p.verdicts[r.accountId]; if (p.objections) delete p.objections[r.accountId]; refreshPageRow(); }); if (err) mnote.textContent = err; else { say(`${u.displayName} replaces ${r.name} as ${roleOf(r)} · told on the page · other approvals stand`); render(); } }, [...p.reviewers.map((x) => x.accountId), p.authorId]));
       // Unfolded: the sentences as they read when this approver signed, so "earlier wording" is a thing they can see.
       if (earlier && earlierFor === r.accountId) {

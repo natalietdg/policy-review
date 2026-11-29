@@ -267,7 +267,7 @@ module.exports = [
   {
     name: `${R5}proposer · a change that can never publish says so`,
     path: 'demo&mine', viewports: ['1280'],
-    run: async ({ text, expect }) => expect.equal(await text('.rail-block.status .cannot'), 'Can’t publish · you are an approver on it · withdraw and resend without you', 'change block'),
+    run: async ({ text, expect }) => expect.equal(await text('.rail-block.status .cannot'), 'Can’t publish · you are an approver on it · replace yourself under Approvals', 'change block'),
   },
   {
     name: `${R5}proposer · Sent by you lists my changes and flags the stuck one`,
@@ -591,7 +591,7 @@ module.exports = [
   {
     name: `${R5}reader · a newer Jira decision is flagged against the version`,
     path: 'demo&current', viewports: ['1280'],
-    run: async ({ text, expect }) => expect.match(await text('.decision-flag'), /^Decided in PAY-512 after this version · Nov 4, 2026 ›/, 'decision flag'),
+    run: async ({ text, expect }) => expect.match(await text('.decision-flag'), /^Decided in PAY-512 after this version · Nov 4, 2026/, 'decision flag'),
   },
   {
     name: `${R5}reader · overdue count is grey for a reader`,

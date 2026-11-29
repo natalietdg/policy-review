@@ -27,7 +27,7 @@ describe('A · the approval record', () => {
     expect(record.record.lines[1]).toBe('1 of 2 paragraphs and table cells carry an approval receipt · the rest have no receipt: written before tracking, or edited outside a proposal');
   });
   it('prints the SHA-256 of the exact version text, the read count and the audit chain', () => {
-    expect(record.record.lines).toContain(`Wording SHA-256: ${sha256}`);
+    expect(record.record.lines).toContain(`SHA-256 of the page text printed above: ${sha256}`);
     expect(record.record.lines).toContain('Read and confirmed by 3 people');
     expect(record.record.lines).toContain('Audit chain verified · 4 records');
   });

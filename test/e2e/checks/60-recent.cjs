@@ -23,7 +23,7 @@ module.exports = [
     await page.locator('.picker input').first().fill('Fa'); await page.waitForTimeout(200);
     expect.equal(await text('.picker .results'), 'Farah Lim', 'picker for Fa');
   } },
-  { name: 'round 7 · proposer · the change says it cannot publish, with the way out', path: 'demo&mine', viewports: ['1280', '390'], run: async ({ text, expect }) => expect.equal(await text('.cannot'), 'Can’t publish · you are an approver on it · withdraw and resend without you', 'can’t publish line') },
+  { name: 'round 7 · proposer · the change says it cannot publish, with the way out', path: 'demo&mine', viewports: ['1280', '390'], run: async ({ text, expect }) => expect.equal(await text('.cannot'), 'Can’t publish · you are an approver on it · replace yourself under Approvals', 'can’t publish line') },
   { name: 'round 7 · auditor · demo read keeps the earlier read', path: 'demo&current', run: async ({ click, download, expect }) => {
     await click('.acks button:has-text("I’ve read version 7")');
     const { body } = await download('.rail button:has-text("Download CSV")');
@@ -219,7 +219,7 @@ module.exports = [
   { name: 'rahul · dark mode follows the theme', path: 'demo', themes: ['dark'], run: async ({ page, expect }) => expect.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(22, 28, 42)', 'body background') },
   { name: 'weijie · sample page is a fee schedule', path: 'demo&current', run: async ({ text, expect }) => expect.equal(await text('.doc-title'), 'Service fee schedule', 'title') },
   { name: 'weijie · Jira decision newer than this version', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, text, toast, click, expect }) => {
-    expect.equal(await text('.decision-flag'), 'Decided in PAY-512 after this version · Nov 4, 2026 › · Propose a change from it · Still correct', 'flag');
+    expect.equal(await text('.decision-flag'), 'Decided in PAY-512 after this version · Nov 4, 2026 · Propose a change from it · Still correct', 'flag');
     await click('.decision-flag button:has-text("Still correct")');
     expect.equal(await page.locator('.decision-flag').count(), 0, 'cleared'); expect.equal(await toast(), '✓ Version 7 still correct · recorded', 'toast');
   } },

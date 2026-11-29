@@ -8,7 +8,7 @@ module.exports = [
     await click(`${BLOCK} .results button:has-text("Farah Lim")`);
     await page.locator(`${BLOCK} .chip input.role`).fill('Finance');
     await click(`${BLOCK} button:has-text("Save default approvers")`);
-    expect.equal(await text(`${BLOCK} p.small:not(.muted)`), 'Saved · Finance (Farah Lim)', 'saved line');
+    expect.equal(await text(`${BLOCK} p.small:not(.muted)`), 'Saved · default approvers: Finance (Farah Lim)', 'saved line');
     expect.excludes(await text(BLOCK), 'None set for this site', 'list no longer empty');
     expect.excludes(await text(BLOCK), '—', 'no em dash');
   } },

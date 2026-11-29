@@ -10,7 +10,7 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
+import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, fullDate, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
@@ -643,7 +643,7 @@ async function update(pageId, proposalId, fn) {
 resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p, proposals) => {
   const me = await currentUser();
   if (p.authorId !== me.accountId) return { error: 'Only the proposer can reword this change.' };
-  if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
+  if (p.merged || isQueued(p) || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' }; // a stopped publish can be reworded
   const { page, changes } = payload.changes ? { page: await readPage(p.pageId), changes: payload.changes } : await draftChanges(p.pageId);
   if (!changes.length) return { error: 'No unpublished changes to reword from.' };
   // The proposer confirms the title and reason with the new sentences, so neither goes stale; left out, both stay.
@@ -690,7 +690,8 @@ resolver.define('withdraw', async ({ payload }) => update(payload.pageId, payloa
   await postEvent(p.pageId, `<p>${mention(me.accountId)} withdrew “${encode(p.title)}”: ${encode(next.withdrawn.reason)}</p>`);
   await record(p.pageId, { type: 'withdrawn', proposalId: p.id, revision: p.revision, reason: next.withdrawn.reason, by: me.displayName, byId: me.accountId, at });
   await syncLockAfter(p.pageId, next);
-  await notify(`${await slackPage(p, page.title)} · “${p.title}” withdrawn by ${me.displayName}${p.scheduled ? ` · the publish on ${p.scheduled.at} is cancelled` : ''}`);
+  const publish = !p.scheduled ? '' : p.scheduled.error ? ` · its stopped publish (due ${fullDate(p.scheduled.at)}) is dropped` : ` · the publish on ${fullDate(p.scheduled.at)} is cancelled`;
+  await notify(`${await slackPage(p, page.title)} · “${p.title}” withdrawn by ${me.displayName}${publish}`);
   return { proposal: next };
 }));
 
@@ -714,7 +715,7 @@ resolver.define('object', async ({ payload }) => update(payload.pageId, payload.
 resolver.define('withdrawObjection', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const me = await currentUser();
   if (!p.objections?.[me.accountId]) return { error: 'You have no objection on this change.' };
-  const next = withdrawObjection(p, me.accountId);
+  const next = withdrawObjection(p, me.accountId, new Date().toISOString());
   await record(p.pageId, { type: 'objection withdrawn', proposalId: p.id, revision: p.revision, reason: p.objections[me.accountId]?.reason ?? '', by: me.displayName, byId: me.accountId });
   await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · “${p.title}” · objection withdrawn by ${me.displayName}`);
   return { proposal: next };
@@ -786,7 +787,7 @@ async function writeMerge(p, page, by, client) {
   const restored = p.reverts ? await revertBody(p, page, client) : null;
   if (restored?.error) return { error: restored.error };
   const { storage: body, conflicts } = restored ?? applyChanges(page.storage, p.changes);
-  if (conflicts.length) return { error: conflictError(conflicts) ?? `${conflicts.length} sentence(s) in this change are no longer on the page.`, conflicts };
+  if (conflicts.length) return { error: conflictError(conflicts) ?? `${conflicts.length} sentence${conflicts.length === 1 ? ' in this change is' : 's in this change are'} no longer on the page.`, conflicts };
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${p.pageId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -942,7 +943,7 @@ resolver.define('replaceApprover', async ({ payload }) => update(payload.pageId,
   const role = next.reviewers.find((r) => r.accountId === to.accountId)?.role;
   const from = p.reviewers.find((r) => r.accountId === payload.fromId);
   await record(p.pageId, { type: 'approver replaced', proposalId: p.id, revision: p.revision, role: role ?? null, from: from?.name ?? '', fromId: payload.fromId, to: to.name, toId: to.accountId, by: me.displayName, byId: me.accountId });
-  await postComment(p.pageId, `<p>${mention(to.accountId)} you are now the ${encode(role || 'approver')} on “${encode(p.title)}” · please review it${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p>`);
+  await postComment(p.pageId, `<p>${mention(to.accountId)} you are now the ${encode(role ? `${role} approver` : 'approver')} on “${encode(p.title)}”, replacing ${encode(from?.name || 'the previous approver')} · please review it${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p>`);
   return { proposal: next };
 }));
 
@@ -1358,7 +1359,7 @@ resolver.define('ackSentence', async ({ payload }) => {
 resolver.define('rebase', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const page = await readPage(p.pageId);
   const { proposal, conflicts } = rebaseClean(p, page);
-  if (conflicts.length) return { error: `${conflicts.length} sentence(s) changed under this change; edit them, then reword from your edits.`, conflicts };
+  if (conflicts.length) return { error: `${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} changed under this change; edit ${conflicts.length === 1 ? 'it' : 'them'}, then reword from your edits.`, conflicts };
   return { proposal };
 }));
 
@@ -1487,8 +1488,10 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   const i = proposals.findIndex((q) => q.id === proposalId);
   const p = proposals[i];
   if (!p) return { error: 'That change no longer exists.' };
-  const reviewer = p.reviewers.find((r) => r.accountId === person.accountId);
-  if (!reviewer) return { error: `Only a named approver can approve. Approvers: ${names(p.reviewers)}.` };
+  // A standing delegate approves for the reviewer, as on the board; the record keeps both names.
+  const found = reviewerFor(p, person.accountId, await standingFor(p.reviewers));
+  if (!found) return { error: `Only a named approver can approve. Approvers: ${names(p.reviewers)}.` };
+  const { reviewer } = found;
   if (selfApprovalBlocked(p, person.accountId)) return { error: 'You proposed this change; the other approvers decide.' };
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   const space = (await readPage(pageId, api.asApp())).spaceId;
@@ -1498,7 +1501,7 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
     const board = await homeUrl();
     return { error: `The wording changed since this was posted. Read the current wording ${board ? `<${board}|on the board>` : 'on the board'} before approving.` };
   }
-  const next = approve(p, reviewer, new Date().toISOString());
+  const next = approve(p, reviewer, new Date().toISOString(), { accountId: person.accountId, name: person.name ?? reviewer.name });
   next.approvals[reviewer.accountId].via = 'slack';
   await record(pageId, { type: 'approval', proposalId: p.id, revision: p.revision, for: reviewer.accountId, signedAs: null, via: 'slack', by: person.name ?? reviewer.name, byId: person.accountId });
   proposals[i] = next;
@@ -1506,7 +1509,7 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   const state = reviewState(next);
   const page = await readPage(pageId, api.asApp());
   if (state.ready && p.authorId && p.authorId !== 'rovo') await deliverReady(next, api.asApp());
-  const line = withHead(headline('approved', next), `${await slackPage(p, page.title)} · “${p.title}” approved by ${names([reviewer])} from Slack · ${state.ready ? `ready to publish${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}` : `still waiting on ${names(state.pending)}`}`);
+  const line = withHead(headline('approved', next), `${await slackPage(p, page.title)} · “${p.title}” approved by ${found.delegate ? `${person.name ?? found.delegate.name} for ${names([reviewer])}` : names([reviewer])} from Slack · ${state.ready ? `ready to publish${p.effectiveDate ? `, effective ${p.effectiveDate}` : ''}` : `still waiting on ${names(state.pending)}`}`);
   await notify(line, { skipSlack: true });
   return { line };
 }

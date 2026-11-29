@@ -18,8 +18,9 @@ export const versionText = (blocks) => blocks.map((b) => b.text).join('\n');
 
 // Everything both files print, decided once. `sha256` is the hex SHA-256 of versionText(shown): the printed lines.
 // `shown`: the same blocks read with Jira issue keys kept (the page's macros), printed instead of `page.blocks` when they line up.
-/** @param {{ page: any, inForce: any, receipts: any[], readCount: number, chain: string | null, sha256: string, generatedAt: string, shown?: any[] | null }} args */
-export function approvedVersionRecord({ page, inForce, receipts = [], readCount = 0, chain = null, sha256, generatedAt, shown = null }) {
+// `dayOf`: a stored time as a calendar day; the browser passes the viewer's local day.
+/** @param {{ page: any, inForce: any, receipts: any[], readCount: number, chain: string | null, sha256: string, generatedAt: string, shown?: any[] | null, dayOf?: (iso: string) => string }} args */
+export function approvedVersionRecord({ page, inForce, receipts = [], readCount = 0, chain = null, sha256, generatedAt, shown = null, dayOf }) {
   const printed = shown && shown.length === page.blocks.length ? shown : page.blocks;
   const published = receipts.filter((r) => r.version === page.version).map((r) => r.mergedAt).sort().at(-1) ?? null;
   const body = page.blocks.filter((b) => !isHeading(b));
@@ -31,7 +32,7 @@ export function approvedVersionRecord({ page, inForce, receipts = [], readCount 
     if (!r) return [];
     used.add(r.id);
     const outside = (r.external ?? []).map((x) => `${x.name} (${x.email}) · outside, one-time link from ${x.sentBy} · ${day(x.at)}`);
-    if (r.carriedOver) return [{ sentence: clean(b.text), version: r.version, approvedBy: carriedOverLine(r), published: '', carried: true }]; // approved elsewhere: never a Policy receipt
+    if (r.carriedOver) return [{ sentence: clean(b.text), version: r.version, approvedBy: carriedOverLine(r, dayOf), published: '', carried: true }]; // approved elsewhere: never a Policy receipt
     return [{ sentence: clean(b.text), version: r.version, approvedBy: [...(r.approvedBy ?? []).map((a) => signer(a, r)), ...outside].join('; ') || 'nobody on record', published: day(r.mergedAt) }];
   });
   const inBody = (r) => body.some((b) => clean(b.text) === r.sentence);
@@ -48,12 +49,12 @@ export function approvedVersionRecord({ page, inForce, receipts = [], readCount 
     record: {
       heading: `Approval record · version ${page.version}`,
       lines: [
-        inForce ? `Change in force: “${inForce.title}” · approved by ${(inForce.approvals ?? []).map((a) => signer(a, inForce)).join(', ') || 'nobody on record'}` : carried ? carriedOverLine(carried) : 'No approved change on record for this version.',
+        inForce ? `Change in force: “${inForce.title}” · approved by ${(inForce.approvals ?? []).map((a) => signer(a, inForce)).join(', ') || 'nobody on record'}` : carried ? carriedOverLine(carried, dayOf) : 'No approved change on record for this version.',
         ...(carriedRows ? [`${carriedRows} of ${body.length} carried over from ${carried.carriedOver.from}, approved there, not in Policy`] : []),
         ...(bodyRows || !carriedRows ? [`${bodyRows} of ${body.length} paragraphs and table cells carry an approval receipt${bodyRows + carriedRows < body.length ? ' · the rest have no receipt: written before tracking, or edited outside a proposal' : ''}`] : []), // all carried: "0 of N" would read as nothing approved
         `Read and confirmed by ${readCount} ${readCount === 1 ? 'person' : 'people'}`,
         ...(chain ? [chain] : []),
-        `Wording SHA-256: ${sha256}`,
+        `SHA-256 of the page text printed above: ${sha256}`,
         `To check: take the page text printed above, each paragraph, heading and table cell on its own line, and hash it with SHA-256; it must equal the value above.`,
         `Generated ${day(generatedAt)} by Policy Approvals for Confluence`,
       ],

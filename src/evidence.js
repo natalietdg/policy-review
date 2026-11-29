@@ -2,7 +2,7 @@
 // on a schedule. The board's "Download evidence pack" stays the full register; this is the quarter's events per page.
 import { createHash } from 'node:crypto';
 import { encode } from './storage-text.js';
-import { selfApproved } from './proposals.js';
+import { changeEvents, selfApproved } from './proposals.js';
 
 export const PACK_HEAD = ['type', 'page', 'version', 'proposal', 'title', 'detail', 'person', 'at', 'state', 'control'];
 
@@ -34,11 +34,12 @@ function pageRows({ title, receipts = [], proposals = [], snapshots = [], audien
   const rows = [];
   // A carry-over is one row for the version, dated when it was recorded, so it lands in the pack of the quarter it entered Policy.
   const carried = receipts.find((r) => r.carriedOver);
-  if (carried) { const c = carried.carriedOver; rows.push(['carried over', title, String(carried.version), '', carried.title, `version ${carried.version} as approved in ${c.from} on ${c.approvedOn}${c.link ? ` · ${c.link}` : ''} · SHA-256 of the page then: ${c.storageSha}`, `approved by ${carried.approvedBy.map((a) => signer(a)).join('; ')}; recorded by ${c.recordedBy} · ${c.recordedById}`, c.recordedAt, 'carried over · not approved in Policy']); }
+  if (carried) { const c = carried.carriedOver; rows.push(['carried over', title, String(carried.version), '', carried.title, `version ${carried.version} as approved in ${c.from} on ${c.approvedOn}${c.link ? ` · ${c.link}` : ''} · SHA-256 of the page's storage XML when recorded: ${c.storageSha}`, `approved by ${carried.approvedBy.map((a) => signer(a)).join('; ')}; recorded by ${c.recordedBy} · ${c.recordedById}`, c.recordedAt, 'carried over · not approved in Policy']); }
   for (const r of receipts.filter((x) => !x.carriedOver)) rows.push(['receipt', title, String(r.version), r.proposalId, r.title ?? '', `${r.newText}${r.oldText ? ` · replaces: ${r.oldText}` : ''}${r.reverts ? ` · reverts version ${r.reverts.version} “${r.reverts.title}”` : ''}`, `proposed by ${r.proposedBy} · approved by ${(r.approvedBy ?? []).map((a) => signer(a, selfApproved(r, a))).join('; ') || 'nobody'}`, r.mergedAt, `published · effective ${r.effectiveDate ?? `${String(r.mergedAt ?? '').slice(0, 10)} (on publish)`}`]);
   for (const p of proposals) {
     for (const [id, a] of Object.entries(p.approvals ?? {})) rows.push(['approval', title, String(p.merged?.version ?? ''), p.id, p.title, `wording ${a.revision}${a.revision !== p.revision ? ' (earlier)' : ''}`, `${signer({ ...a, role: p.reviewers.find((r) => r.accountId === id)?.role }, (a.byId ?? id) === p.authorId)} · ${a.byId ?? id}`, a.at, p.merged ? 'published' : 'approved']);
-    for (const [id, o] of Object.entries(p.objections ?? {})) rows.push(['objection', title, '', p.id, p.title, o.reason, `${o.name} (${o.role || 'approver'}) · ${id}`, o.at, 'objected']);
+    // Proposed, reworded, every objection ever raised, the schedule and outside approvals: kept through a reword.
+    for (const e of changeEvents(p)) rows.push([e.type, title, '', p.id, p.title, e.type === 'objection' ? `${e.detail} · wording ${e.revision}` : e.detail, e.type === 'objection' ? `${e.by} (${e.role || 'approver'}) · ${e.byId}` : e.byId ? `${e.by} · ${e.byId}` : e.by, e.at, e.type === 'objection' ? `objected · ${e.state}` : e.state || e.type]);
     if (p.withdrawn) rows.push(['withdrawn', title, '', p.id, p.title, p.withdrawn.reason ?? '', `${p.withdrawn.by} · ${p.withdrawn.byId}`, p.withdrawn.at, 'withdrawn']);
     for (const r of p.reminders ?? []) rows.push(['reminder', title, '', p.id, p.title, `waiting ${r.days} days${r.commentId ? ` · page comment ${r.commentId}` : ''}`, `to ${r.to}`, r.at, 'reminded']);
     for (const c of p.cancelled ?? []) rows.push(['publish cancelled', title, '', p.id, p.title, `was to publish ${c.was}${c.reason ? ` · ${c.reason}` : ''}`, `${c.by} · ${c.byId}`, c.at, 'cancelled']);
@@ -63,7 +64,9 @@ export function evidencePack({ quarter, generatedAt, pages, savedBy = null }) {
   const counts = new Map(); for (const r of rows) counts.set(r[0], (counts.get(r[0]) ?? 0) + 1);
   const broken = pages.filter((pg) => pg.chain && !pg.chain.ok);
   const unread = pages.filter((pg) => !pg.chain).length;
-  const chainLine = broken.length ? `chain BROKEN: ${broken.map((pg) => `${pg.title} at record ${pg.chain.brokenAt} of ${pg.chain.count}`).join('; ')}` : `chain verified · ${pages.reduce((n, pg) => n + (pg.chain?.count ?? 0), 0)} records${earlierNote(pages)}${unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : ''}`;
+  const records = pages.reduce((n, pg) => n + (pg.chain?.count ?? 0), 0);
+  const unreadNote = unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : '';
+  const chainLine = broken.length ? `chain BROKEN: ${broken.map((pg) => `${pg.title} at record ${pg.chain.brokenAt} of ${pg.chain.count}`).join('; ')}` : records ? `chain verified · ${records} record${records === 1 ? '' : 's'}${earlierNote(pages)}${unreadNote}` : `no chain records yet${unreadNote}`;
   const cover = `# Evidence pack · ${quarter.label} · ${pages.length} page${pages.length === 1 ? '' : 's'} · period ${quarter.from} to ${quarter.to} · generated ${generatedAt} by ${savedBy ? `${savedBy} via Policy Approvals` : 'Policy Approvals (scheduled)'} · ${rows.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${chainLine} · SHA-256 of the rows below: ${sha}`;
   return { rows, body, cover, sha };
 }
