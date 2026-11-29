@@ -661,6 +661,9 @@ resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.
   // New sentences, new clashes: this proposal's list from scratch, and its entry on the others replaced.
   const list = withClashes(proposals.map((x) => (x.id === p.id ? reworded : x)), p.id);
   const next = list.find((x) => x.id === p.id);
+  // A reword clears every objection: the chain keeps who objected and why, so a "no" never vanishes without a trace.
+  const objectionsCleared = Object.entries(p.objections ?? {}).map(([id, o]) => ({ byId: id, by: p.reviewers.find((r) => r.accountId === id)?.name ?? '', reason: o?.reason ?? '' }));
+  await record(p.pageId, { type: 'reworded', proposalId: p.id, revision: next.revision, fromRevision: p.revision, objectionsCleared, by: me.displayName, byId: me.accountId });
   const head = headline('reworded', next);
   if (next.reviewers.length) {
     await deliverOnce(eventKey(next, 'reworded'), p.pageId, `<p>${next.reviewers.map((r) => mention(r.accountId)).join(' ')} “${encode(next.title)}” was reworded · ${encode(head)} · please approve again${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p>`);
@@ -712,6 +715,7 @@ resolver.define('withdrawObjection', async ({ payload }) => update(payload.pageI
   const me = await currentUser();
   if (!p.objections?.[me.accountId]) return { error: 'You have no objection on this change.' };
   const next = withdrawObjection(p, me.accountId);
+  await record(p.pageId, { type: 'objection withdrawn', proposalId: p.id, revision: p.revision, reason: p.objections[me.accountId]?.reason ?? '', by: me.displayName, byId: me.accountId });
   await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · “${p.title}” · objection withdrawn by ${me.displayName}`);
   return { proposal: next };
 }));
@@ -908,6 +912,7 @@ resolver.define('answer', async ({ payload }) => update(payload.pageId, payload.
   const text = String(payload.text ?? '').trim();
   let next;
   try { next = answer(p, index, text, { by: me.displayName, byId: me.accountId }, new Date().toISOString()); } catch (e) { return { error: e.message }; }
+  await record(p.pageId, { type: 'answer', proposalId: p.id, revision: p.revision, sentence: index + 1, text, by: me.displayName, byId: me.accountId });
   const askers = p.reviewers.filter((r) => { const v = p.verdicts?.[r.accountId]; const s = v && v.revision === p.revision ? v.sentences[index] : null; return s && (s.verdict === 'ask' || s.question); });
   await postComment(p.pageId, `<p>${askers.map((r) => mention(r.accountId)).join(' ')} ${encode(me.displayName)} answers on sentence ${index + 1} of “${encode(p.title)}”: ${encode(text)}</p>`);
   return { proposal: next };
@@ -920,6 +925,7 @@ resolver.define('delegate', async ({ payload }) => {
   if (to && to.accountId === me.accountId) return { error: 'That is you.' };
   if (to && to.until && to.until < new Date().toISOString().slice(0, 10)) return { error: 'That date is past.' };
   if (to) await kvs.set(delegateKey(me.accountId), to); else await kvs.delete(delegateKey(me.accountId));
+  if (payload.pageId) await record(payload.pageId, { type: to ? 'delegated' : 'delegation ended', to: to?.name ?? null, toId: to?.accountId ?? null, until: to?.until ?? null, by: me.displayName, byId: me.accountId });
   if (to && payload.pageId) await postComment(payload.pageId, `<p>${mention(to.accountId)} ${encode(me.displayName)} asks you to approve in their place${to.until ? ` until ${to.until}` : ''}</p>`);
   return { myDelegate: to };
 });
@@ -934,6 +940,8 @@ resolver.define('replaceApprover', async ({ payload }) => update(payload.pageId,
   let next;
   try { next = replaceReviewer(p, payload.fromId, to); } catch (e) { return { error: e.message }; }
   const role = next.reviewers.find((r) => r.accountId === to.accountId)?.role;
+  const from = p.reviewers.find((r) => r.accountId === payload.fromId);
+  await record(p.pageId, { type: 'approver replaced', proposalId: p.id, revision: p.revision, role: role ?? null, from: from?.name ?? '', fromId: payload.fromId, to: to.name, toId: to.accountId, by: me.displayName, byId: me.accountId });
   await postComment(p.pageId, `<p>${mention(to.accountId)} you are now the ${encode(role || 'approver')} on “${encode(p.title)}” · please review it${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p>`);
   return { proposal: next };
 }));

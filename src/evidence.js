@@ -51,7 +51,8 @@ function pageRows({ title, receipts = [], proposals = [], snapshots = [], audien
 }
 
 const earlierNote = (pages) => { const n = pages.reduce((k, pg) => k + (pg.chain?.earlier ?? 0), 0); return n ? ` · ${n} in the older format` : ''; };
-const quote = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+const formulaSafe = (v) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v); // Excel runs a cell starting = + - @ as a formula
+const quote = (v) => `"${formulaSafe(String(v ?? '')).replace(/"/g, '""')}"`;
 // The pack for one quarter: rows dated inside it, a body in the same CSV shape the board downloads, and a cover line
 // carrying the SHA-256 of that body, so a copy taken from the page can be checked against it.
 export function evidencePack({ quarter, generatedAt, pages, savedBy = null }) {

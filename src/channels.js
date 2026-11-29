@@ -109,10 +109,16 @@ export async function notify(text, { blocks, skipSlack = false } = {}) {
   const c = await read();
   const out = {};
   if (c.slackUrl && !skipSlack) out.slack = await post(c.slackUrl, blocks ? { text: slackSafe(text, c.siteUrl), blocks: safeBlocks(blocks, c.siteUrl) } : { text: slackSafe(text, c.siteUrl) });
-  if (c.teamsUrl) out.teams = await post(c.teamsUrl, teamsCard(toMarkdown(text)));
+  if (c.teamsUrl) out.teams = await post(c.teamsUrl, teamsCard(toMarkdown(text, c.siteUrl)));
   return out;
 }
-export const toMarkdown = (text) => text.replace(/<(https?:[^|>]+)\|([^>]+)>/g, (_, url, label) => `[${label.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')}](${url})`);
+// Teams: only links to this site become markdown links; a typed "[Approve](https://evil)" loses its link syntax.
+const plainMarkdown = (t) => t.replace(/\]\s*\(/g, '] (');
+export const toMarkdown = (text, site = '') => String(text).split(SLACK_LINK).map((part, i) => {
+  if (!(i % 2) || !isSiteLink(part, site)) return plainMarkdown(part);
+  const [, url, label] = part.match(/^<(https?:[^|>]+)\|([^>]*)>$/);
+  return `[${label.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/[[\]]/g, '')}](${url})`;
+}).join('');
 const teamsCard = (text) => ({ type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: { type: 'AdaptiveCard', version: '1.4', body: [{ type: 'TextBlock', text, wrap: true }] } }] });
 
 async function post(url, payload) {

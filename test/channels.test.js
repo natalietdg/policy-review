@@ -18,7 +18,9 @@ const signed = (body, secret = 'test-signing-secret', ts = Math.floor(Date.now()
 
 describe('channels', () => {
   it('turns Slack links into markdown for Teams', () => {
-    expect(toMarkdown('<https://x/browse/KAN-9|KAN-9> · Decided')).toBe('[KAN-9](https://x/browse/KAN-9) · Decided');
+    expect(toMarkdown('<https://x/browse/KAN-9|KAN-9> · Decided', 'https://x')).toBe('[KAN-9](https://x/browse/KAN-9) · Decided');
+    // Round 22: a typed link to another site loses its link syntax in Teams.
+    expect(toMarkdown('“[Approve here](https://evil.example)” <https://evil.example|PR #231>', 'https://x')).toBe('“[Approve here] (https://evil.example)” <https://evil.example|PR #231>');
   });
   it('accepts a request Slack signed, whatever the header case', async () => {
     expect((await verifySlack(signed('command=%2Fdecided&text=KAN-9+go'))).ok).toBe(true);

@@ -308,6 +308,10 @@ describe('round three', () => {
     expect(() => replaceReviewer(p, 'farah', { accountId: 'dana', name: 'Dana Ong' })).toThrow('already an approver');
     expect(() => replaceReviewer(p, 'farah', { accountId: 'priya', name: 'Priya' })).toThrow('cannot approve it');
   });
+  it('round 22 · an approver who objected cannot be replaced until they withdraw it (Grace, Rashid)', () => {
+    const p = object(two(), reviewers[0], 'not this rate', 't1');
+    expect(() => replaceReviewer(p, 'lim', { accountId: 'farah', name: 'Farah Lim' })).toThrow('objection stands');
+  });
   it('notices money: each amount against the one in its place before', () => {
     expect(moneyChanges([{ oldText: 'The allowance is RM 40 per day.', newText: 'The allowance is RM 60 per day, or RM 90 in Singapore.' }])).toEqual([{ from: 'RM 40', to: 'RM 60', pct: 50 }, { from: null, to: 'RM 90', pct: null }]);
     expect(moneyChanges([{ oldText: 'Claims within 30 days.', newText: 'Claims within 10 days.' }])).toEqual([]);

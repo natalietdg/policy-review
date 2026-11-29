@@ -122,6 +122,8 @@ export function reviewerFor(proposal, accountId, standing = {}, today = new Date
 export function replaceReviewer(proposal, fromId, to) {
   const from = proposal.reviewers.find((r) => r.accountId === fromId);
   if (!from) throw new Error('That person is not an approver on this change.');
+  // A "no" is never swapped away: it stands until the person who objected withdraws it.
+  if (proposal.objections?.[fromId]) throw new Error(`${from.name} objected. Their objection stands until they withdraw it; reword the change or withdraw it instead.`);
   if (proposal.reviewers.some((r) => r.accountId === to.accountId)) throw new Error(`${to.name} is already an approver.`);
   // The proposer cannot sit in an approver's slot: they could never approve it, and the change could never publish.
   if (to.accountId === proposal.authorId) throw new Error(`${to.name} proposed this change and cannot approve it.`);

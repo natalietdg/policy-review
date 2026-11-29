@@ -1326,6 +1326,7 @@ async function replaceAll(fromId: string, u: { accountId: string; displayName: s
 // "proposal" and "revision" tie every row to one change and one wording; people carry their account id.
 const REGISTER_HEAD = ['type', 'page', 'version', 'proposal', 'wording', 'title', 'why', 'sentence', 'replaced', 'proposed by', 'approved by', 'published by', 'published at', 'effective', 'person', 'read version', 'read at', 'at', 'state', 'due', 'control'];
 const DUE = REGISTER_HEAD.indexOf('due'), CONTROL = REGISTER_HEAD.indexOf('control');
+const formulaSafe = (v: string): string => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v); // Excel runs a cell starting = + - @ as a formula
 function registerRows(d: Data, outside: Outside[]): string[][] {
   const rows: string[][] = [];
   const title = d.page.title;
@@ -1390,7 +1391,7 @@ const inPeriod = (day: string): boolean => { const r = range(); return (!r.from 
 const inRange = (row: string[]): boolean => keepInPeriod({ type: row[0], at: row[AT] ?? '' }, range(), new Date().toISOString().slice(0, 10));
 function saveCsv(name: string, allRows: string[][], head: string[] = REGISTER_HEAD): void {
   const rows = allRows.filter(inRange);
-  const q = (s: unknown): string => `"${String(s ?? '').replace(/"/g, '""')}"`;
+  const q = (s: unknown): string => `"${formulaSafe(String(s ?? '')).replace(/"/g, '""')}"`;
   const csv = [head, ...rows].map((r) => r.map(q).join(',')).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = name; a.click();
   // The toast says what kinds of rows went out, not just how many.
@@ -1480,7 +1481,7 @@ async function downloadEvidencePack(): Promise<void> {
     chains.push({ title: d.page.title, check });
   }
   const kept = rows.filter(inRange);
-  const q = (v: unknown): string => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const q = (v: unknown): string => `"${formulaSafe(String(v ?? '')).replace(/"/g, '""')}"`;
   const body = [REGISTER_HEAD, ...kept].map((r) => r.map(q).join(',')).join('\n');
   const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const counts = new Map<string, number>(); for (const r of kept) counts.set(r[0], (counts.get(r[0]) ?? 0) + 1);
@@ -1960,7 +1961,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
       const head: (Node | string)[] = pill ? [el('span', 'key', r.name), ' ', state, pill] : [el('span', 'key', r.name), ' ', state];
       box.append(relatedRow(head, roleOf(r), sub || undefined));
       // The proposer swaps an approver who cannot answer; the other approvals stand.
-      if (canReplace && a?.revision !== p.revision && r.accountId !== me.accountId) box.append(peoplePicker(`Replace ${r.name}`, 'Who takes their place', async (u) => {
+      if (canReplace && !o && a?.revision !== p.revision && r.accountId !== me.accountId) box.append(peoplePicker(`Replace ${r.name}`, 'Who takes their place', async (u) => {
         if (p.reviewers.some((x) => x.accountId === u.accountId) || u.accountId === p.authorId) { mnote.textContent = `${u.displayName} is already on this change.`; return; } const err = await act('replaceApprover', { proposalId: p.id, fromId: r.accountId, to: { accountId: u.accountId, name: u.displayName } }, () => { p.reviewers = p.reviewers.map((x) => (x.accountId === r.accountId ? { ...x, accountId: u.accountId, name: u.displayName } : x)); delete p.approvals[r.accountId]; if (p.verdicts) delete p.verdicts[r.accountId]; if (p.objections) delete p.objections[r.accountId]; refreshPageRow(); }); if (err) mnote.textContent = err; else { say(`${u.displayName} replaces ${r.name} as ${roleOf(r)} · told on the page · other approvals stand`); render(); } }, [...p.reviewers.map((x) => x.accountId), p.authorId]));
       // Unfolded: the sentences as they read when this approver signed, so "earlier wording" is a thing they can see.
       if (earlier && earlierFor === r.accountId) {
