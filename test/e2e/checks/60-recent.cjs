@@ -59,7 +59,7 @@ module.exports = [
     await click('.topbar-right button:has-text("Propose your edits")');
     await page.locator('.step.open input').first().fill('Training fee'); await click('.steps-nav button:has-text("Next")');
     const step = await text('.step.open');
-    expect.includes(step, 'Usual approvers for this space', 'step 3'); expect.excludes(step, 'Lim Wei', 'step 3');
+    expect.includes(step, 'From this space · change them here', 'step 3'); expect.excludes(step, 'Lim Wei', 'step 3');
     expect.includes(step, 'Sending saves these as this page’s usual', 'step 3 note');
   } },
   { name: 'round 7 · owner · Replace everywhere updates the usual list too', path: 'demo&current', run: async ({ page, texts, toast, click, expect }) => {

@@ -64,7 +64,7 @@ module.exports = [
       await page.locator('input[placeholder="e.g. Raise the support fee"]').fill('Fee change');
       await click('.steps-nav button:has-text("Next")');
       const who = await text(WHO);
-      expect.includes(who, 'Usual approvers for this space · change them here', 'step 3 note');
+      expect.includes(who, 'From this space · change them here', 'step 3 note');
       expect.excludes(who, 'Lim Wei', 'step 3 approvers');
       expect.includes(who, 'Mei Tan', 'step 3 approvers');
     },

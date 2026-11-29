@@ -29,6 +29,7 @@ const reviewKey = (pageId) => `review:${pageId}`; // { dueDate } the owner sets;
 const audienceLogKey = (pageId) => `audienceLog:${pageId}`; // [{ at, by, byId, added, removed, dueDate }]: every edit to Must read, append-only
 const usualKey = (pageId) => `usual:${pageId}`; // the approvers the last change on this page named; step 3 starts from them
 const spaceUsualKey = (spaceId) => `usual:space:${spaceId}`; // the same for the space, for a page with no change yet
+const SITE_USUAL_KEY = 'usual:site'; // the site default, for a page whose page and space lists are both empty
 const requiredKey = (spaceId) => `requiredOn:space:${spaceId}`; // true: the space's usual approvers are required on every change
 const cycleKey = (pageId) => `cycle:${pageId}`; // { months, next, by, byId, at }: the page's review cycle
 const periodicKey = (pageId) => `periodic:${pageId}`; // the open periodic review, if any
@@ -323,6 +324,15 @@ async function popupPage(pageId, accountId) {
   return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), receipts, me, acks: acks ?? {}, audience, audienceGroups, review: review ?? null, decisions, inForce: inForce(proposals), board }; // without board the popup's button fell back to a 404
 }
 
+// Usual approvers in step 3: the newer of page and space list; the site default only when both are empty.
+function usualApproversFor({ pageUsual, pageAt, spaceUsual, spaceAt, siteUsual }) {
+  const spaceWins = spaceUsual.length > 0 && (!pageUsual.length || (spaceAt && (!pageAt || spaceAt > pageAt)));
+  if (spaceWins) return { usual: spaceUsual, usualFrom: 'space' };
+  if (pageUsual.length) return { usual: pageUsual, usualFrom: 'page' };
+  if (siteUsual.length) return { usual: siteUsual, usualFrom: 'site' };
+  return { usual: [], usualFrom: null };
+}
+
 // Everything the panel needs in one call.
 resolver.define('page', async ({ payload, context }) => {
   const { pageId } = payload;
@@ -331,16 +341,16 @@ resolver.define('page', async ({ payload, context }) => {
   // Usual approvers: this page's last change, or the space's when the page has none or the space list was set later.
   // Everything else needs only the page's space, the viewer or the list read above: one round, not five in a row.
   const space = (keyOf) => (page.spaceId ? kvs.get(keyOf(page.spaceId)) : null);
-  const [spaceUsual, pageAt, spaceAt, requiredOn, cycle, periodic, reviews, decisionCheck, signingOn, mySetup, controlId, audienceGroups, lockOn, lock, standing, mine, snapshots, board] = await Promise.all([
-    page.spaceId ? readList(spaceUsualKey(page.spaceId)) : [], kvs.get(usualAtKey(usualKey(pageId))), page.spaceId ? kvs.get(usualAtKey(spaceUsualKey(page.spaceId))) : null,
+  const [spaceUsual, pageAt, spaceAt, siteUsual, requiredOn, cycle, periodic, reviews, decisionCheck, signingOn, mySetup, controlId, audienceGroups, lockOn, lock, standing, mine, snapshots, board] = await Promise.all([
+    page.spaceId ? readList(spaceUsualKey(page.spaceId)) : [], kvs.get(usualAtKey(usualKey(pageId))), page.spaceId ? kvs.get(usualAtKey(spaceUsualKey(page.spaceId))) : null, readList(SITE_USUAL_KEY),
     space(requiredKey), kvs.get(cycleKey(pageId)), kvs.get(periodicKey(pageId)), readList(reviewsKey(pageId)), kvs.get(decisionCheckKey(pageId)),
     space(signingOnKey), kvs.get(signingSetupKey(me.accountId)),
     kvs.get(controlKey(pageId)), groupsWithMembers(pageId), space(lockOnKey), kvs.get(lockKey(pageId)),
     standingFor(proposals.flatMap((p) => p.reviewers)), kvs.get(delegateKey(me.accountId)), queryAll(`mustReadSnapshot:${pageId}:`).then((r) => r.map((x) => x.value), () => []),
     homeUrl(),
   ]);
-  const spaceWins = spaceUsual.length > 0 && (!pageUsual.length || (spaceAt && (!pageAt || spaceAt > pageAt)));
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, jiraIssues: pageJiraIssues(page, proposals), inForce: inForce(proposals), board, sentenceAcks: sentenceAcks ?? {}, canEdit, usual: spaceWins ? spaceUsual : pageUsual, usualFrom: spaceWins ? 'space' : pageUsual.length ? 'page' : null, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots, required: requiredOn ? spaceUsual : [], cycle: cycle ?? null, periodic: periodic ?? null, reviews, decisionCheck: decisionCheck ?? null, controlId: controlId ?? null, audienceGroups, lock: { on: Boolean(lockOn), locked: Boolean(lock && !lock.error), error: lock?.error ?? null }, signing: { required: Boolean(signingOn), state: signingState(mySetup, today()), expires: mySetup?.expires ?? null } };
+  const { usual, usualFrom } = usualApproversFor({ pageUsual, pageAt, spaceUsual, spaceAt, siteUsual });
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, jiraIssues: pageJiraIssues(page, proposals), inForce: inForce(proposals), board, sentenceAcks: sentenceAcks ?? {}, canEdit, usual, usualFrom, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots, required: requiredOn ? spaceUsual : [], cycle: cycle ?? null, periodic: periodic ?? null, reviews, decisionCheck: decisionCheck ?? null, controlId: controlId ?? null, audienceGroups, lock: { on: Boolean(lockOn), locked: Boolean(lock && !lock.error), error: lock?.error ?? null }, signing: { required: Boolean(signingOn), state: signingState(mySetup, today()), expires: mySetup?.expires ?? null } };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -944,6 +954,15 @@ resolver.define('setSpaceUsual', async ({ payload }) => {
   await kvs.set(usualAtKey(spaceUsualKey(page.spaceId)), new Date().toISOString());
   if (typeof payload.required === 'boolean') await kvs.set(requiredKey(page.spaceId), payload.required && usual.length > 0);
   return { usual, required: Boolean(payload.required && usual.length) };
+});
+// The site default approvers: read and set only on the admin page, like the channels.
+resolver.define('siteUsualApprovers', async ({ context }) => (isAdminSurface(context) ? { usual: await readList(SITE_USUAL_KEY) } : { error: 'The site default approvers are set by a Confluence admin under Settings.' }));
+resolver.define('setSiteUsualApprovers', async ({ payload, context }) => {
+  if (!isAdminSurface(context)) return { error: 'The site default approvers are set by a Confluence admin under Settings.' };
+  const usual = (payload.usual ?? []).filter((r) => r?.accountId).map((r) => ({ accountId: r.accountId, name: r.name ?? '', role: r.role ?? '' }));
+  await kvs.set(SITE_USUAL_KEY, usual);
+  await kvs.set(usualAtKey(SITE_USUAL_KEY), new Date().toISOString());
+  return { usual };
 });
 // A departed approver, swapped on every open, unscheduled change on the board; each page is gated by its own edit right.
 resolver.define('replaceEverywhere', async ({ payload }) => {

@@ -103,7 +103,7 @@ interface Decision { issueKey: string; commentId: string; text: string; by: stri
 interface InForce { version: number; publishedAt?: string; proposalId?: string; approvals: Signoff[]; effectiveDate: string | null; title: string; proposedBy?: string; proposedById?: string; reverts?: Reverts }
 // What a revert undid: the version and change it swapped back.
 interface Reverts { proposalId: string; version: number; title: string }
-interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; jiraIssues?: string[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: 'page' | 'space' | null; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null; receiptsCheck?: { state: 'match' | 'mismatch' | 'missing' | 'unknown' | 'none'; differing: string[] } | null; controlId?: string | null; audienceGroups?: Group[]; lock?: { on: boolean; locked: boolean; error: string | null }; signing?: { required: boolean; state: 'none' | 'active' | 'expired'; expires: string | null } }
+interface Data { page: Page; proposals: Proposal[]; queue?: QueueItem[]; receipts: Receipt[]; me: { accountId: string; displayName: string }; acks: Record<string, Ack>; audience?: Person[]; review?: { dueDate: string; by: string } | null; decisions?: Decision[]; jiraIssues?: string[]; inForce?: InForce | null; board?: string; sentenceAcks?: Record<string, Record<string, { name: string; at: string }>>; canEdit?: boolean; usual?: Reviewer[]; usualFrom?: UsualSource; audienceLog?: AudienceLogEntry[]; standing?: Record<string, Delegate>; myDelegate?: Delegate | null; mustReadSnapshots?: MustReadSnapshot[]; required?: Reviewer[]; cycle?: { months: number; next: string; by: string } | null; periodic?: PeriodicReview | null; reviews?: PeriodicReview[]; decisionCheck?: { version: number; at: string; by: string } | null; receiptsCheck?: { state: 'match' | 'mismatch' | 'missing' | 'unknown' | 'none'; differing: string[] } | null; controlId?: string | null; audienceGroups?: Group[]; lock?: { on: boolean; locked: boolean; error: string | null }; signing?: { required: boolean; state: 'none' | 'active' | 'expired'; expires: string | null } }
 // A page version written outside a proposal: no receipt, no sign-offs, so the board says so.
 interface Outside { version: number; by: string; at: string; message?: string }
 type Notify = { type: 'issue'; key: string } | { type: 'user'; accountId: string; name: string }
@@ -380,7 +380,7 @@ async function load(): Promise<void> {
     if (params.has('sentence')) { boardMode = { kind: 'read' }; const b = DEMO.page.blocks.find((x) => x.text.startsWith('Urgent tickets')); if (b) picked = { ...b }; if (window.innerWidth <= 900) setTimeout(() => document.getElementById('receipt-card')?.scrollIntoView({ block: 'start' }), 300); }
     if (params.has('current')) boardMode = { kind: 'read' };
     // ?demo&admin: the site settings page, as a Confluence admin sees it.
-    if (params.has('admin')) { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
+    if (params.has('admin')) { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Channels'), channelsAdmin(), el('h2', undefined, 'Default approvers'), siteUsualAdmin()); return; }
     await buildDemoChain(params.has('chainbreak')).catch(() => { chainCheck = null; });
     if (surface === 'board') refreshPageRow(); // the demo page's row learns whether the viewer still has to read it
     render(); landOnFirstSentence(); return;
@@ -389,7 +389,7 @@ async function load(): Promise<void> {
   try { await (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.theme?.enable(); } catch { /* older host: the light fallbacks stand */ }
   const context = (await getContext()) as { localId?: string; siteUrl?: string; extension?: { type?: string; content?: { id?: string }; space?: { id?: string } } };
   siteUrl = context.siteUrl ?? '';
-  if (context.extension?.type === 'confluence:globalSettings') { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Channels'), channelsAdmin(), el('h2', undefined, 'Signing codes'), signingAdmin(), el('h2', undefined, 'Sample page'), seedButton()); return; }
+  if (context.extension?.type === 'confluence:globalSettings') { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Channels'), channelsAdmin(), el('h2', undefined, 'Default approvers'), siteUsualAdmin(), el('h2', undefined, 'Signing codes'), signingAdmin(), el('h2', undefined, 'Sample page'), seedButton()); return; }
   const m = /extension\/([^/]+)\/([^/]+)\//.exec(context.localId ?? '');
   if (m) appPath = `/wiki/apps/${m[1]}/${m[2]}`;
   pageId = context.extension?.content?.id ?? '';
@@ -1180,8 +1180,9 @@ function usualBlock(): HTMLElement {
     else { block.append(el('p', 'small muted', 'Reading…')); const at = pageId; void (invoke('spaceUsual', { pageId: at }) as Promise<{ usual?: Reviewer[]; canEdit?: boolean; required?: boolean }>).then((r) => { spaceUsual = { pageId: at, usual: r.usual ?? [], canEdit: r.canEdit === true, required: r.required === true }; render(); }, () => { spaceUsual = { pageId: at, usual: [], canEdit: false, required: false }; render(); }); return block; }
   }
   const saved = spaceUsual.usual;
+  const siteLine = !saved.length && data!.usualFrom === 'site' ? [el('p', 'small muted site-default', `Site default · ${(data!.usual ?? []).map(reviewerLine).join(', ')}`)] : [];
   if (!spaceUsual.canEdit) {
-    block.append(el('p', 'small', saved.length ? saved.map(reviewerLine).join(', ') : 'None set for this space'), ...(spaceUsual.required ? [el('p', 'small', 'Required on every change')] : []), ...(data!.lock?.on ? [el('p', 'small', data!.lock.locked ? 'Page locked while a change is under review' : 'Pages lock while a change is under review')] : []), el('p', 'small muted', 'Set by whoever can edit this page'));
+    block.append(el('p', 'small', saved.length ? saved.map(reviewerLine).join(', ') : 'None set for this space'), ...siteLine, ...(spaceUsual.required ? [el('p', 'small', 'Required on every change')] : []), ...(data!.lock?.on ? [el('p', 'small', data!.lock.locked ? 'Page locked while a change is under review' : 'Pages lock while a change is under review')] : []), el('p', 'small muted', 'Set by whoever can edit this page'));
     return block;
   }
   const list = usualDraft ?? saved;
@@ -1194,7 +1195,7 @@ function usualBlock(): HTMLElement {
     chips.append(chip);
   }
   if (!list.length) chips.append(el('span', 'small', 'None set for this space'));
-  block.append(el('p', 'small muted', 'New changes in this space start here'), chips);
+  block.append(el('p', 'small muted', 'New changes in this space start here'), chips, ...siteLine);
   block.append(peoplePicker('Add an approver', 'Who approves by default', (u) => { if (list.some((x) => x.accountId === u.accountId)) { note.textContent = `${u.displayName} is already on the list`; return; } usualDraft = [...list.map((x) => ({ ...x })), { accountId: u.accountId, name: u.displayName, role: '' }]; render(); }));
   // An approval template: the list can be required on every change in the space, refused at send without them.
   const requiredBox = el('label', 'small required-toggle'); const req = el('input'); req.type = 'checkbox'; req.checked = requiredDraft ?? spaceUsual.required; req.addEventListener('change', () => { requiredDraft = req.checked; saveRow.style.display = ''; }); requiredBox.append(req, document.createTextNode(' Required on every change'));
@@ -1541,6 +1542,36 @@ function signingAdmin(): HTMLElement {
   block.append(peoplePicker('Pick a person', 'Name', (u) => { who = u; picked$.textContent = u.displayName; }), picked$);
   const row = el('div', 'compose-actions'); row.append(button('Reset their setup', () => run('reset'), 'link'), el('label', 'small', 'Expires on'), expires, button('Save expiry', () => run('expires'), 'link'));
   block.append(row, note);
+  return block;
+}
+// Admin: the site default approvers, for a page whose page and space lists are both empty.
+let siteUsualApprovers: Reviewer[] | null = null; // as saved; null until read
+function siteUsualAdmin(): HTMLElement {
+  const block = el('div', 'rail-block site-usual');
+  block.append(el('p', 'label', 'Default approvers · site'), el('p', 'small muted', 'New changes start here when the page and its space have no usual approvers'));
+  const chips = el('div', 'reviewers'); const note = el('p', 'small');
+  let draft: Reviewer[] = [];
+  const draw = (): void => {
+    chips.replaceChildren();
+    for (const r of draft) {
+      const chip = el('span', 'chip'); const role = el('input', 'role'); role.value = r.role; role.placeholder = 'Approves as (Legal, HR, CFO)';
+      role.addEventListener('input', () => { r.role = role.value; });
+      chip.append(document.createTextNode(`${r.name} · `), role, button('×', () => { draft = draft.filter((x) => x.accountId !== r.accountId); draw(); }, 'link'));
+      chips.append(chip);
+    }
+    if (!draft.length) chips.append(el('span', 'small', 'None set for this site'));
+  };
+  const load = (usual: Reviewer[]): void => { siteUsualApprovers = usual; draft = usual.map((r) => ({ ...r })); draw(); };
+  const picker = peoplePicker('Add an approver', 'Who approves by default', (u) => { if (draft.some((x) => x.accountId === u.accountId)) { note.textContent = `${u.displayName} is already on the list`; return; } draft = [...draft, { accountId: u.accountId, name: u.displayName, role: '' }]; note.textContent = ''; draw(); });
+  const save = button('Save default approvers', async () => {
+    const next = draft.map((r) => ({ ...r, role: r.role.trim() }));
+    if (!demo()) { const r = (await invoke('setSiteUsualApprovers', { usual: next })) as { error?: string; usual?: Reviewer[] }; if (r.error) { note.textContent = r.error; return; } }
+    load(next); note.textContent = `Saved · ${next.length ? next.map(reviewerLine).join(', ') : 'none'}`;
+  }, 'button primary');
+  const row = el('div', 'compose-actions'); row.append(save);
+  block.append(chips, picker, row, note);
+  if (demo() || siteUsualApprovers) load(siteUsualApprovers ?? []);
+  else { chips.append(el('span', 'small muted', 'Reading…')); void (invoke('siteUsualApprovers') as Promise<{ usual?: Reviewer[]; error?: string }>).then((r) => { if (r.error) note.textContent = r.error; load(r.usual ?? []); }); }
   return block;
 }
 function channelsAdmin(): HTMLElement {
@@ -2000,6 +2031,9 @@ function stepMissing(s: Compose, step: number): string {
 // Required approvers this change still leaves out; the proposer is never required on their own change.
 const requiredFor = (s: Compose): Reviewer[] => (data!.required ?? []).filter((r) => r.accountId !== data!.me.accountId && !s.reviewers.some((x) => x.accountId === r.accountId));
 const firstIncomplete = (s: Compose): number => [1, 2, 3].find((n) => stepMissing(s, n)) ?? 0;
+// Where step 3's usual approvers came from, in the words the panel shows.
+type UsualSource = 'page' | 'space' | 'site' | null;
+const usualSourceLine = (from: UsualSource | undefined): string => (from === 'space' ? 'From this space' : from === 'site' ? 'Site default' : 'Usual approvers for this page');
 const reviewerLine = (r: Reviewer): string => (r.role.trim() ? `${r.role.trim()} (${r.name})` : r.name);
 const changeCount = (n: number): string => `${n} sentence${n === 1 ? '' : 's'}`;
 // The folded row's one line: what this step holds so far.
@@ -2050,7 +2084,7 @@ function proposeRail(): HTMLElement[] {
     const chosen = el('div', 'reviewers');
     const usualNote = el('p', 'small muted');
     const usual = (data!.usual ?? []).filter((r) => r.accountId !== data!.me.accountId);
-    const drawChosen = (): void => { usualNote.textContent = usual.length && usual.every((u) => s.reviewers.some((r) => r.accountId === u.accountId)) ? `Usual approvers for this ${data!.usualFrom === 'space' ? 'space' : 'page'} · change them here` : ''; saveCompose(); chosen.replaceChildren(); for (const r of s.reviewers) { const chip = el('span', 'chip'); const role = el('input', 'role'); role.value = r.role; role.placeholder = 'Approves as (Legal, HR, CFO)'; role.addEventListener('input', () => { r.role = role.value; saveCompose(); }); const isRequired = (data!.required ?? []).some((q) => q.accountId === r.accountId); chip.append(document.createTextNode(`${r.name} · `), role, isRequired ? el('span', 'small muted', 'Required for this space') : button('×', () => { s.reviewers.splice(s.reviewers.indexOf(r), 1); drawChosen(); live(); }, 'link')); chosen.append(chip); } if (!s.reviewers.length) chosen.append(el('span', 'small', 'No reviewers yet')); };
+    const drawChosen = (): void => { usualNote.textContent = usual.length && usual.every((u) => s.reviewers.some((r) => r.accountId === u.accountId)) ? `${usualSourceLine(data!.usualFrom)} · change them here` : ''; saveCompose(); chosen.replaceChildren(); for (const r of s.reviewers) { const chip = el('span', 'chip'); const role = el('input', 'role'); role.value = r.role; role.placeholder = 'Approves as (Legal, HR, CFO)'; role.addEventListener('input', () => { r.role = role.value; saveCompose(); }); const isRequired = (data!.required ?? []).some((q) => q.accountId === r.accountId); chip.append(document.createTextNode(`${r.name} · `), role, isRequired ? el('span', 'small muted', 'Required for this space') : button('×', () => { s.reviewers.splice(s.reviewers.indexOf(r), 1); drawChosen(); live(); }, 'link')); chosen.append(chip); } if (!s.reviewers.length) chosen.append(el('span', 'small', 'No reviewers yet')); };
     drawChosen();
     const search = el('input'); search.placeholder = 'Add an approver by name';
     const results = el('div', 'results');
