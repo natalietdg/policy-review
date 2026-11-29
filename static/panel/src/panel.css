@@ -646,3 +646,7 @@ body.popup .panel > .small { min-width: 0; }
 html:has(body.popup), body.popup { overflow: hidden; }
 
 html[data-color-mode="dark"] { color-scheme: dark; } /* Confluence's own dark mode */
+/* Carried over: labels stay on one line in the narrow sentence card; the grey lines under it get air. */
+.carried-over .row-tag { flex-basis: 92px; white-space: nowrap; }
+.carried-over > p { margin: 6px 0 0; }
+.acks .download-version { margin-top: 6px; }
