@@ -15,11 +15,13 @@ module.exports = [
     await page.locator(`${FORM} input[type="date"]`).fill('2025-03-03');
     await click(`${FORM} button:has-text("Record as carried over")`);
     const line = await text(`${ACKS} .carried-over`);
-    expect.match(line, /^Carried over from Comala Document Management · approved by Farah Lim \(Head of Risk\) on 3 March 2025 · recorded by .+ · not approved in Policy$/, 'Current line');
+    expect.match(line, /Approved in\s*Comala Document Management/i, 'where');
+    expect.match(line, /Approved by\s*Head of Risk \(Farah Lim\) · Mar 3, 2025/i, 'who and when');
+    expect.includes(line, 'Not approved in Policy', 'not seen by Policy');
     expect.excludes(await text(ACKS), 'Record approval from your old app', 'once only');
     expect.excludes(await text(ACKS), 'sentences changed', 'a carry-over changes no sentences');
     await page.locator('.doc .sentence', { hasText: 'This schedule sets the fees clients pay' }).first().click(); await page.waitForTimeout(150);
-    expect.includes(await text('#receipt-card'), 'Carried over from Comala Document Management', 'sentence receipt');
+    expect.match(await text('#receipt-card'), /Carried over[\s\S]*Approved in\s*Comala Document Management/i, 'sentence receipt');
     expect.excludes(await text('#receipt-card'), 'Written before tracking', 'sentence no longer untracked');
     expect.excludes(line, '—', 'no em dash');
   } },

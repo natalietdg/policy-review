@@ -497,6 +497,14 @@ async function act(key: string, payload: Record<string, unknown>, local: () => v
 
 // The demo's read, as the backend keeps it: the earlier read moves into history, never dropped.
 function ackLocal(v: number): void { const me = data!.me; const before = data!.acks[me.accountId]; data!.acks[me.accountId] = { name: me.displayName, version: v, at: new Date().toISOString(), history: before ? [...(before.history ?? []), { version: before.version, at: before.at }] : [] }; }
+// A carried-over version laid out like an approved one: where, who and when, then the line that Policy did not see it.
+const carriedOverRows = (r: Receipt): HTMLElement => {
+  const c = r.carriedOver!;
+  const box = rows([['Approved in', c.from], ['Approved by', `${r.approvedBy.map((a) => (a.role ? `${a.role} (${a.name})` : a.name)).join(', ')} · ${when(c.approvedOn)}`], ['Recorded by', `${c.recordedBy} · ${when(c.recordedAt)}`], ...(c.link ? [['Old record', c.link] as [string, string]] : [])]);
+  box.classList.add('carried-over');
+  box.append(el('p', 'small muted', 'Not approved in Policy'));
+  return box;
+};
 // Carried over: recorded once by a page editor, for a page approved in another app before Policy Approvals.
 let carryDraft: { source: string; other: string; approvers: Reviewer[]; approvedOn: string; link: string } | null = null;
 function carryOverBlock(v: number): HTMLElement {
@@ -547,7 +555,7 @@ function readReceipts(): HTMLElement {
   if (f && f.version === v) left.append(rows([['Change', `“${f.title}”`], ['Approved by', f.approvals.map((a) => `${roleOf(a)} (${a.name}${a.for ? ` for ${a.for}` : ''}) · ${when(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}${selfApproved(f, a) ? ' · self-approved' : ''}`).join(', ') || 'nobody on record'], ['Effective', f.effectiveDate ? longDate(f.effectiveDate) : f.publishedAt ? `${longDate(f.publishedAt)} · on publish` : 'on publish'], ...(f.reverts ? [['Reverts', `version ${f.reverts.version} “${f.reverts.title}”`] as [string, string]] : [])]));
   else {
     const carried = data!.receipts.find((r) => r.carriedOver && r.version === v);
-    if (carried) left.append(el('p', 'small carried-over', carriedOverLine(carried)));
+    if (carried) left.append(carriedOverRows(carried));
     else { left.append(el('p', 'small', `Written before tracking · version ${v}`)); if (data!.canEdit !== false && !data!.receipts.length && !data!.proposals.some((p) => p.merged)) left.append(carryOverBlock(v)); }
   }
   if (f && f.version === v) { const dl = el('p', 'small download-version'); dl.append(document.createTextNode('Download this version · '), button('Word', () => void downloadVersion('docx'), 'link'), document.createTextNode(' · '), button('PDF', () => void downloadVersion('pdf'), 'link')); left.append(dl); }
@@ -898,7 +906,7 @@ function receiptCard(): HTMLElement | null {
   const proposed = viewing && !data.page.blocks.some((b) => b.text === picked!.text) && viewing.changes.some((c) => c.newText === picked!.text);
   if (proposed) card.append(el('p', 'small', `Proposed in “${viewing!.title}” · not in force · effective ${longDate(viewing!.effectiveDate)} if approved`));
   else if (!r) card.append(el('p', 'small', `Written before tracking · version ${data.page.version}`));
-  else if (r.carriedOver) card.append(el('p', 'small carried-over', carriedOverLine(r)));
+  else if (r.carriedOver) card.append(el('p', 'receipt-title', 'Carried over'), carriedOverRows(r));
   else {
     if (r.title) card.append(el('p', 'receipt-title', r.title));
     card.append(el('p', undefined, `Version ${r.version}, published ${when(r.mergedAt)} by ${r.mergedBy}, effective ${longDate(r.effectiveDate)}.`));
