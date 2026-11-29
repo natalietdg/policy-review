@@ -738,3 +738,30 @@ export function chainLine(check) {
   if (!check.ok) return `Audit chain broken at record ${check.brokenAt} of ${check.count}`;
   return `Audit chain verified · ${check.count} record${check.count === 1 ? '' : 's'}${check.earlier ? ` · ${check.earlier} in the older format` : ''}`;
 }
+
+// Carried over: a page approved in another app before Policy Approvals, recorded once by a page editor as its starting
+// point. Policy did not see that approval, so every receipt and line says so; the record is who typed it, when, and the
+// SHA-256 of the version it covers.
+export const CARRY_SOURCES = ['Comala Document Management', 'AppFox Approvals', 'Page Approval', 'Other'];
+export function carryOverError({ receipts, proposals, source, approvers, approvedOn, today }) {
+  if (receipts.length || proposals.some((p) => p.merged)) return 'This page already has approvals recorded in Policy Approvals, so there is nothing to carry over.';
+  if (!String(source ?? '').trim()) return 'Say which app it was approved in.';
+  if (!approvers?.length) return 'Add who approved it.';
+  if (!/^\d{4}-\d\d-\d\d$/.test(approvedOn ?? '') || approvedOn > today) return 'Give the date it was approved, today or earlier.';
+  return null;
+}
+export function carriedOverReceipts({ pageId, version, blocks, source, approvers, approvedOn, link, by, byId, at, storageSha }) {
+  const carriedOver = { from: source.trim(), approvedOn, link: String(link ?? '').trim(), recordedBy: by, recordedById: byId, recordedAt: at, storageSha };
+  return blocks.map((b, i) => ({
+    id: `carried:${version}:${i}`, proposalId: null, pageId, version, title: `Carried over from ${carriedOver.from}`, reason: '', oldText: null, newText: b.text,
+    proposedBy: '', approvedBy: approvers.map((a) => ({ name: a.name, role: String(a.role ?? '').trim(), at: approvedOn, accountId: a.accountId })),
+    mergedBy: by, mergedById: byId, mergedAt: at, effectiveDate: approvedOn, carriedOver,
+  }));
+}
+const isoDay = (d) => { const [y, m, day] = d.slice(0, 10).split('-').map(Number); return `${day} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1]} ${y}`; };
+// "Carried over from Comala Document Management · approved by Aida (Head of Risk) on 3 March 2025 · recorded by Ben on 29 November 2026 · not approved in Policy"
+export function carriedOverLine(r) {
+  const c = r.carriedOver;
+  const who = r.approvedBy.map((a) => (a.role ? `${a.name} (${a.role})` : a.name)).join(', ');
+  return `Carried over from ${c.from} · approved by ${who} on ${isoDay(c.approvedOn)} · recorded by ${c.recordedBy} on ${isoDay(c.recordedAt)} · not approved in Policy`;
+}

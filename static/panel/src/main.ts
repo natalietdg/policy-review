@@ -16,7 +16,7 @@ import { headline as headlineUntyped } from '../../../src/delivery.js';
 const headline = headlineUntyped as (event: string, p: { changes: Change[]; reviewers: Reviewer[]; approvals: Record<string, unknown>; objections: Record<string, unknown>; revision: number; effectiveDate: string | null; author?: string }) => string;
 import { statusLine as statusLineUntyped } from '../../../src/proposals.js';
 const statusLine = statusLineUntyped as (a: { toRead: { title: string; dueDate: string | null }[]; waiting: { days: number }[]; mine: SentRow[]; today: string }) => string[];
-import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped, waitsOn as waitsOnUntyped, titleAmountMismatch as titleAmountMismatchUntyped, chainLine as chainLineUntyped, selfApproved as selfApprovedUntyped } from '../../../src/proposals.js';
+import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped, waitsOn as waitsOnUntyped, titleAmountMismatch as titleAmountMismatchUntyped, chainLine as chainLineUntyped, selfApproved as selfApprovedUntyped, carriedOverLine as carriedOverLineUntyped, carriedOverReceipts as carriedOverReceiptsUntyped, carryOverError as carryOverErrorUntyped, CARRY_SOURCES } from '../../../src/proposals.js';
 type Check = NonNullable<Data['receiptsCheck']>;
 const railWarnings = railWarningsUntyped as (a: { receiptsCheck: Data['receiptsCheck'] | undefined; outside: Outside[] }) => { receipts: string[] | null; outside: Outside[] };
 const receiptsCheckText = receiptsCheckTextUntyped as (c: Check) => string;
@@ -47,6 +47,9 @@ const publishCalendar = publishCalendarUntyped as (pages: { pageId: string; titl
 const selfApproved = selfApprovedUntyped as (r: { proposedBy?: string; proposedById?: string }, a: Signoff) => boolean;
 const reviewState = reviewStateUntyped as (p: Proposal) => { approved: Reviewer[]; pending: Reviewer[]; ready: boolean };
 const blame = blameUntyped as (receipts: Receipt[], text: string) => Receipt | null;
+const carriedOverLine = carriedOverLineUntyped as (r: Receipt) => string;
+const carriedOverReceipts = carriedOverReceiptsUntyped as (a: { pageId: string; version: number; blocks: Block[]; source: string; approvers: Reviewer[]; approvedOn: string; link: string; by: string; byId: string; at: string; storageSha: string }) => Receipt[];
+const carryOverError = carryOverErrorUntyped as (a: { receipts: Receipt[]; proposals: Proposal[]; source: string; approvers: Reviewer[]; approvedOn: string; today: string }) => string | null;
 const queueFor = queueForUntyped as (proposals: Proposal[]) => QueueItem[];
 const withClashes = withClashesUntyped as (proposals: Proposal[], id: string) => Proposal[];
 const clashesFor = clashesForUntyped as (p: { id: string; changes: Change[] }, others: Proposal[]) => Clash[];
@@ -88,7 +91,8 @@ interface QueueItem { proposalId: string; title: string; effectiveDate: string; 
 interface Approval { name: string; revision: number; at: string; via?: string; byId?: string; for?: string; signature?: { method: string; intent: string } }
 interface Proposal { externalApprovals?: OutsideStamp[]; id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string }>; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string; reason?: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; reverts?: Reverts; withdrawn?: { at: string; by: string; byId: string; reason?: string } | null; required?: Reviewer[] }
 interface Signoff { name: string; role: string; at: string; via?: string; accountId?: string; for?: string; signature?: { method: string; intent: string } }
-interface Receipt { id: string; proposalId: string; version: number; oldText: string | null; newText: string; proposedBy: string; proposedById?: string; approvedBy: Signoff[]; mergedBy: string; mergedById?: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string; reviewedBy?: { name: string; role: string; at: string }[]; revision?: number }
+interface CarriedOver { from: string; approvedOn: string; link: string; recordedBy: string; recordedAt: string; storageSha: string }
+interface Receipt { id: string; proposalId: string | null; carriedOver?: CarriedOver; version: number; oldText: string | null; newText: string; proposedBy: string; proposedById?: string; approvedBy: Signoff[]; mergedBy: string; mergedById?: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string; reviewedBy?: { name: string; role: string; at: string }[]; revision?: number }
 // One edit to the Must read list or its date, as the backend logs it.
 // Must read as of a due date, written once by the hourly job; the register keeps every row of it.
 interface MustReadSnapshot { dueDate: string; version: number; takenAt: string; groups?: { id: string; name: string; members: string[]; read: boolean }[]; people: { accountId: string; name: string; state: string; readVersion: number | null; readAt: string | null }[] }
@@ -359,6 +363,7 @@ async function load(): Promise<void> {
     if (params.has('reader')) { DEMO.me = { accountId: 'sam', displayName: 'Sam Lee' }; DEMO.canEdit = false; }
     if (params.has('overdue')) DEMO.review = { dueDate: '2026-11-01', by: 'Dana Ong' };
     // Integrity states the demo cannot reach on its own: edited receipts, a version published outside, a failed read.
+    if (params.has('fresh')) { DEMO.receipts = []; DEMO.proposals = DEMO.proposals.filter((p) => !p.merged); DEMO.inForce = null; } // a page with no Policy history yet
     if (params.has('receiptsedited')) DEMO.receiptsCheck = { state: 'mismatch', differing: ['1-2:0'] };
     if (params.has('propertyunknown')) DEMO.receiptsCheck = { state: 'unknown', differing: [] };
     if (params.has('signing')) DEMO.signing = { required: true, state: 'none', expires: null };
@@ -492,6 +497,41 @@ async function act(key: string, payload: Record<string, unknown>, local: () => v
 
 // The demo's read, as the backend keeps it: the earlier read moves into history, never dropped.
 function ackLocal(v: number): void { const me = data!.me; const before = data!.acks[me.accountId]; data!.acks[me.accountId] = { name: me.displayName, version: v, at: new Date().toISOString(), history: before ? [...(before.history ?? []), { version: before.version, at: before.at }] : [] }; }
+// Carried over: recorded once by a page editor, for a page approved in another app before Policy Approvals.
+let carryDraft: { source: string; other: string; approvers: Reviewer[]; approvedOn: string; link: string } | null = null;
+function carryOverBlock(v: number): HTMLElement {
+  const block = el('div', 'rail-block carry-over');
+  if (!carryDraft) { block.append(button('Record approval from your old app', () => { carryDraft = { source: CARRY_SOURCES[0], other: '', approvers: [], approvedOn: '', link: '' }; render(); }, 'link')); return block; }
+  const d = carryDraft;
+  const field = (label: string, input: HTMLElement): HTMLElement => { const l = el('label', 'small field'); l.append(document.createTextNode(`${label} `), input); return l; };
+  const source = el('select'); for (const name of CARRY_SOURCES) { const o = el('option', undefined, name); o.value = name; source.append(o); } source.value = d.source;
+  const other = el('input'); other.placeholder = 'Name of the app'; other.value = d.other; other.style.display = d.source === 'Other' ? '' : 'none';
+  source.addEventListener('change', () => { d.source = source.value; other.style.display = d.source === 'Other' ? '' : 'none'; });
+  other.addEventListener('input', () => { d.other = other.value; });
+  const chips = el('div', 'reviewers');
+  const drawChips = (): void => {
+    chips.replaceChildren();
+    for (const r of d.approvers) { const chip = el('span', 'chip'); const role = el('input', 'role'); role.value = r.role; role.placeholder = 'Role (Legal, HR, CFO)'; role.addEventListener('input', () => { r.role = role.value; }); chip.append(document.createTextNode(`${r.name} · `), role, button('×', () => { d.approvers = d.approvers.filter((x) => x.accountId !== r.accountId); drawChips(); }, 'link')); chips.append(chip); }
+    if (!d.approvers.length) chips.append(el('span', 'small', 'Nobody added yet'));
+  };
+  drawChips();
+  const picker = peoplePicker('Add an approver', 'Approved by', (u) => { if (!d.approvers.some((x) => x.accountId === u.accountId)) d.approvers.push({ accountId: u.accountId, name: u.displayName, role: '' }); drawChips(); });
+  const date = el('input'); date.type = 'date'; date.max = new Date().toISOString().slice(0, 10); date.value = d.approvedOn; date.addEventListener('input', () => { d.approvedOn = date.value; });
+  const link = el('input'); link.placeholder = 'https://…'; link.value = d.link; link.addEventListener('input', () => { d.link = link.value; });
+  const note = el('p', 'small');
+  const save = button('Record as carried over', async () => {
+    const payload = { source: d.source === 'Other' ? d.other.trim() : d.source, approvers: d.approvers, approvedOn: d.approvedOn, link: d.link.trim() };
+    const invalid = carryOverError({ receipts: data!.receipts, proposals: data!.proposals, ...payload, today: new Date().toISOString().slice(0, 10) });
+    if (invalid) { note.textContent = invalid; return; }
+    const err = await act('carryOver', payload, () => { data!.receipts = carriedOverReceipts({ pageId, version: v, blocks: data!.page.blocks, ...payload, by: data!.me.displayName, byId: data!.me.accountId, at: new Date().toISOString(), storageSha: '' }); });
+    if (err) { note.textContent = err; return; }
+    carryDraft = null; say(`Version ${v} recorded as carried over from ${payload.source}`); render();
+  }, 'button primary');
+  const cancel = button('Cancel', () => { carryDraft = null; render(); }, 'link');
+  const row = el('div', 'compose-actions'); row.append(save, cancel);
+  block.append(el('p', 'label', `Who approved version ${v} before Policy`), field('Approved in', source), other, el('p', 'small', 'Approved by'), chips, picker, field('Approved on', date), field('Link to the old record (optional)', link), el('p', 'small muted', `This records version ${v} as it is on the page now. Policy did not see this approval, and every receipt will say so.`), row, note);
+  return block;
+}
 // Read receipts: "I read version 8", kept per person with the version, so the owner sees who last read an older one.
 function readReceipts(): HTMLElement {
   const v = data!.page.version;
@@ -505,7 +545,11 @@ function readReceipts(): HTMLElement {
   // The version's own receipt: the change that made it, who approved it, from when. A page with no merge says so.
   const f = data!.inForce;
   if (f && f.version === v) left.append(rows([['Change', `“${f.title}”`], ['Approved by', f.approvals.map((a) => `${roleOf(a)} (${a.name}${a.for ? ` for ${a.for}` : ''}) · ${when(a.at)}${a.via === 'slack' ? ' · from Slack' : ''}${selfApproved(f, a) ? ' · self-approved' : ''}`).join(', ') || 'nobody on record'], ['Effective', f.effectiveDate ? longDate(f.effectiveDate) : f.publishedAt ? `${longDate(f.publishedAt)} · on publish` : 'on publish'], ...(f.reverts ? [['Reverts', `version ${f.reverts.version} “${f.reverts.title}”`] as [string, string]] : [])]));
-  else left.append(el('p', 'small', `Written before tracking · version ${v}`));
+  else {
+    const carried = data!.receipts.find((r) => r.carriedOver && r.version === v);
+    if (carried) left.append(el('p', 'small carried-over', carriedOverLine(carried)));
+    else { left.append(el('p', 'small', `Written before tracking · version ${v}`)); if (data!.canEdit !== false && !data!.receipts.length && !data!.proposals.some((p) => p.merged)) left.append(carryOverBlock(v)); }
+  }
   if (f && f.version === v) { const dl = el('p', 'small download-version'); dl.append(document.createTextNode('Download this version · '), button('Word', () => void downloadVersion('docx'), 'link'), document.createTextNode(' · '), button('PDF', () => void downloadVersion('pdf'), 'link')); left.append(dl); }
   if (f && f.version === v && f.proposalId && data!.canEdit !== false) left.append(revertBlock(f));
   // The viewer's own lines first: what moved since they last read, and whether they are on the list with a date.
@@ -531,7 +575,7 @@ function sinceLastRead(): { version: number; receipts: Receipt[]; read: boolean 
   const read = mine.version >= data.page.version;
   const base = read ? Math.max(-1, ...(mine.history ?? []).map((h) => h.version).filter((v) => v < data!.page.version)) : mine.version;
   if (base < 0) return null;
-  const receipts = data.receipts.filter((r) => r.version > base && data!.page.blocks.some((b) => b.text === r.newText));
+  const receipts = data.receipts.filter((r) => !r.carriedOver && r.version > base && data!.page.blocks.some((b) => b.text === r.newText));
   return receipts.length ? { version: base, receipts, read } : null;
 }
 // Opens the record card on the first sentence that changed since the viewer's last read.
@@ -854,6 +898,7 @@ function receiptCard(): HTMLElement | null {
   const proposed = viewing && !data.page.blocks.some((b) => b.text === picked!.text) && viewing.changes.some((c) => c.newText === picked!.text);
   if (proposed) card.append(el('p', 'small', `Proposed in “${viewing!.title}” · not in force · effective ${longDate(viewing!.effectiveDate)} if approved`));
   else if (!r) card.append(el('p', 'small', `Written before tracking · version ${data.page.version}`));
+  else if (r.carriedOver) card.append(el('p', 'small carried-over', carriedOverLine(r)));
   else {
     if (r.title) card.append(el('p', 'receipt-title', r.title));
     card.append(el('p', undefined, `Version ${r.version}, published ${when(r.mergedAt)} by ${r.mergedBy}, effective ${longDate(r.effectiveDate)}.`));
@@ -1279,8 +1324,8 @@ function registerRows(d: Data, outside: Outside[]): string[][] {
   const f = d.inForce;
   if (f && f.version === d.page.version) { const rec = d.receipts.find((r) => r.version === f.version); rows.push(['version', title, String(f.version), rec?.proposalId ?? '', rec?.revision ? String(rec.revision) : '', f.title, '', '', '', rec?.proposedBy ?? '', f.approvals.map(signed).join('; '), rec ? `${rec.mergedBy}${rec.mergedById ? ` (${rec.mergedById})` : ''}` : '', rec?.mergedAt ?? '', f.effectiveDate ?? 'on publish', '', '', '', rec?.mergedAt ?? '', 'in force']); }
   for (const o of outside) rows.push(['outside', title, String(o.version), '', '', o.message ?? '', 'published without approval', '', '', '', '', o.by, o.at, '', '', '', '', o.at, 'in history']);
-  for (const r of d.receipts) rows.push(['receipt', title, String(r.version), r.proposalId, r.revision ? String(r.revision) : '', r.title ?? '', r.reason ?? '', r.newText, r.oldText ?? '', r.proposedBy, r.approvedBy.map((a) => `${signed(a)}${selfApproved(r, a) ? ' · self-approved' : ''}`).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']);
-  for (const [receiptId, readers] of Object.entries(d.sentenceAcks ?? {})) { const r = d.receipts.find((x) => x.id === receiptId); if (!r) continue; for (const [id, a] of Object.entries(readers)) rows.push(['read sentence', title, String(r.version), r.proposalId, '', r.title ?? '', '', r.newText, '', '', '', '', '', '', `${a.name} (${id})`, String(r.version), a.at, a.at, 'published']); }
+  for (const r of d.receipts) rows.push(['receipt', title, String(r.version), r.proposalId ?? 'carried over', r.revision ? String(r.revision) : '', r.title ?? '', r.reason ?? '', r.newText, r.oldText ?? '', r.proposedBy, r.approvedBy.map((a) => `${signed(a)}${selfApproved(r, a) ? ' · self-approved' : ''}`).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']);
+  for (const [receiptId, readers] of Object.entries(d.sentenceAcks ?? {})) { const r = d.receipts.find((x) => x.id === receiptId); if (!r) continue; for (const [id, a] of Object.entries(readers)) rows.push(['read sentence', title, String(r.version), r.proposalId ?? 'carried over', '', r.title ?? '', '', r.newText, '', '', '', '', '', '', `${a.name} (${id})`, String(r.version), a.at, a.at, 'published']); }
   for (const p of d.proposals) {
     const roleFor = (id: string): string => { const r = p.reviewers.find((x) => x.accountId === id); return r ? `${r.name} (${roleOf(r)}, ${id})` : id; };
     const state = stateOf(p);
@@ -1382,14 +1427,14 @@ function evidenceRows(d: Data, outside: Outside[]): string[][] {
   const title = d.page.title;
   const pad = (r: string[]): string[] => { while (r.length < REGISTER_HEAD.length) r.push(''); r[CONTROL] = d.controlId ?? ''; return r; };
   const published = new Map<number, Receipt>(); for (const r of d.receipts) if (!published.has(r.version)) published.set(r.version, r);
-  for (const [v, r] of published) rows.push(pad(['page version', title, String(v), r.proposalId, r.revision ? String(r.revision) : '', r.title ?? '', 'published by the app', '', '', r.proposedBy, r.approvedBy.map((a) => `${a.name} (${a.role}, ${a.accountId ?? ''})`).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']));
+  for (const [v, r] of published) rows.push(pad(['page version', title, String(v), r.proposalId ?? '', r.revision ? String(r.revision) : '', r.title ?? '', r.carriedOver ? carriedOverLine(r) : 'published by the app', '', '', r.proposedBy, r.approvedBy.map((a) => `${a.name} (${a.role}, ${a.accountId ?? ''})`).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']));
   for (const o of outside) rows.push(pad(['page version', title, String(o.version), '', '', o.message ?? '', 'published without approval', '', '', '', '', o.by, o.at, '', '', '', '', o.at, 'outside the app']));
   // Every version up to the one in force has a row; one with neither a receipt nor an outside record says so.
   for (let v = 1; v <= d.page.version; v++) if (!published.has(v) && !outside.some((o) => o.version === v)) rows.push(pad(['page version', title, String(v), '', '', '', unrecordedVersionLabel(v, [...published.keys()]), '', '', '', '', '', '', '', '', '', '', '', 'no receipt']));
   rows.sort((a, b) => (a[0] === 'page version' && b[0] === 'page version' ? Number(a[2]) - Number(b[2]) : 0));
   // Published changes whose change record is gone: what the receipt proves, and that the required list is not on record.
   const live = new Set(d.proposals.map((p) => p.id));
-  for (const [id, rs] of Object.entries(d.receipts.reduce<Record<string, Receipt[]>>((m, r) => ((m[r.proposalId] ??= []).push(r), m), {}))) {
+  for (const [id, rs] of Object.entries(d.receipts.filter((r) => r.proposalId).reduce<Record<string, Receipt[]>>((m, r) => ((m[r.proposalId!] ??= []).push(r), m), {}))) {
     if (live.has(id)) continue;
     const r = rs[0];
     rows.push(pad(['approvers', title, String(r.version), id, r.revision ? String(r.revision) : '', r.title ?? '', 'required: not on record (published before required approvers were kept)', '', '', r.proposedBy, r.approvedBy.map((a) => `${a.role} (${a.name}, ${a.accountId ?? ''})`).join('; ') || 'none', '', r.mergedAt, r.effectiveDate ?? '', '', '', '', r.mergedAt, 'published · required not on record']));

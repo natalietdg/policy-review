@@ -10,7 +10,7 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
+import { canonicalJson, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
@@ -954,6 +954,22 @@ resolver.define('setSpaceUsual', async ({ payload }) => {
   await kvs.set(usualAtKey(spaceUsualKey(page.spaceId)), new Date().toISOString());
   if (typeof payload.required === 'boolean') await kvs.set(requiredKey(page.spaceId), payload.required && usual.length > 0);
   return { usual, required: Boolean(payload.required && usual.length) };
+});
+// Carried over: a page editor records who approved the current version in another app, once, before any Policy history.
+resolver.define('carryOver', async ({ payload }) => {
+  const { pageId } = payload;
+  if (!(await canEditPage(pageId))) return { error: 'Only someone who can edit this page can record where it was approved.' };
+  const [page, receipts, proposals, me] = await Promise.all([readPage(pageId), readList(receiptsKey(pageId)), readList(proposalsKey(pageId)), currentUser()]);
+  const approvers = (payload.approvers ?? []).filter((a) => a?.accountId).map((a) => ({ accountId: a.accountId, name: a.name ?? '', role: a.role ?? '' }));
+  const error = carryOverError({ receipts, proposals, source: payload.source, approvers, approvedOn: payload.approvedOn, today: new Date().toISOString().slice(0, 10) });
+  if (error) return { error };
+  const at = new Date().toISOString();
+  const carried = carriedOverReceipts({ pageId, version: page.version, blocks: blocksOf(page.storage), source: payload.source, approvers, approvedOn: payload.approvedOn, link: payload.link, by: me.displayName, byId: me.accountId, at, storageSha: sha256Hex(page.storage) });
+  await kvs.set(receiptsKey(pageId), carried);
+  const c = carried[0]?.carriedOver ?? { from: payload.source.trim(), storageSha: sha256Hex(page.storage) };
+  await record(pageId, { type: 'carried-over', version: page.version, from: c.from, approvedOn: payload.approvedOn, approvers, link: c.link ?? '', storageSha: c.storageSha, by: me.displayName, byId: me.accountId, at });
+  await writeReceiptsProperty(pageId, carried);
+  return { receipts: carried };
 });
 // The site default approvers: read and set only on the admin page, like the channels.
 resolver.define('siteUsualApprovers', async ({ context }) => (isAdminSurface(context) ? { usual: await readList(SITE_USUAL_KEY) } : { error: 'The site default approvers are set by a Confluence admin under Settings.' }));

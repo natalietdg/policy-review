@@ -6,6 +6,7 @@ export function reset() {
   state.plain = {}; state.secrets = { channels: { slackUrl: 'https://hooks.slack.com/services/T/B/x', siteUrl: 'https://x.atlassian.net', homeUrl: 'https://x.atlassian.net/wiki/apps/a/b/board' } }; // a board link puts ?page=…&change= in comments
   state.pages = {}; state.versions = {}; state.commentsFail = false; state.comments = []; state.properties = {}; state.created = []; state.posts = [];
   state.me = { accountId: 'priya', displayName: 'Priya' };
+  state.readOnly = false;
 }
 
 const clone = (v) => (v === undefined ? undefined : structuredClone(v));
@@ -53,7 +54,7 @@ async function confluence(path, init = {}) {
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\/properties/.exec(path))) { if (method === 'GET') return json(200, { results: [] }); state.properties[m[1]] = body; return json(200, {}); }
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\?draft=true/.exec(path))) return json(204, {});
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\?body-format=storage&get-draft=true/.exec(path))) return json(404, {});
-  if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\/operations/.exec(path))) return json(200, { operations: [{ operation: 'update' }] });
+  if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\/operations/.exec(path))) return json(200, { operations: state.readOnly ? [{ operation: 'read' }] : [{ operation: 'update' }] }); // readOnly: a test's viewer who cannot edit
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)(\?|$)/.exec(path))) {
     const page = state.pages[m[1]];
     if (!page) return json(404, {});
