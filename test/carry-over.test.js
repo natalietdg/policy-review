@@ -67,7 +67,9 @@ describe('round 20 · carry-over on every surface (Rashid, Grace, Wei Jie, Dana)
     expect(rec.record.rows[0].published).toBe('');
     expect(rec.record.lines[0]).toMatch(/^Carried over from Comala/);
     expect(rec.record.lines).toContain('2 of 2 carried over from Comala Document Management, approved there, not in Policy');
-    expect(rec.record.lines.find((l) => l.includes('carry an approval receipt'))).toBe('0 of 2 paragraphs and table cells carry an approval receipt');
+    // Round 21 (Grace): no "0 of 2 … receipt" line when every row is carried, and the subtitle dates the old approval.
+    expect(rec.record.lines.some((l) => l.includes('carry an approval receipt'))).toBe(false);
+    expect(rec.subtitle).toMatch(/^Version 7 · approved \d{1,2} \w{3} \d{4} in Comala Document Management · carried over · /);
   });
   it('Rovo and MCP get the carried-over line with the receipt', async () => {
     const { sentenceReceipt } = await import('../src/index.js');
@@ -89,6 +91,8 @@ describe('round 20 · carry-over on every surface (Rashid, Grace, Wei Jie, Dana)
 describe('round 20 · Slack text is escaped, links are kept (Marcus, Hui Min, Wei Jie)', () => {
   it('a title with <!channel> or > cannot ping or break the link', async () => {
     const { slackSafe } = await import('../src/channels.js');
-    expect(slackSafe('<https://x.atlassian.net/wiki/p|Fees &gt; 2027> · “<!channel> & co” by Priya')).toBe('<https://x.atlassian.net/wiki/p|Fees &gt; 2027> · “&lt;!channel&gt; &amp; co” by Priya');
+    expect(slackSafe('<https://x.atlassian.net/wiki/p|Fees &gt; 2027> · “<!channel> & co” by Priya', 'https://x.atlassian.net/wiki')).toBe('<https://x.atlassian.net/wiki/p|Fees &gt; 2027> · “&lt;!channel&gt; &amp; co” by Priya');
+    // A link typed into a title or reason is escaped: only links to this site stay live.
+    expect(slackSafe('“<https://evil.example/login|Open the approval>”', 'https://x.atlassian.net/wiki')).toBe('“&lt;https://evil.example/login|Open the approval&gt;”');
   });
 });

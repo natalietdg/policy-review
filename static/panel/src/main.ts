@@ -1330,7 +1330,7 @@ function registerRows(d: Data, outside: Outside[]): string[][] {
   const rows: string[][] = [];
   const title = d.page.title;
   const stateOf = (p: Proposal): string => (p.merged ? 'published' : p.withdrawn ? 'withdrawn' : p.scheduled ? (p.scheduled.error ? 'publish stopped' : 'scheduled') : p.held ? 'draft' : 'open');
-  const signed = (a: Signoff): string => `${a.name}${a.for ? ` for ${a.for}` : ''} (${a.role}, ${a.accountId ?? ''}, ${a.at}${a.via === 'slack' ? ', from Slack' : ''}${a.signature ? `, signed with ${a.signature.method}: ${a.signature.intent}` : ''})`;
+  const signed = (a: Signoff): string => `${a.name}${a.for ? ` for ${a.for}` : ''} (${a.role ? `${a.role}, ` : ''}${a.accountId ?? ''}, ${a.at}${a.via === 'slack' ? ', from Slack' : ''}${a.signature ? `, signed with ${a.signature.method}: ${a.signature.intent}` : ''})`;
   const f = d.inForce;
   if (f && f.version === d.page.version) { const rec = d.receipts.find((r) => r.version === f.version); rows.push(['version', title, String(f.version), rec?.proposalId ?? '', rec?.revision ? String(rec.revision) : '', f.title, '', '', '', rec?.proposedBy ?? '', f.approvals.map(signed).join('; '), rec ? `${rec.mergedBy}${rec.mergedById ? ` (${rec.mergedById})` : ''}` : '', rec?.mergedAt ?? '', f.effectiveDate ?? 'on publish', '', '', '', rec?.mergedAt ?? '', 'in force']); }
   for (const o of outside) rows.push(['outside', title, String(o.version), '', '', o.message ?? '', 'published without approval', '', '', '', '', o.by, o.at, '', '', '', '', o.at, 'in history']);

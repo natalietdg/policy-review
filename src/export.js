@@ -42,14 +42,15 @@ export function approvedVersionRecord({ page, inForce, receipts = [], readCount 
     fileBase: `${page.title.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || `page-${page.id}`}-version-${page.version}`,
     title: page.title,
     // A change with no effective date applied when it was published: say that date, not "on publish".
-    subtitle: `Version ${page.version} · ${inForce?.effectiveDate ? `effective ${day(inForce.effectiveDate)}` : published ? `in force since ${day(published)}` : 'in force'} · Confluence page ${page.id}`,
+    // A carried-over version was approved elsewhere: name that date and app, never the day it was recorded here.
+    subtitle: `Version ${page.version} · ${inForce?.effectiveDate ? `effective ${day(inForce.effectiveDate)}` : !inForce && carried?.version === page.version ? `approved ${day(carried.carriedOver.approvedOn)} in ${carried.carriedOver.from} · carried over` : published ? `in force since ${day(published)}` : 'in force'} · Confluence page ${page.id}`,
     blocks: printed.map((b) => ({ heading: isHeading(b), cell: isCell(b), header: b.tag === 'th', text: clean(b.text) })),
     record: {
       heading: `Approval record · version ${page.version}`,
       lines: [
         inForce ? `Change in force: “${inForce.title}” · approved by ${(inForce.approvals ?? []).map((a) => signer(a, inForce)).join(', ') || 'nobody on record'}` : carried ? carriedOverLine(carried) : 'No approved change on record for this version.',
         ...(carriedRows ? [`${carriedRows} of ${body.length} carried over from ${carried.carriedOver.from}, approved there, not in Policy`] : []),
-        `${bodyRows} of ${body.length} paragraphs and table cells carry an approval receipt${bodyRows + carriedRows < body.length ? ' · the rest have no receipt: written before tracking, or edited outside a proposal' : ''}`,
+        ...(bodyRows || !carriedRows ? [`${bodyRows} of ${body.length} paragraphs and table cells carry an approval receipt${bodyRows + carriedRows < body.length ? ' · the rest have no receipt: written before tracking, or edited outside a proposal' : ''}`] : []), // all carried: "0 of N" would read as nothing approved
         `Read and confirmed by ${readCount} ${readCount === 1 ? 'person' : 'people'}`,
         ...(chain ? [chain] : []),
         `Wording SHA-256: ${sha256}`,

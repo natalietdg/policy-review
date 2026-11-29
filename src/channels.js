@@ -98,15 +98,17 @@ export const pairedAccount = (slackUserId) => kvs.get(pairKey(slackUserId));
 
 // Post one line everywhere that is set. Slack gets <url|label> links and optional blocks; Teams gets markdown.
 // Slack reads & < > as control characters: a page title "<!channel>" would ping everyone. Links stay as built
-// (siteLink escapes their labels); everything else is escaped.
+// (siteLink escapes their labels) only when they point at this site: a typed "<https://evil|Open>" is escaped too.
 const SLACK_LINK = /(<https?:[^|>\s]+\|[^>]*>)/;
 const escapeSlack = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-export const slackSafe = (text) => String(text).split(SLACK_LINK).map((part, i) => (i % 2 ? part : escapeSlack(part))).join('');
-const safeBlocks = (node) => (Array.isArray(node) ? node.map(safeBlocks) : node && typeof node === 'object' ? Object.fromEntries(Object.entries(node).map(([k, v]) => [k, k === 'text' && typeof v === 'string' && node.type === 'mrkdwn' ? slackSafe(v) : safeBlocks(v)])) : node);
+const originOf = (url) => { try { return new URL(url).origin; } catch { return null; } };
+const isSiteLink = (link, site) => Boolean(site) && originOf(link.slice(1, link.indexOf('|'))) === originOf(site);
+export const slackSafe = (text, site = '') => String(text).split(SLACK_LINK).map((part, i) => (i % 2 && isSiteLink(part, site) ? part : escapeSlack(part))).join('');
+const safeBlocks = (node, site) => (Array.isArray(node) ? node.map((n) => safeBlocks(n, site)) : node && typeof node === 'object' ? Object.fromEntries(Object.entries(node).map(([k, v]) => [k, k === 'text' && typeof v === 'string' && node.type === 'mrkdwn' ? slackSafe(v, site) : safeBlocks(v, site)])) : node);
 export async function notify(text, { blocks, skipSlack = false } = {}) {
   const c = await read();
   const out = {};
-  if (c.slackUrl && !skipSlack) out.slack = await post(c.slackUrl, blocks ? { text: slackSafe(text), blocks: safeBlocks(blocks) } : { text: slackSafe(text) });
+  if (c.slackUrl && !skipSlack) out.slack = await post(c.slackUrl, blocks ? { text: slackSafe(text, c.siteUrl), blocks: safeBlocks(blocks, c.siteUrl) } : { text: slackSafe(text, c.siteUrl) });
   if (c.teamsUrl) out.teams = await post(c.teamsUrl, teamsCard(toMarkdown(text)));
   return out;
 }
