@@ -97,14 +97,20 @@ export async function pairSlack({ accountId, name, slackUserId, appName = '' }) 
 export const pairedAccount = (slackUserId) => kvs.get(pairKey(slackUserId));
 
 // Post one line everywhere that is set. Slack gets <url|label> links and optional blocks; Teams gets markdown.
+// Slack reads & < > as control characters: a page title "<!channel>" would ping everyone. Links stay as built
+// (siteLink escapes their labels); everything else is escaped.
+const SLACK_LINK = /(<https?:[^|>\s]+\|[^>]*>)/;
+const escapeSlack = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const slackSafe = (text) => String(text).split(SLACK_LINK).map((part, i) => (i % 2 ? part : escapeSlack(part))).join('');
+const safeBlocks = (node) => (Array.isArray(node) ? node.map(safeBlocks) : node && typeof node === 'object' ? Object.fromEntries(Object.entries(node).map(([k, v]) => [k, k === 'text' && typeof v === 'string' && node.type === 'mrkdwn' ? slackSafe(v) : safeBlocks(v)])) : node);
 export async function notify(text, { blocks, skipSlack = false } = {}) {
   const c = await read();
   const out = {};
-  if (c.slackUrl && !skipSlack) out.slack = await post(c.slackUrl, blocks ? { text, blocks } : { text });
+  if (c.slackUrl && !skipSlack) out.slack = await post(c.slackUrl, blocks ? { text: slackSafe(text), blocks: safeBlocks(blocks) } : { text: slackSafe(text) });
   if (c.teamsUrl) out.teams = await post(c.teamsUrl, teamsCard(toMarkdown(text)));
   return out;
 }
-export const toMarkdown = (text) => text.replace(/<(https?:[^|>]+)\|([^>]+)>/g, '[$2]($1)');
+export const toMarkdown = (text) => text.replace(/<(https?:[^|>]+)\|([^>]+)>/g, (_, url, label) => `[${label.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')}](${url})`);
 const teamsCard = (text) => ({ type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: { type: 'AdaptiveCard', version: '1.4', body: [{ type: 'TextBlock', text, wrap: true }] } }] });
 
 async function post(url, payload) {
@@ -117,7 +123,7 @@ async function post(url, payload) {
 // A Slack link to something on the site, or plain text when the site URL was never stored.
 export async function siteLink(path, label) {
   const c = await read();
-  return c.siteUrl ? `<${c.siteUrl}${path}|${label}>` : label;
+  return c.siteUrl ? `<${c.siteUrl}${path}|${escapeSlack(label)}>` : label;
 }
 
 // Site setting, off by default: page comments for every event, not only the ones that ask someone to act.

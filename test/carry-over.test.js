@@ -55,3 +55,40 @@ describe('record approval from your old app', () => {
     expect(pack.rows[0][5]).toContain('as approved in Comala Document Management on 2025-03-03 · https://old.example/record/7');
   });
 });
+
+describe('round 20 · carry-over on every surface (Rashid, Grace, Wei Jie, Dana)', () => {
+  it('the Word/PDF record names a carried sentence as carried over and never counts it as a Policy receipt', async () => {
+    const { approvedVersionRecord } = await import('../src/export.js');
+    const { blocksOf } = await import('../src/storage-text.js');
+    const { receipts } = await carryOver();
+    const page = { id: '1', title: 'Fees', version: 7, blocks: blocksOf(state.pages['1'].storage) };
+    const rec = approvedVersionRecord({ page, inForce: null, receipts, sha256: 'x', generatedAt: '2026-11-29T00:00:00.000Z' });
+    expect(rec.record.rows[0].approvedBy).toMatch(/^Carried over from Comala Document Management · .* · not approved in Policy$/);
+    expect(rec.record.rows[0].published).toBe('');
+    expect(rec.record.lines[0]).toMatch(/^Carried over from Comala/);
+    expect(rec.record.lines).toContain('2 of 2 carried over from Comala Document Management, approved there, not in Policy');
+    expect(rec.record.lines.find((l) => l.includes('carry an approval receipt'))).toBe('0 of 2 paragraphs and table cells carry an approval receipt');
+  });
+  it('Rovo and MCP get the carried-over line with the receipt', async () => {
+    const { sentenceReceipt } = await import('../src/index.js');
+    await carryOver();
+    const res = await sentenceReceipt({ pageId: '1', text: 'Invoices are payable within 30 days.' });
+    expect(res.message).toMatch(/not approved in Policy$/);
+  });
+  it('refuses when the page moved on from the version the form showed, or has no text', async () => {
+    expect((await carryOver({ version: 6 })).error).toBe('The page is now version 7, not 6. Reload and check it before recording.');
+    addPage({ id: '2', storage: '<p></p>' });
+    expect((await handler.carryOver({ payload: { pageId: '2', source: 'Page Approval', approvers: [aida], approvedOn: '2025-03-03' } })).error).toBe('This page has no text to carry over.');
+  });
+  it("takes the viewer's own today, up to a day ahead of UTC", async () => {
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    expect((await carryOver({ approvedOn: tomorrow, today: tomorrow })).error).toBeUndefined();
+  });
+});
+
+describe('round 20 · Slack text is escaped, links are kept (Marcus, Hui Min, Wei Jie)', () => {
+  it('a title with <!channel> or > cannot ping or break the link', async () => {
+    const { slackSafe } = await import('../src/channels.js');
+    expect(slackSafe('<https://x.atlassian.net/wiki/p|Fees &gt; 2027> · “<!channel> & co” by Priya')).toBe('<https://x.atlassian.net/wiki/p|Fees &gt; 2027> · “&lt;!channel&gt; &amp; co” by Priya');
+  });
+});

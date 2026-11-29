@@ -13,6 +13,7 @@
   --button: var(--ds-background-neutral, #091e420f); --button-hover: var(--ds-background-neutral-hovered, #091e4224); --avatar: #dcdfe4; --avatar-fg: #172b4d;
 }
 :root[data-theme="dark"] {
+  color-scheme: dark; /* native select and date fields follow the theme */
   --bg: #161c2a; --panel: #1b2232; --card: #1f2736; --line: #2b3447; --fg: #e8edf6; --muted: #98a3b8; --faint: #6c7890;
   --brand: #85b8ff; --brand-bg: #1c2b45;
   --open: #d6a8e8; --open-bg: #2b2438; --blocked: #f0b48a; --blocked-bg: #3b2c22; --decide: #9fd6b0; --decide-bg: #1f3a2d;
@@ -643,3 +644,5 @@ body.popup .panel > .small { min-width: 0; }
 
 /* The popup frame is fixed; fitPopup drops lines to fit, so the frame itself never scrolls. */
 html:has(body.popup), body.popup { overflow: hidden; }
+
+html[data-color-mode="dark"] { color-scheme: dark; } /* Confluence's own dark mode */

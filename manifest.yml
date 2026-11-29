@@ -33,7 +33,6 @@ modules:
         A draft you create is held for human review; say so.
       conversationStarters:
         - Draft a change to a sentence on this page
-        - What changes are waiting on this page?
       actions:
         - draft-proposal
   action:

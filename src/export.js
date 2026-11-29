@@ -1,7 +1,7 @@
 // The approved version as a file: the page's sentences, then a last page that says who approved each one and when.
 import { Document, HeadingLevel, Packer, PageBreak, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { selfApproved } from './proposals.js';
+import { carriedOverLine, selfApproved } from './proposals.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const day = (iso) => { if (!iso) return ''; const [y, m, d] = iso.slice(0, 10).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
@@ -31,9 +31,13 @@ export function approvedVersionRecord({ page, inForce, receipts = [], readCount 
     if (!r) return [];
     used.add(r.id);
     const outside = (r.external ?? []).map((x) => `${x.name} (${x.email}) · outside, one-time link from ${x.sentBy} · ${day(x.at)}`);
+    if (r.carriedOver) return [{ sentence: clean(b.text), version: r.version, approvedBy: carriedOverLine(r), published: '', carried: true }]; // approved elsewhere: never a Policy receipt
     return [{ sentence: clean(b.text), version: r.version, approvedBy: [...(r.approvedBy ?? []).map((a) => signer(a, r)), ...outside].join('; ') || 'nobody on record', published: day(r.mergedAt) }];
   });
-  const bodyRows = rows.filter((r) => body.some((b) => clean(b.text) === r.sentence)).length;
+  const inBody = (r) => body.some((b) => clean(b.text) === r.sentence);
+  const bodyRows = rows.filter((r) => !r.carried && inBody(r)).length;
+  const carriedRows = rows.filter((r) => r.carried && inBody(r)).length;
+  const carried = receipts.find((r) => r.carriedOver && r.version <= page.version);
   return {
     fileBase: `${page.title.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || `page-${page.id}`}-version-${page.version}`,
     title: page.title,
@@ -43,8 +47,9 @@ export function approvedVersionRecord({ page, inForce, receipts = [], readCount 
     record: {
       heading: `Approval record · version ${page.version}`,
       lines: [
-        inForce ? `Change in force: “${inForce.title}” · approved by ${(inForce.approvals ?? []).map((a) => signer(a, inForce)).join(', ') || 'nobody on record'}` : 'No approved change on record for this version.',
-        `${bodyRows} of ${body.length} paragraphs and table cells carry an approval receipt${bodyRows < body.length ? ' · the rest have no receipt: written before tracking, or edited outside a proposal' : ''}`,
+        inForce ? `Change in force: “${inForce.title}” · approved by ${(inForce.approvals ?? []).map((a) => signer(a, inForce)).join(', ') || 'nobody on record'}` : carried ? carriedOverLine(carried) : 'No approved change on record for this version.',
+        ...(carriedRows ? [`${carriedRows} of ${body.length} carried over from ${carried.carriedOver.from}, approved there, not in Policy`] : []),
+        `${bodyRows} of ${body.length} paragraphs and table cells carry an approval receipt${bodyRows + carriedRows < body.length ? ' · the rest have no receipt: written before tracking, or edited outside a proposal' : ''}`,
         `Read and confirmed by ${readCount} ${readCount === 1 ? 'person' : 'people'}`,
         ...(chain ? [chain] : []),
         `Wording SHA-256: ${sha256}`,

@@ -10,7 +10,7 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
+import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
@@ -961,24 +961,33 @@ resolver.define('carryOver', async ({ payload }) => {
   if (!(await canEditPage(pageId))) return { error: 'Only someone who can edit this page can record where it was approved.' };
   const [page, receipts, proposals, me] = await Promise.all([readPage(pageId), readList(receiptsKey(pageId)), readList(proposalsKey(pageId)), currentUser()]);
   const approvers = (payload.approvers ?? []).filter((a) => a?.accountId).map((a) => ({ accountId: a.accountId, name: a.name ?? '', role: a.role ?? '' }));
-  const error = carryOverError({ receipts, proposals, source: payload.source, approvers, approvedOn: payload.approvedOn, today: new Date().toISOString().slice(0, 10) });
+  // The viewer's own today (sent from the browser), allowed up to a day ahead of UTC: 7am in Kuala Lumpur is yesterday in UTC.
+  const tomorrowUtc = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const today = /^\d{4}-\d\d-\d\d$/.test(payload.today ?? '') && payload.today <= tomorrowUtc ? payload.today : new Date().toISOString().slice(0, 10);
+  const error = carryOverError({ receipts, proposals, source: payload.source, approvers, approvedOn: payload.approvedOn, today });
   if (error) return { error };
+  if (payload.version && page.version !== payload.version) return { error: `The page is now version ${page.version}, not ${payload.version}. Reload and check it before recording.` };
+  if (!blocksOf(page.storage).length) return { error: 'This page has no text to carry over.' };
   const at = new Date().toISOString();
   const carried = carriedOverReceipts({ pageId, version: page.version, blocks: blocksOf(page.storage), source: payload.source, approvers, approvedOn: payload.approvedOn, link: payload.link, by: me.displayName, byId: me.accountId, at, storageSha: sha256Hex(page.storage) });
   await kvs.set(receiptsKey(pageId), carried);
   const c = carried[0]?.carriedOver ?? { from: payload.source.trim(), storageSha: sha256Hex(page.storage) };
   await record(pageId, { type: 'carried-over', version: page.version, from: c.from, approvedOn: payload.approvedOn, approvers, link: c.link ?? '', storageSha: c.storageSha, by: me.displayName, byId: me.accountId, at });
-  await writeReceiptsProperty(pageId, carried);
+  if (!(await writeReceiptsProperty(pageId, carried))) console.warn(`carry-over ${pageId}: receipts copy on the page not written`); // app storage and the chain still hold them
   return { receipts: carried };
 });
 // The site default approvers: read and set only on the admin page, like the channels.
-resolver.define('siteUsualApprovers', async ({ context }) => (isAdminSurface(context) ? { usual: await readList(SITE_USUAL_KEY) } : { error: 'The site default approvers are set by a Confluence admin under Settings.' }));
+const SITE_USUAL_SAVED_KEY = 'usual:site:saved'; // { by, at }: who last saved the site list, shown on the admin page
+resolver.define('siteUsualApprovers', async ({ context }) => (isAdminSurface(context) ? { usual: await readList(SITE_USUAL_KEY), saved: (await kvs.get(SITE_USUAL_SAVED_KEY)) ?? null } : { error: 'The site default approvers are set by a Confluence admin under Settings.' }));
 resolver.define('setSiteUsualApprovers', async ({ payload, context }) => {
   if (!isAdminSurface(context)) return { error: 'The site default approvers are set by a Confluence admin under Settings.' };
   const usual = (payload.usual ?? []).filter((r) => r?.accountId).map((r) => ({ accountId: r.accountId, name: r.name ?? '', role: r.role ?? '' }));
   await kvs.set(SITE_USUAL_KEY, usual);
-  await kvs.set(usualAtKey(SITE_USUAL_KEY), new Date().toISOString());
-  return { usual };
+  const at = new Date().toISOString();
+  await kvs.set(usualAtKey(SITE_USUAL_KEY), at);
+  const saved = { by: (await currentUser()).displayName, at };
+  await kvs.set(SITE_USUAL_SAVED_KEY, saved);
+  return { usual, saved };
 });
 // A departed approver, swapped on every open, unscheduled change on the board; each page is gated by its own edit right.
 resolver.define('replaceEverywhere', async ({ payload }) => {
@@ -1502,6 +1511,7 @@ export async function sentenceReceipt(payload) {
   // Receipts are read from app storage, so the caller's own view permission on the page is checked first.
   try { await readPage(pageId); } catch { return { error: 'You cannot view that page.' }; }
   const receipt = blame(await readList(receiptsKey(pageId)), text.trim());
+  if (receipt?.carriedOver) return { receipt, message: carriedOverLine(receipt) }; // approved in another app: never say Policy approved it
   return receipt ? { receipt } : { receipt: null, message: 'No receipt: this sentence predates the app or was edited outside a proposal.' };
 }
 

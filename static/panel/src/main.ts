@@ -347,6 +347,7 @@ async function load(): Promise<void> {
   if (theme) document.documentElement.dataset.theme = theme;
   if (params.has('demo')) {
     data = DEMO; pageId = '1'; demoMode = true;
+    if (params.has('fresh')) { DEMO.receipts = []; DEMO.proposals = DEMO.proposals.filter((p) => !p.merged); DEMO.inForce = null; } // a page with no Policy history yet
     if (params.get('view') === 'popup') { if (params.has('guest')) DEMO.me = { accountId: 'farah', displayName: 'Farah Lim' }; surface = 'popup'; render(); return; }
     // Every other demo link lands on the board; the old modal views are gone.
     surface = 'board'; pagesList = [{ pageId: '1', title: 'Service fee schedule', open: 1, queued: 2, total: 4, audience: 4, toRead: 3, dueDate: '2027-05-01' }, { pageId: '2', title: 'Leave policy', open: 2, total: 3 }, { pageId: '3', title: 'Travel policy', open: 0, total: 0, audience: 12, toRead: 5, meToRead: true, dueDate: '2026-12-01' }]; boardMode = { kind: 'proposal', id: '1-3' };
@@ -363,7 +364,6 @@ async function load(): Promise<void> {
     if (params.has('reader')) { DEMO.me = { accountId: 'sam', displayName: 'Sam Lee' }; DEMO.canEdit = false; }
     if (params.has('overdue')) DEMO.review = { dueDate: '2026-11-01', by: 'Dana Ong' };
     // Integrity states the demo cannot reach on its own: edited receipts, a version published outside, a failed read.
-    if (params.has('fresh')) { DEMO.receipts = []; DEMO.proposals = DEMO.proposals.filter((p) => !p.merged); DEMO.inForce = null; } // a page with no Policy history yet
     if (params.has('receiptsedited')) DEMO.receiptsCheck = { state: 'mismatch', differing: ['1-2:0'] };
     if (params.has('propertyunknown')) DEMO.receiptsCheck = { state: 'unknown', differing: [] };
     if (params.has('signing')) DEMO.signing = { required: true, state: 'none', expires: null };
@@ -385,8 +385,8 @@ async function load(): Promise<void> {
     if (params.has('sentence')) { boardMode = { kind: 'read' }; const b = DEMO.page.blocks.find((x) => x.text.startsWith('Urgent tickets')); if (b) picked = { ...b }; if (window.innerWidth <= 900) setTimeout(() => document.getElementById('receipt-card')?.scrollIntoView({ block: 'start' }), 300); }
     if (params.has('current')) boardMode = { kind: 'read' };
     // ?demo&admin: the site settings page, as a Confluence admin sees it.
-    if (params.has('admin')) { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Channels'), channelsAdmin(), el('h2', undefined, 'Default approvers'), siteUsualAdmin()); return; }
-    await buildDemoChain(params.has('chainbreak')).catch(() => { chainCheck = null; });
+    if (params.has('admin')) { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Settings'), channelsAdmin(), el('h2', undefined, 'Default approvers'), siteUsualAdmin()); return; }
+    if (!params.has('fresh')) await buildDemoChain(params.has('chainbreak')).catch(() => { chainCheck = null; }); // fresh: no Policy history, no chain yet
     if (surface === 'board') refreshPageRow(); // the demo page's row learns whether the viewer still has to read it
     render(); landOnFirstSentence(); return;
   }
@@ -394,7 +394,7 @@ async function load(): Promise<void> {
   try { await (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.theme?.enable(); } catch { /* older host: the light fallbacks stand */ }
   const context = (await getContext()) as { localId?: string; siteUrl?: string; extension?: { type?: string; content?: { id?: string }; space?: { id?: string } } };
   siteUrl = context.siteUrl ?? '';
-  if (context.extension?.type === 'confluence:globalSettings') { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Channels'), channelsAdmin(), el('h2', undefined, 'Default approvers'), siteUsualAdmin(), el('h2', undefined, 'Signing codes'), signingAdmin(), el('h2', undefined, 'Sample page'), seedButton()); return; }
+  if (context.extension?.type === 'confluence:globalSettings') { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Settings'), channelsAdmin(), el('h2', undefined, 'Default approvers'), siteUsualAdmin(), el('h2', undefined, 'Signing codes'), signingAdmin(), el('h2', undefined, 'Sample page'), seedButton()); return; }
   const m = /extension\/([^/]+)\/([^/]+)\//.exec(context.localId ?? '');
   if (m) appPath = `/wiki/apps/${m[1]}/${m[2]}`;
   pageId = context.extension?.content?.id ?? '';
@@ -500,11 +500,13 @@ function ackLocal(v: number): void { const me = data!.me; const before = data!.a
 // A carried-over version laid out like an approved one: where, who and when, then the line that Policy did not see it.
 const carriedOverRows = (r: Receipt): HTMLElement => {
   const c = r.carriedOver!;
-  const box = rows([['Approved in', c.from], ['Approved by', `${r.approvedBy.map((a) => (a.role ? `${a.role} (${a.name})` : a.name)).join(', ')} · ${when(c.approvedOn)}`], ['Recorded by', `${c.recordedBy} · ${when(c.recordedAt)}`], ...(c.link ? [['Old record', c.link] as [string, string]] : [])]);
+  const box = rows([['Approved in', c.from], ['Approved by', `${r.approvedBy.map((a) => (a.role ? `${a.role} (${a.name})` : a.name)).join(', ')} · ${shortDate(c.approvedOn)}`], ['Recorded by', `${c.recordedBy} · ${shortDate(c.recordedAt)}`], ...(c.link ? [['Old record', c.link] as [string, string]] : [])]);
   box.classList.add('carried-over');
   box.append(el('p', 'small muted', 'Not approved in Policy'));
   return box;
 };
+// Today where the viewer is, as YYYY-MM-DD: UTC's date is yesterday until 8am in Kuala Lumpur.
+const localDay = (): string => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 // Carried over: recorded once by a page editor, for a page approved in another app before Policy Approvals.
 let carryDraft: { source: string; other: string; approvers: Reviewer[]; approvedOn: string; link: string } | null = null;
 function carryOverBlock(v: number): HTMLElement {
@@ -524,14 +526,14 @@ function carryOverBlock(v: number): HTMLElement {
   };
   drawChips();
   const picker = peoplePicker('Add an approver', 'Approved by', (u) => { if (!d.approvers.some((x) => x.accountId === u.accountId)) d.approvers.push({ accountId: u.accountId, name: u.displayName, role: '' }); drawChips(); });
-  const date = el('input'); date.type = 'date'; date.max = new Date().toISOString().slice(0, 10); date.value = d.approvedOn; date.addEventListener('input', () => { d.approvedOn = date.value; });
+  const date = el('input'); date.type = 'date'; date.max = localDay(); date.value = d.approvedOn; date.addEventListener('input', () => { d.approvedOn = date.value; });
   const link = el('input'); link.placeholder = 'https://…'; link.value = d.link; link.addEventListener('input', () => { d.link = link.value; });
   const note = el('p', 'small');
   const save = button('Record as carried over', async () => {
-    const payload = { source: d.source === 'Other' ? d.other.trim() : d.source, approvers: d.approvers, approvedOn: d.approvedOn, link: d.link.trim() };
-    const invalid = carryOverError({ receipts: data!.receipts, proposals: data!.proposals, ...payload, today: new Date().toISOString().slice(0, 10) });
+    const payload = { source: d.source === 'Other' ? d.other.trim() : d.source, approvers: d.approvers, approvedOn: d.approvedOn, link: d.link.trim(), version: v, today: localDay() };
+    const invalid = carryOverError({ receipts: data!.receipts, proposals: data!.proposals, ...payload });
     if (invalid) { note.textContent = invalid; return; }
-    const err = await act('carryOver', payload, () => { data!.receipts = carriedOverReceipts({ pageId, version: v, blocks: data!.page.blocks, ...payload, by: data!.me.displayName, byId: data!.me.accountId, at: new Date().toISOString(), storageSha: '' }); });
+    const err = await act('carryOver', payload, () => { data!.receipts = carriedOverReceipts({ pageId, blocks: data!.page.blocks, ...payload, by: data!.me.displayName, byId: data!.me.accountId, at: new Date().toISOString(), storageSha: '' }); });
     if (err) { note.textContent = err; return; }
     carryDraft = null; say(`Version ${v} recorded as carried over from ${payload.source}`); render();
   }, 'button primary');
@@ -558,7 +560,7 @@ function readReceipts(): HTMLElement {
     if (carried) left.append(carriedOverRows(carried));
     else { left.append(el('p', 'small', `Written before tracking · version ${v}`)); if (data!.canEdit !== false && !data!.receipts.length && !data!.proposals.some((p) => p.merged)) left.append(carryOverBlock(v)); }
   }
-  if (f && f.version === v) { const dl = el('p', 'small download-version'); dl.append(document.createTextNode('Download this version · '), button('Word', () => void downloadVersion('docx'), 'link'), document.createTextNode(' · '), button('PDF', () => void downloadVersion('pdf'), 'link')); left.append(dl); }
+  if ((f && f.version === v) || data!.receipts.some((r) => r.carriedOver && r.version === v)) { const dl = el('p', 'small download-version'); dl.append(document.createTextNode('Download this version · '), button('Word', () => void downloadVersion('docx'), 'link'), document.createTextNode(' · '), button('PDF', () => void downloadVersion('pdf'), 'link')); left.append(dl); }
   if (f && f.version === v && f.proposalId && data!.canEdit !== false) left.append(revertBlock(f));
   // The viewer's own lines first: what moved since they last read, and whether they are on the list with a date.
   const since = sinceLastRead();
@@ -1332,7 +1334,9 @@ function registerRows(d: Data, outside: Outside[]): string[][] {
   const f = d.inForce;
   if (f && f.version === d.page.version) { const rec = d.receipts.find((r) => r.version === f.version); rows.push(['version', title, String(f.version), rec?.proposalId ?? '', rec?.revision ? String(rec.revision) : '', f.title, '', '', '', rec?.proposedBy ?? '', f.approvals.map(signed).join('; '), rec ? `${rec.mergedBy}${rec.mergedById ? ` (${rec.mergedById})` : ''}` : '', rec?.mergedAt ?? '', f.effectiveDate ?? 'on publish', '', '', '', rec?.mergedAt ?? '', 'in force']); }
   for (const o of outside) rows.push(['outside', title, String(o.version), '', '', o.message ?? '', 'published without approval', '', '', '', '', o.by, o.at, '', '', '', '', o.at, 'in history']);
-  for (const r of d.receipts) rows.push(['receipt', title, String(r.version), r.proposalId ?? 'carried over', r.revision ? String(r.revision) : '', r.title ?? '', r.reason ?? '', r.newText, r.oldText ?? '', r.proposedBy, r.approvedBy.map((a) => `${signed(a)}${selfApproved(r, a) ? ' · self-approved' : ''}`).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']);
+  const carried = d.receipts.find((r) => r.carriedOver); // one row for the version, as the server's evidence pack writes it
+  if (carried) rows.push(['carried over', title, String(carried.version), '', '', carried.title ?? '', '', '', '', '', carried.approvedBy.map(signed).join('; '), `recorded by ${carried.carriedOver!.recordedBy}`, carried.carriedOver!.recordedAt, carried.carriedOver!.approvedOn, '', '', '', carried.carriedOver!.recordedAt, 'carried over · not approved in Policy']);
+  for (const r of d.receipts.filter((x) => !x.carriedOver)) rows.push(['receipt', title, String(r.version), r.proposalId ?? '', r.revision ? String(r.revision) : '', r.title ?? '', r.reason ?? '', r.newText, r.oldText ?? '', r.proposedBy, r.approvedBy.map((a) => `${signed(a)}${selfApproved(r, a) ? ' · self-approved' : ''}`).join('; '), `${r.mergedBy}${r.mergedById ? ` (${r.mergedById})` : ''}`, r.mergedAt, r.effectiveDate ?? 'on publish', '', '', '', r.mergedAt, 'published']);
   for (const [receiptId, readers] of Object.entries(d.sentenceAcks ?? {})) { const r = d.receipts.find((x) => x.id === receiptId); if (!r) continue; for (const [id, a] of Object.entries(readers)) rows.push(['read sentence', title, String(r.version), r.proposalId ?? 'carried over', '', r.title ?? '', '', r.newText, '', '', '', '', '', '', `${a.name} (${id})`, String(r.version), a.at, a.at, 'published']); }
   for (const p of d.proposals) {
     const roleFor = (id: string): string => { const r = p.reviewers.find((x) => x.accountId === id); return r ? `${r.name} (${roleOf(r)}, ${id})` : id; };
@@ -1601,7 +1605,7 @@ function signingAdmin(): HTMLElement {
 let siteUsualApprovers: Reviewer[] | null = null; // as saved; null until read
 function siteUsualAdmin(): HTMLElement {
   const block = el('div', 'rail-block site-usual');
-  block.append(el('p', 'label', 'Default approvers · site'), el('p', 'small muted', 'New changes start here when the page and its space have no usual approvers'));
+  block.append(el('p', 'small muted', 'New changes start here when the page and its space have no usual approvers'));
   const chips = el('div', 'reviewers'); const note = el('p', 'small');
   let draft: Reviewer[] = [];
   const draw = (): void => {
@@ -1618,13 +1622,15 @@ function siteUsualAdmin(): HTMLElement {
   const picker = peoplePicker('Add an approver', 'Who approves by default', (u) => { if (draft.some((x) => x.accountId === u.accountId)) { note.textContent = `${u.displayName} is already on the list`; return; } draft = [...draft, { accountId: u.accountId, name: u.displayName, role: '' }]; note.textContent = ''; draw(); });
   const save = button('Save default approvers', async () => {
     const next = draft.map((r) => ({ ...r, role: r.role.trim() }));
-    if (!demo()) { const r = (await invoke('setSiteUsualApprovers', { usual: next })) as { error?: string; usual?: Reviewer[] }; if (r.error) { note.textContent = r.error; return; } }
-    load(next); note.textContent = `Saved · ${next.length ? next.map(reviewerLine).join(', ') : 'none'}`;
+    let saved: { by: string; at: string } = { by: data?.me.displayName ?? 'you', at: new Date().toISOString() };
+    if (!demo()) { const r = (await invoke('setSiteUsualApprovers', { usual: next })) as { error?: string; usual?: Reviewer[]; saved?: { by: string; at: string } }; if (r.error) { note.textContent = r.error; return; } if (r.saved) saved = r.saved; }
+    load(next); note.textContent = `Saved · ${next.length ? next.map(reviewerLine).join(', ') : 'none'}`; savedLine.textContent = `Last saved by ${saved.by} · ${shortDate(saved.at)}`;
   }, 'button primary');
   const row = el('div', 'compose-actions'); row.append(save);
-  block.append(chips, picker, row, note);
+  const savedLine = el('p', 'small muted');
+  block.append(chips, picker, row, note, savedLine);
   if (demo() || siteUsualApprovers) load(siteUsualApprovers ?? []);
-  else { chips.append(el('span', 'small muted', 'Reading…')); void (invoke('siteUsualApprovers') as Promise<{ usual?: Reviewer[]; error?: string }>).then((r) => { if (r.error) note.textContent = r.error; load(r.usual ?? []); }); }
+  else { chips.append(el('span', 'small muted', 'Reading…')); void (invoke('siteUsualApprovers') as Promise<{ usual?: Reviewer[]; error?: string; saved?: { by: string; at: string } | null }>).then((r) => { if (r.error) note.textContent = r.error; load(r.usual ?? []); if (r.saved) savedLine.textContent = `Last saved by ${r.saved.by} · ${shortDate(r.saved.at)}`; }); }
   return block;
 }
 function channelsAdmin(): HTMLElement {
@@ -2468,7 +2474,7 @@ function peoplePicker(label: string, placeholder: string, onPick: (u: { accountI
     const found = demo() ? [...REVIEWERS, { name: 'Farah Lim', accountId: 'farah', role: '' }].filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name })) : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[] }).users;
     if (seq !== searchSeq) return; results.replaceChildren();
     const offered = found.filter((u) => !exclude.includes(u.accountId)); // people the pick would refuse are not offered
-    for (const u of offered) results.append(button(u.displayName, () => onPick(u), 'link'));
+    for (const u of offered) results.append(button(u.displayName, () => { onPick(u); search.value = ''; results.replaceChildren(); }, 'link'));
     if (!offered.length) results.append(el('span', 'small', 'Nobody found by that name'));
   });
   box.append(toggle, search, results);
@@ -2538,7 +2544,7 @@ function popupView(): HTMLElement[] {
   const f = data!.inForce;
   const inForce = el('p', 'in-force', f && f.version === v
     ? `Version ${v} · ${dayMonth(f.effectiveDate ?? f.publishedAt ?? null)} · ${f.approvals.map((a) => (selfApproved(f, a) ? `${a.name} (self-approved)` : `${a.role} (${a.name})`)).join(', ') || 'approved by nobody on record'}` // 288px: a self-approval drops the role so the name and the flag both fit
-    : `Version ${v} in force`);
+    : (() => { const c = data!.receipts.find((r) => r.carriedOver && r.version === v)?.carriedOver; return c ? `Version ${v} · carried over from ${c.from}` : `Version ${v} in force`; })());
   const since = sinceLastRead();
   const listedHere = effectiveAudience(data!.audience ?? [], data!.audienceGroups ?? []).some((a) => a.accountId === data!.me.accountId) && (data!.acks ?? {})[data!.me.accountId]?.version !== data!.page.version;
   let sinceLine: HTMLElement | null = null;
