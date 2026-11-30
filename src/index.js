@@ -141,6 +141,13 @@ async function pageVersions(pageId, client = api.asUser()) {
 }
 
 // Whether the person may edit the page: Confluence's own answer, so Must read follows page permissions, not a list of ours.
+// The person who approved a scheduled publish, checked again on the date: the app writes as itself, so Confluence won't.
+async function userCanEditPage(pageId, accountId) {
+  try {
+    const res = await api.asApp().requestConfluence(route`/wiki/rest/api/content/${pageId}/permission/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subject: { type: 'user', identifier: accountId }, operation: 'update' }) });
+    return res.ok && Boolean((await res.json()).hasPermission);
+  } catch { return false; }
+}
 async function canEditPage(pageId) {
   try {
     const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}/operations`);
@@ -528,6 +535,7 @@ resolver.define('propose', async ({ payload }) => {
   let { title, changes } = payload;
   // Who else is told, never asked to approve: Jira issues by key, people by account id. Anything else is dropped.
   const notifyList = (payload.notify ?? []).flatMap((n) => (n?.type === 'issue' && /^[A-Z][A-Z0-9]+-\d+$/.test(n.key ?? '') ? [{ type: 'issue', key: n.key }] : n?.type === 'user' && n.accountId ? [{ type: 'user', accountId: n.accountId, name: n.name ?? '' }] : []));
+  if (!(await canEditPage(pageId))) return { error: 'Only someone who can edit this page proposes a change to it.' }; // the app publishes it later as itself
   const [page, me, proposals] = await Promise.all([readPage(pageId), currentUser(), readList(proposalsKey(pageId))]);
   // Revert: the server diffs the page in force against the version before the change, so the reverse change is exact.
   const revert = payload.reverts ? revertOf(proposals, payload.reverts.proposalId, page.version, reason) : null;
@@ -869,6 +877,7 @@ const movedError = (p, page, conflicts) => conflictError(conflicts) ?? `The page
 resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.proposalId, async (stored) => {
   const { ready } = reviewState(stored);
   if (!ready) return { error: 'Not every approver has approved this wording.' };
+  if (!(await canEditPage(stored.pageId))) return { error: 'Only someone who can edit this page publishes a change to it.' };
   const [page, me] = await Promise.all([readPage(stored.pageId), currentUser()]);
   const { proposal: p, conflicts } = rebaseClean(stored, page);
   if (conflicts.length) return { error: movedError(stored, page, conflicts), conflicts };
@@ -1281,7 +1290,9 @@ async function publishScheduled(deadline) {
       if (stored.scheduled.at > today(stored.scheduled.tzOffsetMinutes ?? 0)) { remaining.push({ pageId, proposalId }); continue; }
       const page = await readPage(pageId, api.asApp());
       const { proposal: p, conflicts } = rebaseClean(stored, page);
-      const result = conflicts.length
+      const allowed = await userCanEditPage(pageId, p.scheduled.byId);
+      const result = !allowed ? { error: `${p.scheduled.by} can no longer edit this page, so the app won't publish for them. Someone who can edit it presses Publish.` }
+        : conflicts.length
         ? { error: conflictError(conflicts) ?? `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this change edits ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
         : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
       if (result.error) {
