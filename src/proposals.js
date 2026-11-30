@@ -486,13 +486,18 @@ export function receiptsFor(proposal, { version, at, by, byId }) {
 export function blame(receipts, text) {
   return receipts.filter((r) => r.newText === text).sort((a, b) => b.version - a.version)[0] ?? null;
 }
-// The receipt for a sentence as the page reads now: a receipt is per paragraph, so a sentence inside an approved
-// paragraph finds it. `gone` when no paragraph on the page holds the text any more.
+// The receipt for a sentence as the page reads now: a receipt is per paragraph, so a whole sentence inside an approved
+// paragraph finds it. A fragment ("RM") or a sentence that also sits in an unapproved paragraph gets no receipt.
+// `gone` when no paragraph on the page holds the text any more.
+const sentencesOf = (t) => t.split(/(?<=[.!?])\s+/).map((s) => s.trim());
 export function receiptOnPage(receipts, paragraphs, text) {
-  const holders = new Set(paragraphs.filter((t) => t.includes(text)));
-  if (!holders.size) return { receipt: null, gone: true };
-  const receipt = receipts.filter((r) => holders.has(r.newText)).sort((a, b) => b.version - a.version)[0] ?? null;
-  return { receipt, gone: false };
+  if (!paragraphs.some((t) => t.includes(text))) return { receipt: null, gone: true };
+  const newest = (texts) => receipts.filter((r) => texts.has(r.newText)).sort((a, b) => b.version - a.version)[0] ?? null;
+  const exact = newest(new Set(paragraphs.filter((t) => t === text)));
+  if (exact) return { receipt: exact, gone: false };
+  const holders = paragraphs.filter((t) => sentencesOf(t).includes(text));
+  if (!holders.length || holders.some((t) => !receipts.some((r) => r.newText === t))) return { receipt: null, gone: false };
+  return { receipt: newest(new Set(holders)), gone: false };
 }
 // One sentence swapped inside the paragraph that holds it, for a caller who quotes a sentence, not the paragraph.
 export function sentenceChange(paragraphs, oldText, newText) {

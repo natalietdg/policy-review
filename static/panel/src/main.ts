@@ -2629,7 +2629,8 @@ function popupView(): HTMLElement[] {
     if (listedHere) sinceLine.append(document.createTextNode(`${since ? ' · ' : ''}${popupMustReadLine()}`));
   }
   const row = el('div', 'popup-row');
-  const ackNow = async (): Promise<void> => { await act('ack', { version: v }, () => { ackLocal(v); }); render(); };
+  // A refused read (the page moved on) says why and reloads, so the button offers the version now in force.
+  const ackNow = async (): Promise<void> => { const err = await act('ack', { version: v }, () => { ackLocal(v); }); if (err) { say(err); await reload(); } render(); };
   // A Must read reader reads and confirms here, in the popup's first row: the popup has a fixed height, so lower is cut off.
   if (listedHere) row.append(button(`I’ve read version ${v}`, ackNow, 'button primary'));
   const counts = [open.length ? `${open.length} open` : '', queued ? `${queued} queued` : ''].filter(Boolean).join(' · ');

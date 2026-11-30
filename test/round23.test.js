@@ -202,3 +202,15 @@ describe('26 · outside versions in the saved pack carry a name', () => {
     expect(state.created[0].body.value).toContain('<td>Sam Lee · acc-9</td>');
   });
 });
+
+describe('round 23 recheck · a receipt only for text that was approved', () => {
+  it('a fragment, or a sentence also in an unapproved paragraph, gets no receipt; a whole approved sentence does', async () => {
+    const { receiptOnPage } = await import('../src/proposals.js');
+    const approved = 'The support fee is RM 40. It is billed monthly.';
+    const receipts = [{ newText: approved, version: 7 }];
+    expect(receiptOnPage(receipts, [approved], 'It is billed monthly.').receipt?.version).toBe(7);
+    expect(receiptOnPage(receipts, [approved], 'RM').receipt).toBeNull();
+    expect(receiptOnPage(receipts, [approved, 'Draft only. It is billed monthly.'], 'It is billed monthly.').receipt).toBeNull();
+    expect(receiptOnPage(receipts, [approved], 'Gone sentence.').gone).toBe(true);
+  });
+});
