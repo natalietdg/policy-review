@@ -83,6 +83,7 @@ const client = {
     if (m && !opts.method) return { ok: true, status: 200, json: async () => ({ id: page.id, title: page.title, version: { number: page.version }, body: { storage: { value: page.storage } }, status: 'current' }) };
     if (m && opts.method === 'PUT') { const body = JSON.parse(opts.body); page.version = body.version.number; page.storage = body.body.value; writes.push(body); return { ok: true, status: 200, json: async () => ({ version: { number: page.version } }) }; }
     if (/\/properties/.test(path) && !opts.method) return { ok: true, status: 200, json: async () => ({ results: [] }) };
+    if (/\/permission\/check/.test(path)) return { ok: true, status: 200, json: async () => ({ hasPermission: true }) }; // Sam can still edit
     return { ok: true, status: 200, json: async () => ({}) };
   },
   requestJira: async () => ({ ok: true, status: 200, json: async () => ({ value: { flags: [] } }) }),
