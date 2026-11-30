@@ -146,7 +146,7 @@ module.exports = [
     await page.locator('#change-1 textarea').fill('Any single invoice above RM 50 needs a purchase order number.');
     expect.true(!(await page.locator('#change-1 button:has-text("Send wording")').isDisabled()), 'enabled after edit');
   } },
-  { name: 'qa8 #4 · a scheduled change says when it is in force', path: 'demo&page=1&change=1-5', run: async ({ text, expect }) => expect.equal(await text('.doc-wrap > .doc-note:has-text("force")'), 'Approved · in force from January 1, 2027', 'note') },
+  { name: 'qa8 #4 · a scheduled change says when it is in force', path: 'demo&page=1&change=1-5', run: async ({ text, expect }) => expect.equal(await text('.doc-wrap > .doc-note:has-text("force")'), 'Approved · in force from 1 Jan 2027', 'note') },
   { name: 'qa8 #5 · popup counts match the board', path: 'demo&view=popup', run: async ({ page, expect }) => expect.equal(await page.locator('.popup-row button:has-text("Board")').getAttribute('title'), '1 open · 2 queued', 'popup board link counts') }, // round 15: counts in the tooltip at 288px
   { name: 'qa8 #6 · sentences reachable by keyboard, Enter opens the card', path: 'demo&current', run: async ({ page, text, expect }) => {
     await page.locator('.board-nav button').last().focus();
@@ -219,7 +219,7 @@ module.exports = [
   { name: 'rahul · dark mode follows the theme', path: 'demo', themes: ['dark'], run: async ({ page, expect }) => expect.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(22, 28, 42)', 'body background') },
   { name: 'weijie · sample page is a fee schedule', path: 'demo&current', run: async ({ text, expect }) => expect.equal(await text('.doc-title'), 'Service fee schedule', 'title') },
   { name: 'weijie · Jira decision newer than this version', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, text, toast, click, expect }) => {
-    expect.equal(await text('.decision-flag'), 'Decided in PAY-512 after this version · Nov 4, 2026 · Propose a change from it · Still correct', 'flag');
+    expect.equal(await text('.decision-flag'), 'Decided in PAY-512 after this version · 4 Nov 2026 · Propose a change from it · Still correct', 'flag');
     await click('.decision-flag button:has-text("Still correct")');
     expect.equal(await page.locator('.decision-flag').count(), 0, 'cleared'); expect.equal(await toast(), '✓ Version 7 still correct · recorded', 'toast');
   } },

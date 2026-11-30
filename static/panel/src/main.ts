@@ -177,17 +177,21 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return node;
 };
 // Every date carries its year: an effective date or a sign-off outlives the year it was written in.
-const when = (iso: string | null): string => { if (!iso) return ''; return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+// One date format everywhere: "1 Dec 2026".
+const gbDate = (iso: string): string => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const when = (iso: string | null): string => (iso ? gbDate(iso) : '');
 const isFuture = (date: string | null): boolean => Boolean(date && date > new Date().toISOString().slice(0, 10));
-const longDate = (iso: string | null): string => { if (!iso) return 'on publish'; return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }); };
+const longDate = (iso: string | null): string => (iso ? gbDate(iso) : 'on publish');
 // The popup's date: "1 Oct 2026", short enough to sit before the names in the 328px frame.
 // The popup's 288px line: "14 Nov", the year only when it is not this year.
 const dayMonth = (iso: string | null): string => { if (!iso) return 'on publish'; const d = new Date(iso); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
-const shortDate = (iso: string | null): string => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'on publish');
+const shortDate = longDate;
 // A stored time as the viewer's own calendar day (YYYY-MM-DD): before 8am in Kuala Lumpur, UTC is still yesterday.
 const localDayOf = (iso: string): string => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 // A Jira key: a link to the site's issue, or plain text when the site is unknown (the demo), never a link to this host.
 const jiraKey = (key: string, text = key, query = '', className = 'key'): HTMLElement => { if (!siteUrl) return el('span', className, text); const a = el('a', className, text); a.href = `${siteUrl}/browse/${key}${query}`; a.target = '_blank'; a.rel = 'noopener'; return a; };
+// A Confluence page link: the panel runs on the CDN host, so a bare /wiki/… path opens nothing; plain text in the demo.
+const wikiLink = (path: string, text: string): HTMLElement => { if (!siteUrl) return el('span', undefined, text); const a = el('a', undefined, text); a.href = `${siteUrl}${path}`; a.target = '_blank'; a.rel = 'noopener'; return a; };
 const daysSince = (iso: string): number => Math.floor((Date.now() - Date.parse(iso)) / 86400000);
 // A button whose action is still running is disabled, so a double click never sends the action twice.
 const button = (text: string, onClick: () => void | Promise<void>, className = 'button'): HTMLButtonElement => { const b = el('button', className, text); b.type = 'button'; const icon = ({ '×': 'Remove', '‹': 'Previous sentence', '›': 'Next sentence' } as Record<string, string>)[text]; if (icon) b.setAttribute('aria-label', icon); b.addEventListener('click', () => { if (b.dataset.busy) return; const r = onClick(); if (r instanceof Promise) { b.dataset.busy = '1'; b.disabled = true; void r.finally(() => { delete b.dataset.busy; b.disabled = false; }); } }); return b; };
@@ -283,12 +287,16 @@ const DEMO: Data = {
 };
 // The other demo pages as the register reads them: their changes, no receipts or reads on record.
 const DEMO_LEAVE_STORAGE = '<p>This policy covers paid leave for all staff.</p><h2>Counting</h2><p>Leave is counted in working days.</p><h2>Year end</h2><p>Unused leave lapses at year end.</p>';
+// Travel policy's own Must read: the twelve people the left list counts, seven of whom read version 1.
+const DEMO_TRAVEL_AUDIENCE: Person[] = ['Dana Ong', 'Lim Wei', 'Mei Tan', 'Sam Lee', 'Priya', 'Farah Lim', 'Arjun Rao', 'Hui Min', 'Rashid Khan', 'Grace Ho', 'Marcus Tan', 'Wei Jie'].map((name) => ({ accountId: name.split(' ')[0].toLowerCase(), name }));
+const DEMO_TRAVEL_ACKS: Record<string, Ack> = Object.fromEntries(DEMO_TRAVEL_AUDIENCE.slice(5).map((p) => [p.accountId, { name: p.name, version: 1, at: '2026-11-20T09:00:00.000Z' }]));
 // The other demo pages, built once so what is done on them stays while the demo runs.
 const demoPages = new Map<string, Data>();
 const demoPage = (row: { pageId: string; title: string }): Data => {
   const known = demoPages.get(row.pageId); if (known) return known;
   const storage = row.pageId === '2' ? DEMO_LEAVE_STORAGE : '<p>Travel is booked through the travel desk.</p>';
-  const d: Data = { ...DEMO, page: { id: row.pageId, title: row.title, version: row.pageId === '2' ? 3 : 1, storage, blocks: demoBlocks(storage) }, proposals: row.pageId === '2' ? DEMO_LEAVE : [], receipts: [], receiptsCheck: { state: 'none', differing: [] }, controlId: null, audienceGroups: [], acks: {}, audience: [], review: null, decisions: [], inForce: null, sentenceAcks: {}, audienceLog: [], mustReadSnapshots: [], usual: DEMO.usual, usualFrom: DEMO.usualFrom, cycle: null, periodic: null, reviews: [] };
+  const travel = row.pageId === '3';
+  const d: Data = { ...DEMO, page: { id: row.pageId, title: row.title, version: row.pageId === '2' ? 3 : 1, storage, blocks: demoBlocks(storage) }, proposals: row.pageId === '2' ? DEMO_LEAVE : [], receipts: [], receiptsCheck: { state: 'none', differing: [] }, controlId: null, audienceGroups: [], acks: travel ? DEMO_TRAVEL_ACKS : {}, audience: travel ? DEMO_TRAVEL_AUDIENCE : [], review: travel ? { dueDate: '2026-12-01', by: 'Dana Ong' } : null, decisions: [], jiraIssues: [], inForce: null, sentenceAcks: {}, audienceLog: [], mustReadSnapshots: [], usual: DEMO.usual, usualFrom: DEMO.usualFrom, cycle: null, periodic: null, reviews: [] };
   demoPages.set(row.pageId, d); return d;
 };
 const DEMO_ISSUES = ['PAY-512']; // the key the pinned decision came from, so it shows as already covered
@@ -354,7 +362,7 @@ async function load(): Promise<void> {
   if (params.has('demo')) {
     data = DEMO; pageId = '1'; demoMode = true;
     if (params.has('fresh')) { DEMO.receipts = []; DEMO.proposals = DEMO.proposals.filter((p) => !p.merged); DEMO.inForce = null; DEMO.cycle = null; DEMO.periodic = null; DEMO.reviews = []; } // a page with no Policy history yet
-    if (params.get('view') === 'popup') { if (params.has('guest')) DEMO.me = { accountId: 'farah', displayName: 'Farah Lim' }; surface = 'popup'; render(); return; }
+    if (params.get('view') === 'popup') { if (params.has('guest')) DEMO.me = { accountId: 'farah', displayName: 'Farah Lim' }; restoreDemoState(); surface = 'popup'; render(); return; } // a read in the popup survives a reload, as on the board
     // Every other demo link lands on the board; the old modal views are gone.
     surface = 'board'; pagesList = [{ pageId: '1', title: 'Service fee schedule', open: 1, queued: 2, total: 4, audience: 4, toRead: 3, dueDate: '2027-05-01' }, { pageId: '2', title: 'Leave policy', open: 2, total: 3 }, { pageId: '3', title: 'Travel policy', open: 0, total: 0, audience: 12, toRead: 5, meToRead: true, dueDate: '2026-12-01' }]; boardMode = { kind: 'proposal', id: '1-3' };
     // ?demo&propose=N opens the propose form on step N; from step 3 on, the earlier steps are filled so they fold.
@@ -393,7 +401,7 @@ async function load(): Promise<void> {
     if (params.has('sentence')) { boardMode = { kind: 'read' }; const b = DEMO.page.blocks.find((x) => x.text.startsWith('Urgent tickets')); if (b) picked = { ...b }; if (window.innerWidth <= 900) setTimeout(() => document.getElementById('receipt-card')?.scrollIntoView({ block: 'start' }), 300); }
     if (params.has('current')) boardMode = { kind: 'read' };
     // ?demo&admin: the site settings page, as a Confluence admin sees it.
-    if (params.has('admin')) { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Settings'), channelsAdmin(), el('h2', undefined, 'Default approvers'), siteUsualAdmin()); return; }
+    if (params.has('admin')) { surface = 'admin'; panel.replaceChildren(...settingsPage()); return; }
     if (!params.has('fresh')) await buildDemoChain(params.has('chainbreak')).catch(() => { chainCheck = null; }); // fresh: no Policy history, no chain yet
     if (surface === 'board') refreshPageRow(); // the demo page's row learns whether the viewer still has to read it
     render(); landOnFirstSentence(); return;
@@ -402,7 +410,7 @@ async function load(): Promise<void> {
   try { await (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.theme?.enable(); } catch { /* older host: the light fallbacks stand */ }
   const context = (await getContext()) as { localId?: string; siteUrl?: string; extension?: { type?: string; content?: { id?: string }; space?: { id?: string } } };
   siteUrl = context.siteUrl ?? '';
-  if (context.extension?.type === 'confluence:globalSettings') { surface = 'admin'; panel.replaceChildren(el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Settings'), channelsAdmin(), el('h2', undefined, 'Default approvers'), siteUsualAdmin(), el('h2', undefined, 'Signing codes'), signingAdmin(), el('h2', undefined, 'Sample page'), seedButton()); return; }
+  if (context.extension?.type === 'confluence:globalSettings') { surface = 'admin'; panel.replaceChildren(...settingsPage()); return; }
   const m = /extension\/([^/]+)\/([^/]+)\//.exec(context.localId ?? '');
   if (m) appPath = `/wiki/apps/${m[1]}/${m[2]}`;
   pageId = context.extension?.content?.id ?? '';
@@ -459,7 +467,7 @@ async function openBoard(): Promise<void> {
 }
 
 async function reload(started?: { page: Promise<Data>; side: Promise<SideFacts> }): Promise<void> {
-  if (demo()) { data = pageId === '1' ? DEMO : demoPage(pagesList.find((r) => r.pageId === pageId) ?? { pageId, title: `Page ${pageId}` }); refreshPageRow(); render(); return; }
+  if (demo()) { data = pageId === '1' ? DEMO : demoPage(pagesList.find((r) => r.pageId === pageId) ?? { pageId, title: `Page ${pageId}` }); chainCheck = pageId === '1' && demoChain.length ? await verifyChain(demoChain, shaHex) : null; refreshPageRow(); render(); return; } // page 1's chain never shows on another page
   // The popup shows no integrity, draft or chain facts: one lean read instead of five calls.
   if (surface === 'popup') { data = (await invoke('page', { pageId, view: 'popup' })) as Data; render(); return; }
   // The page renders as soon as it is read; the history, draft and audit-chain checks fill in when they land.
@@ -670,8 +678,7 @@ function docView(page: Page, changes: Change[], ticks?: Set<number>): HTMLElemen
   if (hidden.length) {
     const note = el('p', 'doc-note');
     note.append(document.createTextNode(`Text only · ${hidden.map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(', ')} not shown · `));
-    const a = el('a', undefined, 'open the page'); a.href = `/wiki/pages/viewpage.action?pageId=${page.id}`; a.target = '_blank'; a.rel = 'noopener';
-    note.append(a);
+    note.append(wikiLink(`/wiki/pages/viewpage.action?pageId=${page.id}`, 'open the page'));
     doc.append(note);
   }
   // The one affordance the page needs: every sentence answers "where did this come from" on a click.
@@ -978,7 +985,7 @@ function decisionFlag(): HTMLElement | null {
     line.append(document.createTextNode(' · '), button('Still correct', async () => {
       const at = new Date().toISOString();
       if (demo()) data!.decisionCheck = { version: data!.page.version, at, by: data!.me.displayName };
-      else { const r = (await invoke('decisionStillCorrect', { pageId })) as { decisionCheck?: Data['decisionCheck']; error?: string }; if (r.error) return; data!.decisionCheck = r.decisionCheck ?? null; }
+      else { const r = (await invoke('decisionStillCorrect', { pageId })) as { decisionCheck?: Data['decisionCheck']; error?: string }; if (r.error) { say(r.error); render(); return; } data!.decisionCheck = r.decisionCheck ?? null; }
       say(`Version ${data!.page.version} still correct · recorded`); render();
     }, 'link'));
   }
@@ -1000,12 +1007,14 @@ function statusBar(): HTMLElement {
   });
   return line;
 }
+let navOpen = false; // phone: the page list folds to the open page until asked
 function boardView(): HTMLElement[] {
   const board = el('div', 'board');
-  const nav = el('nav', 'board-nav');
+  const nav = el('nav', `board-nav${navOpen ? '' : ' folded'}`);
   nav.append(el('p', 'label', 'Pages'));
+  if (pagesList.length > 1) nav.append(button(navOpen ? 'Show fewer pages' : `Show all ${pagesList.length} pages`, () => { navOpen = !navOpen; render(); }, 'link nav-toggle')); // shown under 600px only
   for (const row of pagesList) {
-    const b = button(row.title, async () => { pageId = row.pageId; picked = null; await reload(); const open = data?.proposals.find(isOpen); boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' }; render(); }, `nav-row${row.pageId === pageId && boardMode.kind !== 'report' ? ' on' : ''}`);
+    const b = button(row.title, async () => { pageId = row.pageId; picked = null; navOpen = false; await reload(); const open = data?.proposals.find(isOpen); boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' }; render(); }, `nav-row${row.pageId === pageId && boardMode.kind !== 'report' ? ' on' : ''}`);
     b.append(el('span', 'small', row.total || !row.audience ? `${row.open ? `${row.open} open` : 'none open'}${row.queued ? ` · ${row.queued} queued` : ''}` : `${row.toRead ?? 0} of ${row.audience} to read${row.dueDate ? ` · by ${when(row.dueDate)}` : ''}`));
     if (row.late) b.append(el('span', 'small muted', `${row.late} late`));
     nav.append(b);
@@ -1411,7 +1420,7 @@ const AT = REGISTER_HEAD.indexOf('at');
 // includes today keeps them. Any other undated row is current state, not an event in the period.
 const inPeriod = (day: string): boolean => { const r = range(); return (!r.from || day >= r.from) && (!r.to || day <= r.to); };
 const inRange = (row: string[]): boolean => keepInPeriod({ type: row[0], at: row[AT] ?? '' }, range(), new Date().toISOString().slice(0, 10));
-function saveCsv(name: string, allRows: string[][], head: string[] = REGISTER_HEAD): void {
+function saveCsv(name: string, allRows: string[][], head: string[] = REGISTER_HEAD, note = ''): void {
   const rows = allRows.filter(inRange);
   const q = (s: unknown): string => `"${formulaSafe(String(s ?? '')).replace(/"/g, '""')}"`;
   const csv = [head, ...rows].map((r) => r.map(q).join(',')).join('\n');
@@ -1419,7 +1428,7 @@ function saveCsv(name: string, allRows: string[][], head: string[] = REGISTER_HE
   // The toast says what kinds of rows went out, not just how many.
   const byType = new Map<string, number>(); for (const r of rows) byType.set(r[0], (byType.get(r[0]) ?? 0) + 1);
   const top = [...byType.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([t, n]) => `${n} ${t}`);
-  say(`Downloaded ${a.download} · ${rows.length} row${rows.length === 1 ? '' : 's'}${top.length ? ` · ${top.join(' · ')}` : ''}`); render();
+  say(`Downloaded ${a.download} · ${rows.length} row${rows.length === 1 ? '' : 's'}${top.length ? ` · ${top.join(' · ')}` : ''}${note}`); render();
 }
 // The signed copy with a SHA-256 of the exact sentences, so a later copy can be checked against the record.
 async function downloadSigned(p: Proposal, r: Reviewer): Promise<void> {
@@ -1443,17 +1452,38 @@ async function downloadVersion(kind: 'docx' | 'pdf'): Promise<void> {
   // The confirmation sits by the link that was pressed, not in the next box down.
   const line = document.querySelector('.download-version'); line?.querySelector('.download-done')?.remove(); line?.append(el('span', 'small ok download-done', ` · ✓ ${a.download}`));
 }
-function downloadText(name: string, text: string): void { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); say(`Downloaded ${name}`); render(); }
+function downloadText(name: string, text: string, note = ''): void { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); say(`Downloaded ${name}${note}`); render(); }
 function downloadRegister(): void { saveCsv(`${data!.page.title.replace(/[^\w]+/g, '-')}-audit-register-${periodName()}.csv`, registerRows(data!, integrity)); }
+// "Reading page n of N" beside the download buttons while a many-page file is read; empty text clears it.
+function downloadProgress(text: string): void {
+  const block = document.querySelector('.rail-block.register');
+  let line = block?.querySelector<HTMLElement>('.download-progress') ?? null;
+  if (!text) { line?.remove(); return; }
+  if (!line && block) { line = el('p', 'small muted download-progress'); block.append(line); }
+  if (line) line.textContent = text;
+}
+// Each board page read in turn for a many-page file; a page that fails is named in the file, not the end of it.
+async function readEachPage<T>(read: (row: PageRow) => Promise<T>): Promise<{ read: T[]; failed: string[] }> {
+  const out: T[] = [], failed: string[] = [];
+  for (const [k, row] of pagesList.entries()) {
+    downloadProgress(`Reading page ${k + 1} of ${pagesList.length}`);
+    try { out.push(await read(row)); } catch { failed.push(row.title); }
+  }
+  downloadProgress('');
+  return { read: out, failed };
+}
+// The demo's pages; ?demo&unreadable makes Leave policy fail, as a page the viewer lost access to would.
+const demoRead = (row: PageRow): Data => { if (row.pageId === '2' && new URLSearchParams(location.search).has('unreadable')) throw new Error('not readable'); return row.pageId === '1' ? DEMO : demoPage(row); };
+const notReadRow = (title: string): string[] => REGISTER_HEAD.map((h) => (h === 'type' ? 'page not read' : h === 'page' ? title : h === 'at' ? new Date().toISOString() : h === 'state' ? 'not read · try the download again' : ''));
+const notReadNote = (failed: string[]): string => (failed.length ? ` · ${failed.length} page${failed.length === 1 ? '' : 's'} not read: ${failed.join(', ')}` : '');
 // Every page on the board in one file: each page is read as the register reads it, outside versions included.
 async function downloadRegisterAll(): Promise<void> {
-  const rows: string[][] = [];
-  for (const row of pagesList) {
-    if (demo()) { rows.push(...registerRows(row.pageId === '1' ? DEMO : demoPage(row), [])); continue; }
+  const { read, failed } = await readEachPage(async (row) => {
+    if (demo()) return registerRows(demoRead(row), []);
     const [d, outside] = await Promise.all([invoke('page', { pageId: row.pageId }) as Promise<Data>, invoke('integrity', { pageId: row.pageId }).then((r) => (r as { outside?: Outside[] }).outside ?? [], () => [] as Outside[])]);
-    rows.push(...registerRows(d, outside));
-  }
-  saveCsv(`audit-register-all-pages-${periodName()}.csv`, rows);
+    return registerRows(d, outside);
+  });
+  saveCsv(`audit-register-all-pages-${periodName()}.csv`, [...read.flat(), ...failed.map(notReadRow)], REGISTER_HEAD, notReadNote(failed));
 }
 // Rows the evidence pack adds to the register: every page version the app knows (its own publishes and the ones
 // written around it), and per change the approvers it required next to the ones who approved.
@@ -1493,15 +1523,14 @@ function evidenceRows(d: Data, outside: Outside[]): string[][] {
 // One file for an auditor: a cover line (period, when, by whom, row counts, SHA-256 of everything under it), then the
 // register of every page plus versions and required-versus-actual approvers, cut to the period.
 async function downloadEvidencePack(): Promise<void> {
-  const rows: string[][] = [];
   // The audit chain per page, re-hashed: verified with its record count, or the page and record where it breaks.
-  const chains: { title: string; check: ChainCheck | null }[] = [];
-  for (const row of pagesList) {
-    if (demo()) { const d = row.pageId === '1' ? DEMO : demoPage(row); rows.push(...registerRows(d, []), ...evidenceRows(d, []).filter((r) => r[0] !== 'approvers')); chains.push({ title: d.page.title, check: await verifyChain(row.pageId === '1' ? demoChain : [], shaHex) }); continue; }
+  const { read, failed } = await readEachPage(async (row): Promise<{ rows: string[][]; chain: { title: string; check: ChainCheck | null } }> => {
+    if (demo()) { const d = demoRead(row); return { rows: [...registerRows(d, []), ...evidenceRows(d, []).filter((r) => r[0] !== 'approvers')], chain: { title: d.page.title, check: await verifyChain(row.pageId === '1' ? demoChain : [], shaHex) } }; }
     const [d, outside, check] = await Promise.all([invoke('page', { pageId: row.pageId }) as Promise<Data>, invoke('integrity', { pageId: row.pageId }).then((r) => (r as { outside?: Outside[] }).outside ?? [], () => [] as Outside[]), invoke('chain', { pageId: row.pageId }).then((r) => r as ChainCheck, () => null)]);
-    rows.push(...registerRows({ ...d, receiptsCheck: await invoke('receiptsProperty', { pageId: row.pageId }).then((x) => x as Data['receiptsCheck'], () => null) }, outside), ...evidenceRows(d, outside).filter((r) => r[0] !== 'approvers'));
-    chains.push({ title: d.page.title, check });
-  }
+    return { rows: [...registerRows({ ...d, receiptsCheck: await invoke('receiptsProperty', { pageId: row.pageId }).then((x) => x as Data['receiptsCheck'], () => null) }, outside), ...evidenceRows(d, outside).filter((r) => r[0] !== 'approvers')], chain: { title: d.page.title, check } };
+  });
+  const rows = [...read.flatMap((x) => x.rows), ...failed.map(notReadRow)];
+  const chains = [...read.map((x) => x.chain), ...failed.map((title) => ({ title, check: null }))]; // a page not read counts in "not read" on the cover
   const kept = rows.filter(inRange);
   const q = (v: unknown): string => `"${formulaSafe(String(v ?? '')).replace(/"/g, '""')}"`;
   const body = [REGISTER_HEAD, ...kept].map((r) => r.map(q).join(',')).join('\n');
@@ -1517,7 +1546,7 @@ async function downloadEvidencePack(): Promise<void> {
   const unreadNote = unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : '';
   const chainNote = brokenChains.length ? `chain BROKEN: ${brokenChains.map((c) => `${c.title} at record ${c.check!.brokenAt} of ${c.check!.count}`).join('; ')}` : records ? `chain verified · ${chainCount({ ok: true, brokenAt: null, count: records, earlier: chains.reduce((n, c) => n + (c.check?.earlier ?? 0), 0) })}${unreadNote}` : `no chain records yet${unreadNote}`;
   const cover = `# Evidence pack · ${pagesList.length} page${pagesList.length === 1 ? '' : 's'} · period ${r.from || 'start'} to ${r.to || 'today'} · generated ${new Date().toISOString()} by ${data!.me.displayName} (${data!.me.accountId}) · ${kept.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${excluded} · ${chainNote} · SHA-256 of the lines below: ${sha}`;
-  downloadText(`evidence-pack-${periodName()}.csv`, `${cover}\n${body}`);
+  downloadText(`evidence-pack-${periodName()}.csv`, `${cover}\n${body}`, notReadNote(failed));
 }
 function exportBlock(): HTMLElement {
   const block = el('div', 'rail-block register');
@@ -1559,9 +1588,12 @@ interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; co
 const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
 const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 // The judges' path: a real sample page with one published change, one waiting, one scheduled and a Must read list.
+// The settings page: the same sections in the demo and live, each under one h2 heading.
+const settingsPage = (): HTMLElement[] => [el('p', 'crumbs', APP_NAME), el('h1', 'title', 'Settings'), el('h2', undefined, 'Channels'), channelsAdmin(), el('h2', undefined, 'Default approvers'), siteUsualAdmin(), el('h2', undefined, 'Signing codes'), signingAdmin(), el('h2', undefined, 'Sample page'), seedButton()];
 function seedButton(): HTMLElement {
-  const box = el('div'); const note = el('p', 'small');
+  const box = el('div', surface === 'admin' ? 'rail-block seed' : undefined); const note = el('p', 'small');
   box.append(button('Create a sample page', async () => {
+    if (demo()) { note.textContent = 'Demo · no page was created'; return; }
     note.textContent = 'Creating the sample page…';
     const r = (await invoke('seedSample', {})) as { error?: string; id?: string };
     if (r.error) { note.textContent = r.error; return; }
@@ -1610,7 +1642,6 @@ function signingBlock(): HTMLElement {
 // Admin: reset a person's signing code (their next approval asks them to set up again) or set when it expires.
 function signingAdmin(): HTMLElement {
   const block = el('div', 'rail-block signing-admin');
-  block.append(el('p', 'label', 'Signing codes'));
   const note = el('p', 'small');
   let who: { accountId: string; displayName: string } | null = null;
   const picked$ = el('p', 'small', 'Nobody picked');
@@ -1621,7 +1652,12 @@ function signingAdmin(): HTMLElement {
     const r = (await invoke('signingAdmin', { accountId: who.accountId, action, expires: expires.value || null })) as { error?: string; state?: string; expires?: string | null };
     note.textContent = r.error ?? (action === 'reset' ? `Reset · ${who.displayName} sets up again at their next approval` : `${who.displayName} · expires ${r.expires ? longDate(r.expires) : 'never'}`);
   };
-  block.append(peoplePicker('Pick a person', 'Name', (u) => { who = u; picked$.textContent = u.displayName; }), picked$);
+  // Their setup is read on pick, so Reset is pressed knowing what it undoes.
+  const showState = (u: { displayName: string }, r: { error?: string; state?: string; expires?: string | null }): void => { picked$.textContent = r.error ? `${u.displayName} · ${r.error}` : `${u.displayName} · ${r.state === 'active' ? `set up · ${r.expires ? `expires ${longDate(r.expires)}` : 'no expiry'}` : r.state === 'expired' ? `expired ${longDate(r.expires ?? null)}` : 'not set up'}`; expires.value = r.expires ?? ''; };
+  block.append(peoplePicker('Pick a person', 'Name', async (u) => {
+    who = u; note.textContent = ''; picked$.textContent = `${u.displayName} · reading…`;
+    showState(u, demo() ? { state: u.accountId === 'mei' ? 'active' : 'none', expires: u.accountId === 'mei' ? '2027-03-31' : null } : (await invoke('signingAdmin', { accountId: u.accountId })) as { error?: string; state?: string; expires?: string | null });
+  }), picked$);
   const row = el('div', 'compose-actions'); row.append(button('Reset their setup', () => run('reset'), 'link'), el('label', 'small', 'Expires on'), expires, button('Save expiry', () => run('expires'), 'link'));
   block.append(row, note);
   return block;
@@ -1659,8 +1695,7 @@ function siteUsualAdmin(): HTMLElement {
   return block;
 }
 function channelsAdmin(): HTMLElement {
-  const block = el('div', 'rail-block');
-  block.append(el('p', 'label', 'Channels · site'));
+  const block = el('div', 'rail-block channels-admin');
   const status = el('p', 'small', demo() ? 'Slack connected · Teams connected.' : 'Checking…');
   const slack = field('Slack incoming webhook · https://hooks.slack.com/services/…');
   const teams = field('Teams workflow webhook · https://….webhook.office.com/…');
@@ -1673,13 +1708,15 @@ function channelsAdmin(): HTMLElement {
     readersBox.checked = s.tellReaders !== false;
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
-  const save = linkButton('Save', async () => {
+  const saveNote = el('p', 'small error');
+  const save = button('Save channels', async () => {
+    saveNote.textContent = '';
+    if (![slack, teams, signing].some((f) => f.value.trim())) { saveNote.textContent = 'Type a webhook or secret to save.'; return; } // nothing typed: nothing to save, said instead of silence
     if (demo()) { status.textContent = 'Saved.'; return; }
     const payload: Record<string, unknown> = { siteUrl };
     if (slack.value.trim()) payload.slackUrl = slack.value.trim();
     if (teams.value.trim()) payload.teamsUrl = teams.value.trim();
     if (signing.value.trim()) payload.signingSecret = signing.value.trim();
-    if (Object.keys(payload).length === 1) return;
     const r = (await invoke('channelSet', payload)) as { error?: string; delivered?: { slack?: boolean; teams?: boolean } };
     if (r.error) { status.textContent = r.error; return; }
     const failed = Object.entries(r.delivered ?? {}).filter(([, ok]) => !ok).map(([k]) => k);
@@ -1698,6 +1735,7 @@ function channelsAdmin(): HTMLElement {
     if (r?.error) { status.textContent = r.error; return; }
     await refresh(); toast('Disconnected Slack, Teams and the signing secret');
   }, 'link'), button('Keep them', () => { confirmRow.style.display = 'none'; }, 'link'));
+  save.classList.add('primary');
   const row = el('div', 'compose-actions'); row.append(save, disconnect);
   // Off by default: page comments only where someone must act; every other event stays on the change's record.
   const every = el('label', 'small'); const box = el('input'); box.type = 'checkbox'; every.append(box, document.createTextNode(' Post every event as a page comment'));
@@ -1705,7 +1743,7 @@ function channelsAdmin(): HTMLElement {
   // On by default: Must read readers are mentioned on the page when a version goes live, so "on time" starts that day.
   const readers = el('label', 'small readers-at-publish'); const readersBox = el('input'); readersBox.type = 'checkbox'; readersBox.checked = true; readers.append(readersBox, document.createTextNode(' Tell Must read readers on the page when a version goes live'));
   readersBox.addEventListener('change', async () => { if (demo()) return; const r = (await invoke('channelSet', { siteUrl, tellReaders: readersBox.checked })) as { error?: string }; if (r.error) status.textContent = r.error; });
-  block.append(status, slack, teams, signing, row, confirmRow, readers, every, inbound);
+  block.append(status, slack, teams, signing, row, saveNote, confirmRow, readers, every, inbound);
   void refresh();
   return block;
 }
@@ -2374,8 +2412,7 @@ function remindCell(r: { pageId: string; proposalId: string; remindedAt?: string
 function remindedLabel(r: { pageId: string; remindedAt?: string | null; remindedCommentId?: string | null }, words: string): HTMLElement {
   const s = el('span', 'small muted');
   if (!r.remindedCommentId) { s.append(`${words} ${when(r.remindedAt!)} (comment not recorded)`); return s; }
-  const a = el('a', undefined, `${words} ${when(r.remindedAt!)}`); a.href = `/wiki/pages/viewpage.action?pageId=${r.pageId}&focusedCommentId=${r.remindedCommentId}`; a.target = '_blank'; a.rel = 'noopener';
-  s.append(a); return s;
+  s.append(wikiLink(`/wiki/pages/viewpage.action?pageId=${r.pageId}&focusedCommentId=${r.remindedCommentId}`, `${words} ${when(r.remindedAt!)}`)); return s;
 }
 function remindControl(r: { pageId: string; proposalId: string; remindedAt?: string | null; remindedCommentId?: string | null; reminderFailedAt?: string | null }, names: string[]): HTMLElement {
   const td = el('span', 'remind');
@@ -2606,11 +2643,12 @@ function popupView(): HTMLElement[] {
   for (const p of open) status.append(el('p', undefined, `${p.scheduled ? `Effective ${longDate(p.scheduled.at)}` : reviewState(p).ready ? 'Ready to publish' : `Waiting on ${andList(reviewState(p).pending.map(roleOf))}`} · “${p.title}”`));
   // One line for the read receipt: the popup has a fixed height, so the full box lives on the board.
   const mine = (data!.acks ?? {})[data!.me.accountId];
-  const ack = mine?.version === v ? el('p', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`) : listedHere ? null : button(`I’ve read version ${v}`, ackNow, 'link');
+  const readLine = mine?.version === v ? el('p', 'small ok read-line', `✓ You read version ${v} on ${when(mine.at)}`) : null;
+  const ackLink = readLine || listedHere ? null : button(`I’ve read version ${v}`, ackNow, 'link');
   const decisions = data!.decisions?.length ?? 0;
   if (decisions) status.append(el('p', undefined, `${decisions} Jira decision${decisions === 1 ? '' : 's'}`));
   // The frame is 112px: version, then the Read by line, then the buttons; anything lower is cut off.
-  return [inForce, sinceLine, row, status, ack].filter((x): x is HTMLElement => x !== null);
+  return [inForce, sinceLine, row, readLine, status, ackLink].filter((x): x is HTMLElement => x !== null);
 }
 
 let heldFor = ''; // the screen whose height the panel holds
@@ -2636,7 +2674,7 @@ function fitPopup(): void {
   const lines = [...panel.querySelectorAll<HTMLElement>(':scope > p, :scope > .small > p')];
   for (const l of lines) if (l.scrollWidth > l.clientWidth + 1) l.title = l.textContent?.trim() ?? '';
   // A Must read reader keeps the Read by line: it is the one date they act on.
-  const keep = new Set<Element>([panel.querySelector('.in-force'), panel.querySelector('.must-read-line'), panel.querySelector('.popup-row')].filter((x): x is Element => x !== null));
+  const keep = new Set<Element>([panel.querySelector('.in-force'), panel.querySelector('.must-read-line'), panel.querySelector('.popup-row'), panel.querySelector('.read-line')].filter((x): x is Element => x !== null)); // the ✓ line is the proof a read was recorded
   const optional = [...panel.querySelectorAll<HTMLElement>(':scope > p, :scope > .small > p, :scope > .link')].filter((x) => !keep.has(x));
   const dropped: string[] = [];
   const bottom = (): number => Math.max(...[...panel.querySelectorAll<HTMLElement>('p, button, a')].map((x) => x.getBoundingClientRect().bottom));

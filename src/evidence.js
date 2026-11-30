@@ -47,7 +47,7 @@ function pageRows({ title, receipts = [], proposals = [], snapshots = [], audien
   // Must read as of each due date: the frozen verdict per person, dated by the due date.
   for (const s of snapshots) for (const x of s.people) rows.push(['must read at due date', title, String(s.version), '', '', `due ${s.dueDate}`, `${x.name} · ${x.accountId}`, s.dueDate, x.state]);
   for (const e of audienceLog) rows.push(['must read changed', title, '', '', '', [e.added?.length ? `added ${e.added.join(', ')}` : '', e.removed?.length ? `removed ${e.removed.join(', ')}` : '', e.dueDate ? `due date ${e.dueDate}` : ''].filter(Boolean).join(' · '), `${e.by} · ${e.byId}`, e.at, '']);
-  for (const o of outside) rows.push(['outside', title, String(o.version), '', o.message ?? '', 'published without approval', o.byId ?? '', o.at, 'in history']);
+  for (const o of outside) rows.push(['outside', title, String(o.version), '', o.message ?? '', 'published without approval', o.by && o.byId && o.by !== o.byId ? `${o.by} · ${o.byId}` : o.byId ?? '', o.at, 'in history']);
   return rows;
 }
 
@@ -56,7 +56,7 @@ const formulaSafe = (v) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v); // Excel runs
 const quote = (v) => `"${formulaSafe(String(v ?? '')).replace(/"/g, '""')}"`;
 // The pack for one quarter: rows dated inside it, a body in the same CSV shape the board downloads, and a cover line
 // carrying the SHA-256 of that body, so a copy taken from the page can be checked against it.
-export function evidencePack({ quarter, generatedAt, pages, savedBy = null }) {
+export function evidencePack({ quarter, generatedAt, pages, savedBy = null, restricted = 0 }) {
   const inQuarter = (at) => { const day = String(at ?? '').slice(0, 10); return day >= quarter.from && day <= quarter.to; };
   const rows = pages.flatMap((pg) => pageRows(pg).filter((r) => inQuarter(r[7])).map((r) => [...r, pg.controlId ?? '']));
   const body = [PACK_HEAD, ...rows].map((r) => r.map(quote).join(',')).join('\n');
@@ -67,7 +67,8 @@ export function evidencePack({ quarter, generatedAt, pages, savedBy = null }) {
   const records = pages.reduce((n, pg) => n + (pg.chain?.count ?? 0), 0);
   const unreadNote = unread ? ` · ${unread} page${unread === 1 ? '' : 's'} not read` : '';
   const chainLine = broken.length ? `chain BROKEN: ${broken.map((pg) => `${pg.title} at record ${pg.chain.brokenAt} of ${pg.chain.count}`).join('; ')}` : records ? `chain verified · ${records} record${records === 1 ? '' : 's'}${earlierNote(pages)}${unreadNote}` : `no chain records yet${unreadNote}`;
-  const cover = `# Evidence pack · ${quarter.label} · ${pages.length} page${pages.length === 1 ? '' : 's'} · period ${quarter.from} to ${quarter.to} · generated ${generatedAt} by ${savedBy ? `${savedBy} via Policy Approvals` : 'Policy Approvals (scheduled)'} · ${rows.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${chainLine} · SHA-256 of the rows below: ${sha}`;
+  const leftOut = restricted ? ` (${restricted} restricted page${restricted === 1 ? '' : 's'} left out)` : '';
+  const cover = `# Evidence pack · ${quarter.label} · ${pages.length} page${pages.length === 1 ? '' : 's'}${leftOut} · period ${quarter.from} to ${quarter.to} · generated ${generatedAt} by ${savedBy ? `${savedBy} via Policy Approvals` : 'Policy Approvals (scheduled)'} · ${rows.length} rows: ${[...counts].map(([t, n]) => `${n} ${t}`).join(', ')} · ${chainLine} · SHA-256 of the rows below: ${sha}`;
   return { rows, body, cover, sha };
 }
 

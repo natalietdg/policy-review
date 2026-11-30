@@ -65,7 +65,7 @@ module.exports = [
   { name: 'round 22 · 11 · the demo shows Jira keys plain, never a link to its own host', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, text, expect }) => {
     expect.equal(await page.locator('a[href*="/browse/"]').count(), 0, 'browse links');
     expect.equal((await page.locator('.rail-block.jira .jira-issues .key').allInnerTexts()).join(','), 'PAY-512,PAY-530', 'plain keys');
-    expect.match(await text('.decision-flag'), /^Decided in PAY-512 after this version · Nov 4, 2026 · /, 'decision line, no arrow');
+    expect.match(await text('.decision-flag'), /^Decided in PAY-512 after this version · 4 Nov 2026 · /, 'decision line, no arrow');
   } },
   { name: 'round 21 · 8 · a pack with no chain says no chain records yet', path: 'demo&current&fresh', run: async ({ download, expect }) => {
     const { body } = await download('button:has-text("Download evidence pack")');

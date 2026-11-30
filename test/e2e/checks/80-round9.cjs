@@ -70,7 +70,7 @@ module.exports = [
     expect.true(readers.some((r) => r.startsWith('Lim Wei · read on time')), `Lim on time: ${readers.join(' | ')}`);
     expect.true(readers.some((r) => r.startsWith('Sam Lee · not read · last read v6')), `Sam: ${readers.join(' | ')}`);
     expect.includes(await text('.rail .due-line'), 'Due date set by Dana Ong', 'due line (round 12: the date is in the top bar)');
-    expect.equal(await text('.rail .list-changed'), 'List changed Oct 20, 2026 by Dana Ong · removed Farah Lim', 'list changed');
+    expect.equal(await text('.rail .list-changed'), 'List changed 20 Oct 2026 by Dana Ong · removed Farah Lim', 'list changed');
   } },
   { name: 'round 9 · C10 · overdue reader reads late or overdue', path: 'demo&current&overdue', run: async ({ texts, expect }) => {
     expect.true((await texts('.rail .readers li')).some((r) => r.startsWith('Sam Lee · not read · overdue')), 'Sam overdue');
@@ -139,7 +139,7 @@ module.exports = [
   } },
   { name: 'round 9 · E18 · Grace · Must read at each due date on screen', path: 'demo&report', viewports: ['1280', '390'], run: async ({ text, expect }) => {
     const t = await text('table.due-results');
-    expect.includes(t, 'October 15, 2026 · version 7', 'due'); expect.includes(t, '1 of 5', 'on time'); expect.includes(t, 'Sam Lee, Dana Ong, Priya, Farah Lim', 'not read');
+    expect.includes(t, '15 Oct 2026 · version 7', 'due'); expect.includes(t, '1 of 5', 'on time'); expect.includes(t, 'Sam Lee, Dana Ong, Priya, Farah Lim', 'not read');
   } },
   { name: 'round 9 · E19 · Dana · lock while under review is a space setting', path: 'demo&current', run: async ({ page, toast, text, expect }) => {
     await page.locator('.rail .lock-toggle input').check(); await page.waitForTimeout(150);

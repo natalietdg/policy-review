@@ -362,16 +362,16 @@ export function statusLine({ toRead = [], waiting = [], mine = [], today }) {
   }
   return parts.length ? parts : ['Nothing waits on you'];
 }
-// One departed approver swapped on every open, unscheduled change. A page the person cannot edit, or a change where the
-// new person proposed it or already approves, is skipped and counted.
+// One departed approver swapped on every open, unscheduled change. A page the person cannot edit, a change where the
+// new person proposed it or already approves, or one the departed person objected to, is skipped and counted.
 export function replaceEverywhere(pages, fromId, to, canEdit) {
   const replaced = [];
   let skipped = 0;
   const out = pages.map(({ pageId, proposals, ...rest }) => ({ pageId, ...rest, proposals: proposals.map((p) => {
     if (!isOpen(p) || p.held || p.scheduled || !p.reviewers.some((r) => r.accountId === fromId)) return p;
-    if (!canEdit(pageId) || p.authorId === to.accountId || p.reviewers.some((r) => r.accountId === to.accountId)) { skipped++; return p; }
+    if (!canEdit(pageId) || p.authorId === to.accountId || p.reviewers.some((r) => r.accountId === to.accountId) || p.objections?.[fromId]) { skipped++; return p; }
     const next = replaceReviewer(p, fromId, to);
-    replaced.push({ pageId, proposalId: p.id, title: p.title, author: p.author, role: next.reviewers.find((r) => r.accountId === to.accountId)?.role ?? '' });
+    replaced.push({ pageId, proposalId: p.id, revision: p.revision, title: p.title, author: p.author, from: p.reviewers.find((r) => r.accountId === fromId)?.name ?? '', role: next.reviewers.find((r) => r.accountId === to.accountId)?.role ?? '' });
     return next;
   }) }));
   return { pages: out, replaced, skipped };
@@ -485,6 +485,22 @@ export function receiptsFor(proposal, { version, at, by, byId }) {
 // Blame: the receipt that put this exact sentence on the page, newest first.
 export function blame(receipts, text) {
   return receipts.filter((r) => r.newText === text).sort((a, b) => b.version - a.version)[0] ?? null;
+}
+// The receipt for a sentence as the page reads now: a receipt is per paragraph, so a sentence inside an approved
+// paragraph finds it. `gone` when no paragraph on the page holds the text any more.
+export function receiptOnPage(receipts, paragraphs, text) {
+  const holders = new Set(paragraphs.filter((t) => t.includes(text)));
+  if (!holders.size) return { receipt: null, gone: true };
+  const receipt = receipts.filter((r) => holders.has(r.newText)).sort((a, b) => b.version - a.version)[0] ?? null;
+  return { receipt, gone: false };
+}
+// One sentence swapped inside the paragraph that holds it, for a caller who quotes a sentence, not the paragraph.
+export function sentenceChange(paragraphs, oldText, newText) {
+  if (paragraphs.includes(oldText)) return { change: { oldText, newText } };
+  const holders = paragraphs.filter((t) => t.includes(oldText));
+  if (!holders.length) return { error: 'That sentence is not on the page exactly as given; quote it exactly.' };
+  if (holders.length > 1 || holders[0].split(oldText).length > 2) return { error: 'That sentence appears more than once on the page; quote the whole paragraph.' };
+  return { change: { oldText: holders[0], newText: holders[0].replace(oldText, () => newText) } };
 }
 
 // Which proposals are stale: based on a page version older than the one now in force.

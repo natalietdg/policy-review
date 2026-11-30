@@ -148,7 +148,7 @@ module.exports = [
       await block.getByRole('button', { name: 'Change date' }).click();
       await page.waitForTimeout(150);
       const t = await toast();
-      expect.equal(t, '✓ Must read by November 1, 2026 · that date is past', 'past date toast');
+      expect.equal(t, '✓ Must read by 1 Nov 2026 · that date is past', 'past date toast');
       expect.excludes(t, 'reminders three days before', 'past date toast');
     },
   },
@@ -166,7 +166,7 @@ module.exports = [
       await page.waitForTimeout(200);
       expect.equal(await toast(), '✓ Sent to Priya · 1 note · posted on the page', 'object toast');
       const block = await approvalBlock(page).innerText();
-      expect.match(block, /You objected · \w{3} \d{1,2}, \d{4}/, 'your approval');
+      expect.match(block, /You objected · \d{1,2} \w{3,4} \d{4}/, 'your approval');
       expect.excludes(block, '““', 'your approval');
       expect.equal(block.split('No source for the premium rate').length - 1, 1, 'times the note is said in your approval');
     },
@@ -202,7 +202,7 @@ module.exports = [
     run: async ({ page, text, expect }) => {
       await page.locator('.related-row', { hasText: 'Lim Wei' }).locator('.lozenge-button').click();
       await page.waitForTimeout(150);
-      expect.match(await text('.signed'), /Earlier wording · approved \w{3} \d{1,2}, \d{4}/, 'fold head');
+      expect.match(await text('.signed'), /Earlier wording · approved \d{1,2} \w{3,4} \d{4}/, 'fold head');
       expect.equal(JSON.stringify(await page.locator('.signed q s').allInnerTexts()), '["55"]', 'struck in the signed text');
       const added = await page.locator('.signed-now mark').allInnerTexts();
       expect.includes(added.join(' | '), '60', 'marked in the Now line');
@@ -470,7 +470,7 @@ module.exports = [
     path: 'demo&current&overdue', viewports: ['1280'],
     run: async ({ page, expect }) => {
       const top = page.locator('.topbar-right p', { hasText: 'overdue since' });
-      expect.equal((await top.innerText()).trim(), 'Version 7 · overdue since November 1, 2026', 'top bar line');
+      expect.equal((await top.innerText()).trim(), 'Version 7 · overdue since 1 Nov 2026', 'top bar line');
       expect.includes(await top.getAttribute('class'), 'warn-text', 'top bar line class');
       // Round 12: said once; the receipt box no longer repeats it.
       expect.equal(await page.locator('section.acks p', { hasText: 'overdue since' }).count(), 0, 'receipt box line');
@@ -541,7 +541,7 @@ module.exports = [
     run: async ({ page, text, expect }) => {
       expect.equal(await page.getByRole('button', { name: /Propose your edits|Continue your change/ }).count(), 0, 'propose buttons');
       expect.equal(await page.locator('.topbar .button.primary').count(), 0, 'primary buttons in the top bar');
-      expect.equal(await text('.topbar-right'), 'You must read version 7 by May 1, 2027', 'reader top bar');
+      expect.equal(await text('.topbar-right'), 'You must read version 7 by 1 May 2027', 'reader top bar');
     },
   },
   {
@@ -558,7 +558,7 @@ module.exports = [
     run: async ({ page, text, toast, expect }) => {
       await page.locator('section.acks').getByRole('button', { name: /read version 7/ }).click();
       await page.waitForTimeout(150);
-      expect.match(await toast(), /^✓ Read version 7 · recorded \w{3} \d{1,2}, \d{4}$/, 'read toast');
+      expect.match(await toast(), /^✓ Read version 7 · recorded \d{1,2} \w{3,4} \d{4}$/, 'read toast');
       expect.equal(await page.locator('.doc .since').count(), 1, 'since marks after the read');
       const acks = await text('section.acks');
       expect.includes(acks, 'Changed since version 6 · 1 sentence changed · marked on the page', 'receipt box');
@@ -591,7 +591,7 @@ module.exports = [
   {
     name: `${R5}reader · a newer Jira decision is flagged against the version`,
     path: 'demo&current', viewports: ['1280'],
-    run: async ({ text, expect }) => expect.match(await text('.decision-flag'), /^Decided in PAY-512 after this version · Nov 4, 2026/, 'decision flag'),
+    run: async ({ text, expect }) => expect.match(await text('.decision-flag'), /^Decided in PAY-512 after this version · 4 Nov 2026/, 'decision flag'),
   },
   {
     name: `${R5}reader · overdue count is grey for a reader`,
@@ -608,7 +608,7 @@ module.exports = [
     path: 'demo&current&reader&overdue', viewports: ['390'],
     run: async ({ page, expect }) => {
       const top = page.locator('.topbar-right p');
-      expect.equal((await top.innerText()).trim(), 'Version 7 · overdue since November 1, 2026', 'reader top bar');
+      expect.equal((await top.innerText()).trim(), 'Version 7 · overdue since 1 Nov 2026', 'reader top bar');
       expect.includes(await top.getAttribute('class'), 'warn-text', 'reader top bar class');
       expect.equal(await page.locator('.rail-block p.error', { hasText: 'Overdue since' }).count(), 0, 'red overdue count');
     },

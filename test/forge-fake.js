@@ -6,7 +6,7 @@ export function reset() {
   state.plain = {}; state.secrets = { channels: { slackUrl: 'https://hooks.slack.com/services/T/B/x', siteUrl: 'https://x.atlassian.net', homeUrl: 'https://x.atlassian.net/wiki/apps/a/b/board' } }; // a board link puts ?page=…&change= in comments
   state.pages = {}; state.versions = {}; state.commentsFail = false; state.comments = []; state.properties = {}; state.created = []; state.posts = [];
   state.me = { accountId: 'priya', displayName: 'Priya' };
-  state.readOnly = false; state.cannotEdit = [];
+  state.readOnly = false; state.cannotEdit = []; state.readRestricted = []; state.groupReads = 0; state.groups = {}; state.names = {};
 }
 
 const clone = (v) => (v === undefined ? undefined : structuredClone(v));
@@ -37,7 +37,7 @@ async function confluence(path, init = {}) {
   const body = init.body ? JSON.parse(init.body) : null;
   let m;
   if (path.startsWith('/wiki/rest/api/user/current')) return json(200, state.me);
-  if ((m = /^\/wiki\/rest\/api\/user\?accountId=(.+)$/.exec(path))) return json(200, { displayName: m[1] });
+  if ((m = /^\/wiki\/rest\/api\/user\?accountId=(.+)$/.exec(path))) return json(200, { displayName: state.names?.[m[1]] ?? m[1] });
   if (path === '/wiki/api/v2/footer-comments' && method === 'POST' && state.commentsFail) return json(403, {});
   // Confluence parses storage as XHTML: a bare & (not an entity) refuses the whole comment, as the live site does.
   const BARE_AMP = /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/i;
@@ -54,6 +54,8 @@ async function confluence(path, init = {}) {
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\/properties/.exec(path))) { if (method === 'GET') return json(200, { results: [] }); state.properties[m[1]] = body; return json(200, {}); }
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\?draft=true/.exec(path))) return json(204, {});
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\?body-format=storage&get-draft=true/.exec(path))) return json(404, {});
+  if ((m = /^\/wiki\/rest\/api\/content\/(\d+)\/restriction\/byOperation\/read/.exec(path))) return json(200, { operation: 'read', restrictions: { user: { results: state.readRestricted.includes(m[1]) ? [{ accountId: 'grace' }] : [] }, group: { results: [] } } }); // readRestricted: pages only some people can read
+  if ((m = /^\/wiki\/rest\/api\/group\/([^/]+)\/membersByGroupId/.exec(path))) { state.groupReads++; return json(200, { results: state.groups[m[1]] ?? [], size: 0 }); }
   if ((m = /^\/wiki\/rest\/api\/content\/(\d+)\/permission\/check/.exec(path))) return json(200, { hasPermission: !(state.cannotEdit ?? []).includes(JSON.parse(init?.body ?? '{}').subject?.identifier) }); // cannotEdit: accounts that lost edit rights
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\/operations/.exec(path))) return json(200, { operations: state.readOnly ? [{ operation: 'read' }] : [{ operation: 'update' }] }); // readOnly: a test's viewer who cannot edit
   if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)(\?|$)/.exec(path))) {
@@ -63,7 +65,7 @@ async function confluence(path, init = {}) {
     if (method === 'PUT') { page.storage = body.body.value; page.version = body.version.number; page.message = body.version.message; page.bodies[page.version] = page.storage; return json(200, { version: { number: page.version } }); }
     const asked = Number(/[?&]version=(\d+)/.exec(path)?.[1] ?? 0);
     if (asked && asked !== page.version) return page.bodies[asked] === undefined ? json(404, {}) : json(200, { id: page.id, title: page.title, spaceId: page.spaceId, status: 'historical', version: { number: asked }, body: { storage: { value: page.bodies[asked] } } });
-    return json(200, { id: page.id, title: page.title, spaceId: page.spaceId, status: 'current', version: { number: page.version, createdAt: page.versionAt ?? '2026-11-01T00:00:00.000Z' }, body: { storage: { value: page.storage } } });
+    return json(200, { id: page.id, title: page.title, spaceId: page.spaceId, parentId: page.parentId ?? null, parentType: page.parentId ? 'page' : null, status: 'current', version: { number: page.version, createdAt: page.versionAt ?? '2026-11-01T00:00:00.000Z' }, body: { storage: { value: page.storage } } });
   }
   return json(404, {});
 }

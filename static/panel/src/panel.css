@@ -656,3 +656,10 @@ html[data-color-mode="dark"] { color-scheme: dark; } /* Confluence's own dark mo
 .carry-over-link { margin: 6px 0 0; text-align: left; }
 .carry-over-link .link { text-align: left; }
 :root[data-theme="dark"] .button.primary, :root[data-theme="dark"] .button.primary:hover { color: #161c2a; } /* dark text on the light blue: white on it fails contrast */
+/* Round 23: the people picker sits under its list, not across the box; on a phone the page list folds to the open page. */
+.picker > .link { justify-self: start; }
+.nav-toggle { display: none; }
+@media (max-width: 600px) {
+  .nav-toggle { display: inline-flex; justify-self: start; }
+  .board-nav.folded .nav-row:not(.on):not(.report-row) { display: none; }
+}

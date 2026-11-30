@@ -47,7 +47,7 @@ module.exports = [
       expect.equal(await lozenge.getAttribute('aria-expanded'), 'false', 'aria-expanded before');
       await lozenge.click(); await page.waitForTimeout(150);
       expect.equal(await lozenge.getAttribute('aria-expanded'), 'true', 'aria-expanded after');
-      expect.match(await text('.signed'), /^Earlier wording · approved \w{3} \d+, 2026/, 'unfolded wording');
+      expect.match(await text('.signed'), /^Earlier wording · approved \d{1,2} \w{3,4} 2026/, 'unfolded wording');
     },
   },
   {
@@ -151,8 +151,8 @@ module.exports = [
     run: async ({ page, expect }) => {
       const first = (await page.locator('.rail > *').first().innerText()).replace(/\s+/g, ' ');
       expect.match(first, /^Version 7 is in force/i, 'first rail block');
-      expect.includes(first, 'Legal (Lim Wei) · Sep 27, 2026, CFO (Mei Tan) · Sep 28, 2026', 'approvers with roles and dates');
-      expect.includes(first, 'October 1, 2026', 'effective date');
+      expect.includes(first, 'Legal (Lim Wei) · 27 Sept 2026, CFO (Mei Tan) · 28 Sept 2026', 'approvers with roles and dates');
+      expect.includes(first, '1 Oct 2026', 'effective date');
     },
   },
   {
@@ -203,8 +203,8 @@ module.exports = [
     name: 'fixes · round 2 · proposer · Cancel publish asks, then confirms',
     path: 'demo&page=1&change=1-5',
     run: async ({ page, toast, expect }) => {
-      await button(page, 'Cancel the January 1, 2027 publish').click(); await page.waitForTimeout(150);
-      expect.true(await page.getByText('Cancel the January 1, 2027 publish? Approvals stay.').isVisible(), 'confirm row');
+      await button(page, 'Cancel the 1 Jan 2027 publish').click(); await page.waitForTimeout(150);
+      expect.true(await page.getByText('Cancel the 1 Jan 2027 publish? Approvals stay.').isVisible(), 'confirm row');
       await page.locator('.reason-input:visible').first().fill('Date moved'); await button(page, 'Yes, cancel').click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Publish cancelled · approvals stand · press Publish when ready', 'done line');
     },
@@ -251,7 +251,7 @@ module.exports = [
     path: 'demo&page=1&change=1-5',
     run: async ({ page, text, expect }) => {
       expect.includes(await text('.nav-row:has-text("Service fee schedule")'), '1 open · 2 queued', 'before');
-      await button(page, 'Cancel the January 1, 2027 publish').click();
+      await button(page, 'Cancel the 1 Jan 2027 publish').click();
       await page.locator('.reason-input:visible').first().fill('Date moved'); await button(page, 'Yes, cancel').click(); await page.waitForTimeout(200);
       expect.includes(await text('.nav-row:has-text("Service fee schedule")'), '2 open · 1 queued', 'after cancel');
     },
@@ -261,7 +261,7 @@ module.exports = [
     path: 'demo',
     run: async ({ page, text, expect }) => {
       await sentence(page, 'The support fee is RM 60 per seat a month').click(); await page.waitForTimeout(150);
-      expect.includes(await text('#receipt-card'), 'Proposed in “Raise the support fee and require purchase orders” · not in force · effective December 1, 2026 if approved', 'record card');
+      expect.includes(await text('#receipt-card'), 'Proposed in “Raise the support fee and require purchase orders” · not in force · effective 1 Dec 2026 if approved', 'record card');
       await button(page, 'Ask about this sentence').click(); await page.waitForTimeout(150);
       expect.equal(await page.locator('#receipt-card textarea').count(), 1, 'ask form open');
       await sentence(page, 'Invoices are payable within 30 days.').click(); await page.waitForTimeout(150);
@@ -296,16 +296,16 @@ module.exports = [
     name: 'fixes · round 2 · auditor · dates carry the year, a past date warns',
     path: 'demo&propose=3',
     run: async ({ page, text, expect }) => {
-      expect.includes(await text('.topbar'), 'effective February 1, 2027', 'top bar date');
+      expect.includes(await text('.topbar'), 'effective 1 Feb 2027', 'top bar date');
       await page.locator('.rail input[type=date]').first().fill('2020-01-01'); await page.waitForTimeout(150);
-      expect.includes(await text('.rail'), 'January 1, 2020 is past · it publishes as soon as everyone approves', 'step 3');
+      expect.includes(await text('.rail'), '1 Jan 2020 is past · it publishes as soon as everyone approves', 'step 3');
     },
   },
   {
     name: 'fixes · round 2 · Legal · a question stays on the approved row',
     path: 'demo',
     run: async ({ page, expect }) => {
-      expect.match((await approvalsBlock(page).innerText()).replace(/\s+/g, ' '), /Mei Tan Approved CFO \w{3} \d+, 2026 · 1 question · 1 open/i, 'CFO row');
+      expect.match((await approvalsBlock(page).innerText()).replace(/\s+/g, ' '), /Mei Tan Approved CFO \d{1,2} \w{3,4} 2026 · 1 question · 1 open/i, 'CFO row');
     },
   },
   {
@@ -354,7 +354,7 @@ module.exports = [
       const row = page.locator('table.report tr', { hasText: 'Count public holidays in leave' }).first();
       await row.getByRole('button', { name: 'Remind' }).click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Reminded Lim Wei and Dana Ong · on the page', 'done line');
-      expect.match((await row.innerText()).replace(/\s+/g, ' '), /reminded \w{3} \d+, \d{4}/, 'report row');
+      expect.match((await row.innerText()).replace(/\s+/g, ' '), /reminded \d{1,2} \w{3,4} \d{4}/, 'report row');
     },
   },
   {
@@ -435,10 +435,10 @@ module.exports = [
     run: async ({ page, text, toast, expect }) => {
       const rail = await text('.rail');
       expect.includes(rail, 'Since you read version 6 · 1 sentence changed · marked on the page', 'since line');
-      expect.includes(await text('.topbar'), 'You must read version 7 by May 1, 2027', 'Must read line (round 12: said once, in the top bar)');
+      expect.includes(await text('.topbar'), 'You must read version 7 by 1 May 2027', 'Must read line (round 12: said once, in the top bar)');
       expect.atLeast(await page.locator('.doc .since').count(), 1, 'changed sentence marked');
       await button(page, 'I’ve read version 7').click(); await page.waitForTimeout(200);
-      expect.match(await toast(), /Read version 7 · recorded \w{3} \d+, \d{4}/, 'ack line');
+      expect.match(await toast(), /Read version 7 · recorded \d{1,2} \w{3,4} \d{4}/, 'ack line');
     },
   },
   {
@@ -486,7 +486,7 @@ module.exports = [
       expect.true(await button(page, 'Download CSV').isVisible(), 'CSV');
       const body = await text('main, .board');
       expect.includes(body, 'Publishes soon · 2', 'calendar heading');
-      expect.includes(body, '“Answer disputed invoices within 10 days” · Sam Lee January 1, 2027', 'calendar row');
+      expect.includes(body, '“Answer disputed invoices within 10 days” · Sam Lee 1 Jan 2027', 'calendar row');
     },
   },
   {
@@ -529,7 +529,7 @@ module.exports = [
     name: 'fixes · stickiness · P9 · Must read pages with no change are on the board',
     path: 'demo',
     run: async ({ text, expect }) => {
-      expect.equal(await text('.nav-row:has-text("Travel policy")'), 'Travel policy 5 of 12 to read · by Dec 1, 2026', 'page row');
+      expect.equal(await text('.nav-row:has-text("Travel policy")'), 'Travel policy 5 of 12 to read · by 1 Dec 2026', 'page row');
     },
   },
   {
@@ -541,7 +541,7 @@ module.exports = [
       await block.locator('label.until input').fill('2026-11-30');
       await block.locator('.picker input:not([type=date])').fill('Far'); await page.waitForTimeout(150);
       await block.getByRole('button', { name: 'Farah Lim', exact: true }).click(); await page.waitForTimeout(200);
-      expect.includes(await toast(), 'Delegated to Farah Lim · until November 30, 2026 · told on the page', 'done line');
+      expect.includes(await toast(), 'Delegated to Farah Lim · until 30 Nov 2026 · told on the page', 'done line');
     },
   },
   {
@@ -639,7 +639,7 @@ module.exports = [
     name: 'fixes · stickiness · P22 · phone top bar says you must read',
     path: 'demo&current', viewports: PHONE,
     run: async ({ text, expect }) => {
-      expect.includes(await text('.topbar'), 'You must read version 7 by May 1, 2027', 'top bar');
+      expect.includes(await text('.topbar'), 'You must read version 7 by 1 May 2027', 'top bar');
     },
   },
 ];

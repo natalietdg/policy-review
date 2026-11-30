@@ -10,7 +10,7 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, fullDate, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes } from './proposals.js';
+import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, fullDate, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes, receiptOnPage, sentenceChange } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
@@ -102,13 +102,15 @@ const approveBlocks = async (text, p) => {
     ...(hidden ? [] : [{ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Approve this wording' }, action_id: 'approve', value: `${p.pageId}|${p.id}|${p.revision}` }] }]),
   ];
 };
-const today = (tzOffsetMinutes = 0) => new Date(Date.now() - tzOffsetMinutes * 60000).toISOString().slice(0, 10);
+// Real offsets run from UTC+14 (-840) to UTC-12 (720); anything else would hold a publish forever.
+const clampTz = (minutes) => Math.min(720, Math.max(-840, Number(minutes) || 0));
+const today = (tzOffsetMinutes = 0) => new Date(Date.now() - clampTz(tzOffsetMinutes) * 60000).toISOString().slice(0, 10);
 
 async function readPage(pageId, client = api.asUser(), version = null) {
   const res = await client.requestConfluence(version ? route`/wiki/api/v2/pages/${pageId}?body-format=storage&version=${version}` : route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
   if (!res.ok) throw new Error(`Confluence ${res.status} reading page ${pageId}`);
   const page = await res.json();
-  return { id: page.id, title: page.title, version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null, storage: page.body?.storage?.value ?? '', status: page.status, spaceId: page.spaceId ?? null };
+  return { id: page.id, title: page.title, version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null, storage: page.body?.storage?.value ?? '', status: page.status, spaceId: page.spaceId ?? null, parentId: page.parentId ?? null, parentType: page.parentType ?? null };
 }
 
 // The person's unpublished draft of the page, read with get-draft=true (same scope as the page itself); null when none.
@@ -164,10 +166,10 @@ async function boardLink(pageId, proposalId) { const board = await homeUrl(); re
 const linkTo = (url, text) => (url ? ` · <a href="${encode(url).replace(/"/g, '&quot;')}">${text}</a>` : ''); // a raw & in ?page=…&change= makes Confluence refuse the whole comment
 
 // A display name for an account id; the id itself when the lookup fails, never a guess.
-async function displayName(accountId) {
+async function displayName(accountId, client = api.asUser()) {
   if (!accountId) return 'unknown';
   try {
-    const res = await api.asUser().requestConfluence(route`/wiki/rest/api/user?accountId=${accountId}`);
+    const res = await client.requestConfluence(route`/wiki/rest/api/user?accountId=${accountId}`);
     return res.ok ? ((await res.json()).displayName ?? accountId) : accountId;
   } catch { return accountId; }
 }
@@ -292,11 +294,12 @@ resolver.define('pages', async () => {
   // Read while the pages load. The empty catch only marks them handled meanwhile; the awaits below still throw.
   const lastP = kvs.get(`lastPage:${me.accountId}`), snapshotsP = queryAll('mustReadSnapshot:');
   lastP.catch(() => {}); snapshotsP.catch(() => {});
+  const groupReads = new Map(); // a group on many pages is read once per board open, not once per page
   const pages = await Promise.all(ids.map(async (pageId) => {
     const proposals = withChanges.get(pageId) ?? [];
     let page;
     try { page = await readPage(pageId); } catch { return null; } // a page the viewer cannot read is left out: no title, no change, no count
-    const [named, groups, acks, review] = await Promise.all([readList(audienceKey(pageId)), groupsWithMembers(pageId), kvs.get(acksKey(pageId)), kvs.get(reviewKey(pageId))]);
+    const [named, groups, acks, review] = await Promise.all([readList(audienceKey(pageId)), groupsWithMembers(pageId, undefined, groupReads), kvs.get(acksKey(pageId)), kvs.get(reviewKey(pageId))]);
     const audience = effectiveAudience(named, groups); // group members count too, once each
     const toRead = audience.filter((a) => acks?.[a.accountId]?.version !== page.version).length;
     // Whether the viewer is on Must read and has not read the version in force: the board's status line counts these.
@@ -420,7 +423,11 @@ async function groupMembers(groupId, client = api.asUser()) {
   return { members };
 }
 // Must read groups with their people now, read live so the list follows the group.
-const groupsWithMembers = async (pageId, client) => Promise.all((await readList(groupsKey(pageId))).map(async (g) => ({ ...g, members: (await groupMembers(g.id, client).catch(() => ({ members: null }))).members })));
+// `memo` (group id -> pending read) lets a caller over many pages read each group once.
+const groupsWithMembers = async (pageId, client, memo = new Map()) => Promise.all((await readList(groupsKey(pageId))).map(async (g) => {
+  if (!memo.has(g.id)) memo.set(g.id, groupMembers(g.id, client).catch(() => ({ members: null })));
+  return { ...g, members: (await memo.get(g.id)).members };
+}));
 // The popup only asks whether the viewer is in a group: one memberof read, not every member page of every group.
 // Each group lists the viewer alone, or nobody; null when Confluence would not answer, as groupsWithMembers does.
 async function groupsWithViewer(pageId, meP) {
@@ -614,6 +621,8 @@ resolver.define('ack', async ({ payload }) => {
   const { pageId } = payload;
   // The version read is the page's own, never the client's; an earlier read is kept, not overwritten.
   const [me, page] = await Promise.all([currentUser(), readPage(pageId)]);
+  // The reader saw one version; a publish since then is not what they read.
+  if (payload.version != null && Number(payload.version) !== page.version) return { error: `The page is now version ${page.version}. Read it, then press “I've read version ${page.version}”.` };
   const acks = (await kvs.get(acksKey(pageId))) ?? {};
   const before = acks[me.accountId];
   const history = before ? [...(before.history ?? []), { version: before.version, at: before.at }] : [];
@@ -874,7 +883,7 @@ resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.p
   const [page, me] = await Promise.all([readPage(stored.pageId), currentUser()]);
   const { proposal: p, conflicts } = rebaseClean(stored, page);
   if (conflicts.length) return { error: movedError(stored, page, conflicts), conflicts };
-  const tz = Number(payload.tzOffsetMinutes) || 0;
+  const tz = clampTz(payload.tzOffsetMinutes);
   if (p.effectiveDate && p.effectiveDate > today(tz)) {
     const at = new Date().toISOString();
     const queue = await readList(SCHEDULED);
@@ -927,6 +936,7 @@ resolver.define('delegate', async ({ payload }) => {
   const to = payload.to && payload.to.accountId ? { accountId: payload.to.accountId, name: payload.to.name ?? '', until: payload.until || null } : null;
   if (to && to.accountId === me.accountId) return { error: 'That is you.' };
   if (to && to.until && to.until < new Date().toISOString().slice(0, 10)) return { error: 'That date is past.' };
+  if (payload.pageId) { try { await readPage(payload.pageId); } catch { return { error: 'You cannot view that page.' }; } } // its chain and comment are written below
   if (to) await kvs.set(delegateKey(me.accountId), to); else await kvs.delete(delegateKey(me.accountId));
   if (payload.pageId) await record(payload.pageId, { type: to ? 'delegated' : 'delegation ended', to: to?.name ?? null, toId: to?.accountId ?? null, until: to?.until ?? null, by: me.displayName, byId: me.accountId });
   if (to && payload.pageId) await postComment(payload.pageId, `<p>${mention(to.accountId)} ${encode(me.displayName)} asks you to approve in their place${to.until ? ` until ${to.until}` : ''}</p>`);
@@ -1012,12 +1022,15 @@ resolver.define('replaceEverywhere', async ({ payload }) => {
   for (const pg of next) if (replaced.some((r) => r.pageId === pg.pageId)) await writeProposals(pg.pageId, pages.find((x) => x.pageId === pg.pageId).proposals, pg.proposals);
   // The usual lists follow, page and space, so the next change does not bring the person back.
   for (const { key, value } of await queryAll('usual:')) { const next = swapInList(Array.isArray(value) ? value : [], payload.fromId, to); if (next !== value) await kvs.set(key, next); }
+  const me = replaced.length ? await currentUser() : null;
+  for (const r of replaced) await record(r.pageId, { type: 'approver replaced', proposalId: r.proposalId, revision: r.revision, role: r.role || null, from: r.from, fromId: payload.fromId, to: to.name, toId: to.accountId, by: me.displayName, byId: me.accountId });
   for (const r of replaced) await postComment(r.pageId, `<p>${mention(to.accountId)} you are now the ${encode(r.role || 'approver')} on “${encode(r.title)}” · please review it${linkTo(await boardLink(r.pageId, r.proposalId), 'Open the change')}</p>`);
   return { replaced: replaced.length, skipped, authors: [...new Set(replaced.map((r) => r.author))] };
 });
 
 // "Still correct" against a Jira decision newer than the version in force: kept per version, so the next publish resets it.
 resolver.define('decisionStillCorrect', async ({ payload }) => {
+  if (!(await canEditPage(payload.pageId))) return { error: 'Only someone who can edit this page confirms it against Jira.' };
   const [me, page] = await Promise.all([currentUser(), readPage(payload.pageId)]);
   const check = { version: page.version, at: new Date().toISOString(), by: me.displayName, byId: me.accountId };
   await kvs.set(decisionCheckKey(payload.pageId), check);
@@ -1232,7 +1245,8 @@ export async function saveEvidencePacks(deadline = Date.now() + JOB_BUDGET_MS, n
     const done = await kvs.get(packKey(spaceId, quarter.label));
     if (done?.error) complete = false;
     if (done && (!done.error || Date.parse(now) - Date.parse(done.at) < DAY)) continue;
-    const pack = evidencePack({ quarter, generatedAt: now, pages: await Promise.all(pages.map(packPage)) });
+    const { open, restricted } = await openPages(pages);
+    const pack = evidencePack({ quarter, generatedAt: now, pages: await Promise.all(open.map(packPage)), restricted });
     if (!pack.rows.length) continue;
     const res = await api.asApp().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId, status: 'current', title: `Evidence pack ${quarter.label} · Policy Approvals`, body: { representation: 'storage', value: packStorage(pack) } }) });
     const saved = res.ok ? { pageId: String((await res.json()).id), sha: pack.sha, at: now } : { error: `Confluence ${res.status} saving the pack`, at: now };
@@ -1247,7 +1261,8 @@ export async function savePackSoFar(pageId, now = new Date().toISOString(), save
   const here = await readPage(pageId, api.asApp());
   const ids = [...new Set([...(await queryAll('proposals:')).map(({ key }) => key.slice('proposals:'.length)), ...(await readList(AUDIENCE_PAGES))])];
   const pages = (await Promise.all(ids.map((id) => readPage(id, api.asApp()).catch(() => null)))).filter((pg) => pg?.spaceId === here.spaceId);
-  const pack = evidencePack({ quarter, generatedAt: now, pages: await Promise.all(pages.map(packPage)), savedBy });
+  const { open, restricted } = await openPages(pages);
+  const pack = evidencePack({ quarter, generatedAt: now, pages: await Promise.all(open.map(packPage)), savedBy, restricted });
   if (!pack.rows.length) return { error: `Nothing recorded in ${quarter.label} yet.` };
   const res = await api.asApp().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId: here.spaceId, status: 'current', title: `Evidence pack ${quarter.label} · Policy Approvals`, body: { representation: 'storage', value: packStorage(pack) } }) });
   if (!res.ok) return { error: res.status === 400 ? `A pack for ${quarter.label} is already saved in this space.` : `Confluence ${res.status} saving the pack.` };
@@ -1258,11 +1273,39 @@ resolver.define('savePackSoFar', async ({ payload }) => {
   const me = await currentUser();
   return savePackSoFar(payload.pageId, new Date().toISOString(), me.displayName);
 });
+// The pack is saved as a page everyone in the space reads, so a page with a read restriction, on itself or on a page
+// above it, is left out. A restriction that cannot be read counts as one.
+async function readRestricted(pageId, client) {
+  try {
+    const res = await client.requestConfluence(route`/wiki/rest/api/content/${pageId}/restriction/byOperation/read`);
+    if (!res.ok) return true;
+    const { restrictions = {} } = await res.json();
+    return Boolean(restrictions.user?.results?.length || restrictions.group?.results?.length);
+  } catch { return true; }
+}
+async function openToSpace(page, client, seen) {
+  for (let pg = page, depth = 0; depth < 25; depth++) {
+    if (!seen.has(pg.id)) seen.set(pg.id, readRestricted(pg.id, client));
+    if (await seen.get(pg.id)) return false;
+    if (!pg.parentId || pg.parentType !== 'page') return true;
+    pg = await readPage(pg.parentId, client).catch(() => null);
+    if (!pg) return false;
+  }
+  return true;
+}
+async function openPages(pages, client = api.asApp()) {
+  const seen = new Map(); // one restriction read per page, shared by siblings walking up to the same parent
+  const open = [];
+  for (const pg of pages) if (await openToSpace(pg, client, seen)) open.push(pg);
+  return { open, restricted: pages.length - open.length };
+}
 // What one page contributes to the pack: everything the app stored for it, its outside versions and its chain check.
 async function packPage(page) {
   const pageId = page.id;
   const [receipts, proposals, audienceLog, controlId, snapshots, chain, versions] = await Promise.all([readList(receiptsKey(pageId)), readList(proposalsKey(pageId)), readList(audienceLogKey(pageId)), kvs.get(controlKey(pageId)), queryAll(`mustReadSnapshot:${pageId}:`).then((r) => r.map((x) => x.value)), chainState(pageId).catch(() => null), pageVersions(pageId, api.asApp()).catch(() => [])]);
-  return { title: page.title, controlId, receipts, proposals: proposals.filter((p) => !p.held), snapshots, audienceLog, outside: outsideVersions(versions, receipts, proposals), chain };
+  const outside = outsideVersions(versions, receipts, proposals);
+  const people = new Map(await Promise.all([...new Set(outside.map((v) => v.byId))].map(async (id) => [id, await displayName(id, api.asApp())]))); // one lookup per author, as the integrity check does
+  return { title: page.title, controlId, receipts, proposals: proposals.filter((p) => !p.held), snapshots, audienceLog, outside: outside.map((v) => ({ ...v, by: people.get(v.byId) })), chain };
 }
 async function publishScheduled(deadline) {
   const queue = await readList(SCHEDULED);
@@ -1351,11 +1394,14 @@ resolver.define('askSentence', async ({ payload }) => {
 // "I read this sentence": one tick per person per changed sentence, so a new wording has its own readers, not the page's.
 resolver.define('ackSentence', async ({ payload }) => {
   const { pageId, receiptId } = payload;
-  const me = await currentUser();
+  try { await readPage(pageId); } catch { return { error: 'You cannot view that page.' }; }
+  const [me, receipts] = await Promise.all([currentUser(), readList(receiptsKey(pageId))]);
+  if (!receipts.some((r) => r.id === receiptId)) return { error: 'That sentence has no receipt on this page.' };
   const acks = (await kvs.get(sentenceAcksKey(pageId))) ?? {};
-  acks[receiptId] = { ...(acks[receiptId] ?? {}), [me.accountId]: { name: me.displayName, at: new Date().toISOString() } };
+  const mine = { name: me.displayName, at: new Date().toISOString() };
+  acks[receiptId] = { ...(acks[receiptId] ?? {}), [me.accountId]: mine };
   await kvs.set(sentenceAcksKey(pageId), acks);
-  return { sentenceAcks: acks };
+  return { sentenceAcks: { [receiptId]: { [me.accountId]: mine } } }; // only the caller's tick: other readers are not this call's to list
 });
 
 resolver.define('rebase', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
@@ -1522,8 +1568,10 @@ export async function sentenceReceipt(payload) {
   const { pageId, text } = input;
   if (!pageId || !text) return { error: 'pageId and text are required' };
   // Receipts are read from app storage, so the caller's own view permission on the page is checked first.
-  try { await readPage(pageId); } catch { return { error: 'You cannot view that page.' }; }
-  const receipt = blame(await readList(receiptsKey(pageId)), text.trim());
+  let page;
+  try { page = await readPage(pageId); } catch { return { error: 'You cannot view that page.' }; }
+  const { receipt, gone } = receiptOnPage(await readList(receiptsKey(pageId)), blocksOf(page.storage).map((b) => b.text), text.trim().replace(/\s+/g, ' '));
+  if (gone) return { receipt: null, message: `That text is not on version ${page.version} of the page: an edit removed it, or it is not quoted exactly.` };
   if (receipt?.carriedOver) return { receipt, message: carriedOverLine(receipt) }; // approved in another app: never say Policy approved it
   return receipt ? { receipt } : { receipt: null, message: 'No receipt: this sentence predates the app or was edited outside a proposal.' };
 }
@@ -1534,10 +1582,11 @@ export async function draftProposal(payload) {
   const { pageId, oldText, newText, reason } = input;
   if (!pageId || !newText) return { error: 'pageId and newText are required' };
   const page = await readPage(pageId);
-  const found = !oldText || blocksOf(page.storage).some((b) => b.text === oldText);
-  if (!found) return { error: 'That sentence is not on the page exactly as given; quote it exactly.' };
+  // A sentence inside a longer paragraph is swapped in place: the change is always a whole paragraph.
+  const found = oldText ? sentenceChange(blocksOf(page.storage).map((b) => b.text), oldText, newText) : { change: { oldText: null, newText } };
+  if (found.error) return { error: found.error };
   const proposals = await readList(proposalsKey(pageId));
-  const proposal = newProposal({ id: newProposalId(pageId, proposals.length), pageId, baseVersion: page.version, title: reason ? reason.slice(0, 80) : 'Draft from Rovo', author: 'Rovo', authorId: 'rovo', changes: [{ oldText: oldText ?? null, newText }], reviewers: [], effectiveDate: null, reason, held: true, at: new Date().toISOString() });
+  const proposal = newProposal({ id: newProposalId(pageId, proposals.length), pageId, baseVersion: page.version, title: reason ? reason.slice(0, 80) : 'Draft from Rovo', author: 'Rovo', authorId: 'rovo', changes: [found.change], reviewers: [], effectiveDate: null, reason, held: true, at: new Date().toISOString() });
   await writeProposals(pageId, proposals, [...proposals, proposal]);
   await notify(`${await slackPage(proposal, page.title)} · AI draft${reason ? ` “${reason.slice(0, 80)}”` : ''} · no approvers yet`);
   return { id: proposal.id, held: true, message: `Draft ${proposal.id} is held for human review on page ${page.title}.` };

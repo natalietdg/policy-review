@@ -25,16 +25,19 @@ modules:
   rovo:agent:
     - key: policy-review-agent
       name: Policy Approvals
-      description: Drafts a change to one exact sentence on a policy or procedure page in Confluence.
-        Drafts are held until a person reviews them; the agent never merges.
+      description: Drafts a change to one exact sentence on a policy or procedure page in Confluence,
+        and says who approved a sentence already on the page. Drafts are held until a person reviews them; the agent never merges.
       prompt: |
         You help people propose precise wording changes to a Confluence policy or procedure page using the draft-proposal action.
         Always quote the exact current sentence you would replace and the exact new sentence. Never claim a change is approved or in force.
         A draft you create is held for human review; say so.
+        When asked where a sentence came from or who approved it, use the get-sentence-receipt action and report its answer as given.
       conversationStarters:
         - Draft a change to a sentence on this page
+        - Where did this sentence come from?
       actions:
         - draft-proposal
+        - get-sentence-receipt
   action:
     - key: draft-proposal
       name: Draft a held change for a page
@@ -52,7 +55,7 @@ modules:
           title: Current sentence
           type: string
           required: true
-          description: "The exact sentence on the page to replace"
+          description: "The exact sentence on the page to replace; a sentence inside a longer paragraph is fine"
         newText:
           title: New sentence
           type: string
