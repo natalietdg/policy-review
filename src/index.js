@@ -1588,9 +1588,10 @@ export async function sentenceReceipt(payload) {
   // Receipts are read from app storage, so the caller's own view permission on the page is checked first.
   let page;
   try { page = await readPage(pageId); } catch { return { error: 'You cannot view that page.' }; }
-  const { receipt, gone } = receiptOnPage(await readList(receiptsKey(pageId)), blocksOf(page.storage).map((b) => b.text), text.trim().replace(/\s+/g, ' '));
+  const { receipt, gone, partOfSentence } = receiptOnPage(await readList(receiptsKey(pageId)), blocksOf(page.storage).map((b) => b.text), text.trim().replace(/\s+/g, ' '));
   if (gone) return { receipt: null, message: `That text is not on version ${page.version} of the page: an edit removed it, or it is not quoted exactly.` };
   if (receipt?.carriedOver) return { receipt, message: carriedOverLine(receipt) }; // approved in another app: never say Policy approved it
+  if (partOfSentence) return { receipt: null, message: 'No receipt: that is only part of a sentence. Quote the whole sentence or paragraph.' };
   return receipt ? { receipt } : { receipt: null, message: 'No receipt: this sentence predates the app or was edited outside a proposal.' };
 }
 
