@@ -40,6 +40,19 @@ describe('P1 · a sentence that ends in "etc." or "no." finds its receipt', () =
   });
 });
 
+describe('R26 · "e.g." before a name or a quote never cuts a sentence; a quoted ending still ends one', () => {
+  it('the text before "e.g." or "i.e." gets no receipt; the whole sentence does', async () => {
+    await published('Use ride-hailing, e.g. Grab, for late trips. Pay in MYR, i.e. ringgit, at all times.');
+    for (const text of ['Use ride-hailing, e.g.', 'Grab, for late trips.']) expect((await receiptFor(text)).receipt, text).toBeNull();
+    expect((await receiptFor('Use ride-hailing, e.g. Grab, for late trips.')).receipt).toBeTruthy();
+  });
+  it('a sentence ending inside quotes finds its receipt', async () => {
+    await published('Staff must say "stop." Then leave.');
+    expect((await receiptFor('Staff must say "stop."')).receipt).toBeTruthy();
+    expect((await receiptFor('Then leave.')).receipt).toBeTruthy();
+  });
+});
+
 describe('P2 · a fragment is told it is a fragment, never "predates the app"', () => {
   it('says to quote the whole sentence', async () => {
     await published('Staff may claim taxis, trains, etc. Receipts are needed.');
