@@ -5,7 +5,7 @@
 import ResolverModule from '@forge/resolver';
 // The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
-import api, { route, webTrigger } from '@forge/api';
+import api, { getAppContext, route, webTrigger } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
@@ -268,9 +268,11 @@ async function currentUser() {
   return { accountId: me.accountId, displayName: me.displayName };
 }
 
-const APP_ID = '03d8c463-ecf3-4653-a460-343157c75f5d'; // manifest app.id; the board lives at /wiki/apps/{appId}/{envId}/board
+// This app's own id, read at runtime so the Marketplace copy (another app id) links to itself.
+const runningAppId = () => { try { return getAppContext().appAri.appId; } catch { return null; } };
 resolver.define('channelSettings', async ({ context }) => {
-  if (context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/wiki/apps/${APP_ID}/${context.environmentId}/board`);
+  const appId = runningAppId();
+  if (appId && context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/wiki/apps/${appId}/${context.environmentId}/board`);
   return channelSettings((await currentUser()).accountId, APP_NAME);
 });
 resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: APP_NAME }) : { error: 'Channels are set by a Confluence admin under Settings → Policy review.' }));
