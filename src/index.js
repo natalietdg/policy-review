@@ -141,13 +141,6 @@ async function pageVersions(pageId, client = api.asUser()) {
 }
 
 // Whether the person may edit the page: Confluence's own answer, so Must read follows page permissions, not a list of ours.
-// The person who approved a scheduled publish, checked again on the date: the app writes as itself, so Confluence won't.
-async function userCanEditPage(pageId, accountId) {
-  try {
-    const res = await api.asApp().requestConfluence(route`/wiki/rest/api/content/${pageId}/permission/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subject: { type: 'user', identifier: accountId }, operation: 'update' }) });
-    return res.ok && Boolean((await res.json()).hasPermission);
-  } catch { return false; }
-}
 async function canEditPage(pageId) {
   try {
     const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}/operations`);
@@ -1290,9 +1283,7 @@ async function publishScheduled(deadline) {
       if (stored.scheduled.at > today(stored.scheduled.tzOffsetMinutes ?? 0)) { remaining.push({ pageId, proposalId }); continue; }
       const page = await readPage(pageId, api.asApp());
       const { proposal: p, conflicts } = rebaseClean(stored, page);
-      const allowed = await userCanEditPage(pageId, p.scheduled.byId);
-      const result = !allowed ? { error: `${p.scheduled.by} can no longer edit this page, so the app won't publish for them. Someone who can edit it presses Publish.` }
-        : conflicts.length
+      const result = conflicts.length
         ? { error: conflictError(conflicts) ?? `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this change edits ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
         : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
       if (result.error) {
