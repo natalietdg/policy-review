@@ -663,3 +663,5 @@ html[data-color-mode="dark"] { color-scheme: dark; } /* Confluence's own dark mo
   .nav-toggle { display: inline-flex; justify-self: start; }
   .board-nav.folded .nav-row:not(.on):not(.report-row) { display: none; }
 }
+
+[hidden] { display: none !important; } /* a hidden row stays hidden whatever its layout class */

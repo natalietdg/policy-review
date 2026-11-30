@@ -185,7 +185,7 @@ const isFuture = (date: string | null): boolean => Boolean(date && date > new Da
 const longDate = (iso: string | null): string => (iso ? gbDate(iso) : 'on publish');
 // The popup's date: "1 Oct 2026", short enough to sit before the names in the 328px frame.
 // The popup's 288px line: "14 Nov", the year only when it is not this year.
-const dayMonth = (iso: string | null): string => { if (!iso) return 'on publish'; const d = new Date(iso); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
+const dayMonth = (iso: string | null): string => { if (!iso) return 'on publish'; const d = new Date(iso); const utc = /^\d{4}-\d{2}-\d{2}$/.test(iso); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(utc ? { timeZone: 'UTC' } : {}), ...((utc ? d.getUTCFullYear() : d.getFullYear()) === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
 const shortDate = longDate;
 // A stored time as the viewer's own calendar day (YYYY-MM-DD): before 8am in Kuala Lumpur, UTC is still yesterday.
 const localDayOf = (iso: string): string => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -1327,7 +1327,7 @@ function usualBlock(): HTMLElement {
 async function replaceAll(fromId: string, u: { accountId: string; displayName: string }): Promise<void> {
   const to = { accountId: u.accountId, name: u.displayName };
   if (u.accountId === fromId) return;
-  let replaced = 0, skipped = 0, authors: string[] = [];
+  let replaced = 0, skipped = 0, authors: string[] = [], listsKept = 0;
   if (demo()) {
     const res = replaceEverywhere([{ pageId: '1', title: 'Service fee schedule', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], fromId, to, () => true);
     DEMO.proposals = res.pages[0].proposals; DEMO_LEAVE.splice(0, DEMO_LEAVE.length, ...res.pages[1].proposals);
@@ -1338,14 +1338,14 @@ async function replaceAll(fromId: string, u: { accountId: string; displayName: s
     report = waitingReport([{ pageId: '1', title: 'Service fee schedule', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], new Date().toISOString());
     sent = sentBy([{ pageId: '1', title: 'Service fee schedule', proposals: DEMO.proposals }, { pageId: '2', title: 'Leave policy', proposals: DEMO_LEAVE }], DEMO.me.accountId);
   } else {
-    const res = (await invoke('replaceEverywhere', { pageId, fromId, to })) as { error?: string; replaced?: number; skipped?: number; authors?: string[] };
+    const res = (await invoke('replaceEverywhere', { pageId, fromId, to })) as { error?: string; replaced?: number; skipped?: number; authors?: string[]; listsKept?: number };
     if (res.error) { say(res.error); render(); return; }
-    replaced = res.replaced ?? 0; skipped = res.skipped ?? 0; authors = res.authors ?? []; spaceUsual = null;
+    replaced = res.replaced ?? 0; skipped = res.skipped ?? 0; authors = res.authors ?? []; listsKept = res.listsKept ?? 0; spaceUsual = null;
     const fresh = (await invoke('pages')) as { pages: PageRow[]; report?: ReportRow[]; calendar?: CalendarRow[]; sent?: SentRow[] };
     pagesList = fresh.pages; report = fresh.report ?? []; calendar = fresh.calendar ?? []; sent = fresh.sent ?? [];
     await reload();
   }
-  say(`Replaced on ${replaced} change${replaced === 1 ? '' : 's'}${authors.length && authors.length <= 3 ? ` by ${andList(authors)}` : ''} · skipped ${skipped} · usual lists updated`); render();
+  say(`Replaced on ${replaced} change${replaced === 1 ? '' : 's'}${authors.length && authors.length <= 3 ? ` by ${andList(authors)}` : ''} · skipped ${skipped} · usual lists updated${listsKept ? ` · ${listsKept} kept (you can't edit there; the site default is set in Settings)` : ''}`); render();
 }
 // Review cycle: a date the page must be reviewed by, shown plainly, overdue when past.
 // The audit register: every receipt, every read, the audience and the review date, as a CSV the auditor keeps.

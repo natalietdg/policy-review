@@ -489,15 +489,24 @@ export function blame(receipts, text) {
 // The receipt for a sentence as the page reads now: a receipt is per paragraph, so a whole sentence inside an approved
 // paragraph finds it. A fragment ("RM") or a sentence that also sits in an unapproved paragraph gets no receipt.
 // `gone` when no paragraph on the page holds the text any more.
-const sentencesOf = (t) => t.split(/(?<=[.!?])\s+/).map((s) => s.trim());
+const ABBREVIATION = /\b(?:e\.g|i\.e|etc|vs|approx|incl|no|mr|mrs|ms|dr)\.$/i;
+// Split after . ! ?, but not after an abbreviation such as "e.g.": that piece joins the next one.
+const sentencesOf = (t) => t.split(/(?<=[.!?])\s+/).reduce((out, piece) => (out.length && ABBREVIATION.test(out[out.length - 1]) ? [...out.slice(0, -1), `${out[out.length - 1]} ${piece}`] : [...out, piece]), []).map((s) => s.trim());
+// Text that starts where a sentence starts and ends where one ends, so "e.g." inside it can't cut it short.
+const spansSentences = (paragraph, text) => {
+  const at = paragraph.indexOf(text);
+  if (at < 0 || !/[.!?]$/.test(text) || ABBREVIATION.test(text)) return false;
+  const before = paragraph.slice(0, at), after = paragraph.slice(at + text.length);
+  return (before === '' || /[.!?]\s+$/.test(before)) && (after === '' || /^\s/.test(after));
+};
 export function receiptOnPage(receipts, paragraphs, text) {
   if (!paragraphs.some((t) => t.includes(text))) return { receipt: null, gone: true };
   const newest = (texts) => receipts.filter((r) => texts.has(r.newText)).sort((a, b) => b.version - a.version)[0] ?? null;
   const exact = newest(new Set(paragraphs.filter((t) => t === text)));
   if (exact) return { receipt: exact, gone: false };
   // A whole sentence, or text an abbreviation ("e.g.") split: approved when every paragraph holding it was approved.
-  const holders = paragraphs.filter((t) => sentencesOf(t).includes(text) || t.includes(text));
-  const wholeSentence = paragraphs.some((t) => sentencesOf(t).includes(text)) || /[.!?]$/.test(text.trim());
+  const holders = paragraphs.filter((t) => sentencesOf(t).includes(text) || spansSentences(t, text));
+  const wholeSentence = holders.length > 0;
   if (!wholeSentence || holders.some((t) => !receipts.some((r) => r.newText === t))) return { receipt: null, gone: false };
   return { receipt: newest(new Set(holders)), gone: false };
 }

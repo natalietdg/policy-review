@@ -43,6 +43,17 @@ describe('1-2 · Replace someone everywhere stays inside edit rights', () => {
   });
 });
 
+describe('2 · a space list is swapped through any page the editor can edit in that space', () => {
+  it('swaps a space list even when no change or page list names the person, and counts the site default as kept', async () => {
+    state.plain['usual:space:S1'] = [lim]; state.plain['usual:site'] = [lim];
+    state.plain['proposals:1'] = [];
+    as('dana', 'Dana');
+    const r = await handler.replaceEverywhere({ payload: { fromId: 'lim', to: sam } });
+    expect(state.plain['usual:space:S1'][0].accountId).toBe('sam');
+    expect(r).toMatchObject({ listsSwapped: 1, listsKept: 1 });
+  });
+});
+
 describe('3 · a change with no approvers never publishes', () => {
   it('propose refuses an empty approver list', async () => {
     expect((await propose([])).error).toBe('Name at least one approver.');
@@ -57,9 +68,9 @@ describe('5 · a whole approved sentence holding "e.g." finds its receipt', () =
     expect(r.receipt?.approvedBy?.map((a) => a.name ?? a)).toBeTruthy();
     expect(r.message ?? '').not.toMatch(/predates/);
   });
-  it('a fragment still gets no receipt', async () => {
+  it('fragments still get no receipt, including ones that end on a full stop', async () => {
     await published('Staff may claim travel, e.g. taxis and trains, up to RM 200. Receipts are needed.');
-    expect((await sentenceReceipt({ inputs: { pageId: '1', text: 'taxis and trains' } })).receipt).toBeNull();
+    for (const text of ['taxis and trains', 'Staff may claim travel, e.g.', 'up to RM 200.', 'e.g.']) expect((await sentenceReceipt({ inputs: { pageId: '1', text } })).receipt, text).toBeNull();
   });
 });
 

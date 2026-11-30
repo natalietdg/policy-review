@@ -1027,15 +1027,23 @@ resolver.define('replaceEverywhere', async ({ payload }) => {
   const spaceOfList = (key) => (key.startsWith('usual:space:') ? key.slice('usual:space:'.length) : null);
   const pageOfList = (key) => (spaceOfList(key) ? null : key.slice('usual:'.length));
   for (const { key } of lists) { const id = pageOfList(key); if (id && !editable.has(id) && (await canEditPage(id))) editable.add(id); }
-  const editableSpaces = new Set((await Promise.all([...editable].map((id) => readPage(id).then((pg) => pg.spaceId, () => null)))).filter(Boolean));
+  const spaceOfPage = new Map(await Promise.all([...new Set([...editable, ...pages.map((pg) => pg.pageId)])].map(async (id) => [id, await readPage(id).then((pg) => pg.spaceId, () => null)])));
+  const editableSpaces = new Set([...editable].map((id) => spaceOfPage.get(id)).filter(Boolean));
+  // A space whose list names the person but none of whose pages came up yet: one page the caller can edit is enough.
+  for (const space of new Set(lists.map(({ key }) => spaceOfList(key)).filter((s) => s && !editableSpaces.has(s)))) {
+    for (const [id, sp] of spaceOfPage) if (sp === space && (await canEditPage(id))) { editableSpaces.add(space); break; }
+  }
+  let listsSwapped = 0;
   for (const { key, value } of lists) {
     const allowed = pageOfList(key) ? editable.has(pageOfList(key)) : editableSpaces.has(spaceOfList(key));
-    if (allowed) await kvs.set(key, swapInList(value, payload.fromId, to));
+    if (allowed) { await kvs.set(key, swapInList(value, payload.fromId, to)); listsSwapped++; }
   }
+  const siteKept = (await readList(SITE_USUAL_KEY)).some((r) => r.accountId === payload.fromId) ? 1 : 0; // only Settings changes the site default
+  const listsKept = lists.length - listsSwapped + siteKept;
   const me = replaced.length ? await currentUser() : null;
   for (const r of replaced) await record(r.pageId, { type: 'approver replaced', proposalId: r.proposalId, revision: r.revision, role: r.role || null, from: r.from, fromId: payload.fromId, to: to.name, toId: to.accountId, by: me.displayName, byId: me.accountId });
   for (const r of replaced) await postComment(r.pageId, `<p>${mention(to.accountId)} you are now the ${encode(r.role || 'approver')} on “${encode(r.title)}” · please review it${linkTo(await boardLink(r.pageId, r.proposalId), 'Open the change')}</p>`);
-  return { replaced: replaced.length, skipped, authors: [...new Set(replaced.map((r) => r.author))] };
+  return { replaced: replaced.length, skipped, authors: [...new Set(replaced.map((r) => r.author))], listsSwapped, listsKept };
 });
 
 // "Still correct" against a Jira decision newer than the version in force: kept per version, so the next publish resets it.
