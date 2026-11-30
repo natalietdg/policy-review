@@ -546,6 +546,7 @@ resolver.define('propose', async ({ payload }) => {
     changes = diffBlocks(blocksOf(page.storage), blocksOf(before.storage));
     if (!changes.length) return { error: `Version ${page.version} already reads the same as version ${revert.beforeVersion}.` };
   }
+  if (!reviewers?.length) return { error: 'Name at least one approver.' }; // a change nobody approved never publishes
   // A proposer may review their own change only when nobody else is named: a one-person team, not a shortcut past others.
   if (reviewers.length > 1 && reviewers.some((r) => r.accountId === me.accountId)) return { error: 'You are an approver on your own change. Either approve it alone, or name only other people.' };
   // A space with required approvers refuses a change that leaves any of them out.
@@ -622,7 +623,7 @@ resolver.define('ack', async ({ payload }) => {
   // The version read is the page's own, never the client's; an earlier read is kept, not overwritten.
   const [me, page] = await Promise.all([currentUser(), readPage(pageId)]);
   // The reader saw one version; a publish since then is not what they read.
-  if (payload.version != null && Number(payload.version) !== page.version) return { error: `The page is now version ${page.version}. Read it, then press “I've read version ${page.version}”.` };
+  if (Number(payload.version) !== page.version) return { error: `The page is now version ${page.version}. Read it, then press “I've read version ${page.version}”.` };
   const acks = (await kvs.get(acksKey(pageId))) ?? {};
   const before = acks[me.accountId];
   const history = before ? [...(before.history ?? []), { version: before.version, at: before.at }] : [];
@@ -1020,8 +1021,17 @@ resolver.define('replaceEverywhere', async ({ payload }) => {
   const editable = new Set((await Promise.all(touched.map(async (pg) => ((await canEditPage(pg.pageId)) ? pg.pageId : null)))).filter(Boolean));
   const { pages: next, replaced, skipped } = replaceEverywhere(pages, payload.fromId, to, (id) => editable.has(id));
   for (const pg of next) if (replaced.some((r) => r.pageId === pg.pageId)) await writeProposals(pg.pageId, pages.find((x) => x.pageId === pg.pageId).proposals, pg.proposals);
-  // The usual lists follow, page and space, so the next change does not bring the person back.
-  for (const { key, value } of await queryAll('usual:')) { const next = swapInList(Array.isArray(value) ? value : [], payload.fromId, to); if (next !== value) await kvs.set(key, next); }
+  // The usual lists follow, so the next change does not bring the person back: a page's list where the caller edits
+  // that page, a space's where they edit a page in it. The site default and its "saved" record are the admin page's.
+  const lists = (await queryAll('usual:')).filter(({ key, value }) => key !== SITE_USUAL_KEY && Array.isArray(value) && value.some((r) => r.accountId === payload.fromId));
+  const spaceOfList = (key) => (key.startsWith('usual:space:') ? key.slice('usual:space:'.length) : null);
+  const pageOfList = (key) => (spaceOfList(key) ? null : key.slice('usual:'.length));
+  for (const { key } of lists) { const id = pageOfList(key); if (id && !editable.has(id) && (await canEditPage(id))) editable.add(id); }
+  const editableSpaces = new Set((await Promise.all([...editable].map((id) => readPage(id).then((pg) => pg.spaceId, () => null)))).filter(Boolean));
+  for (const { key, value } of lists) {
+    const allowed = pageOfList(key) ? editable.has(pageOfList(key)) : editableSpaces.has(spaceOfList(key));
+    if (allowed) await kvs.set(key, swapInList(value, payload.fromId, to));
+  }
   const me = replaced.length ? await currentUser() : null;
   for (const r of replaced) await record(r.pageId, { type: 'approver replaced', proposalId: r.proposalId, revision: r.revision, role: r.role || null, from: r.from, fromId: payload.fromId, to: to.name, toId: to.accountId, by: me.displayName, byId: me.accountId });
   for (const r of replaced) await postComment(r.pageId, `<p>${mention(to.accountId)} you are now the ${encode(r.role || 'approver')} on “${encode(r.title)}” · please review it${linkTo(await boardLink(r.pageId, r.proposalId), 'Open the change')}</p>`);
@@ -1581,6 +1591,7 @@ export async function draftProposal(payload) {
   const input = payload?.inputs ?? payload ?? {};
   const { pageId, oldText, newText, reason } = input;
   if (!pageId || !newText) return { error: 'pageId and newText are required' };
+  if (!(await canEditPage(pageId))) return { error: 'Only someone who can edit this page drafts a change to it.' };
   const page = await readPage(pageId);
   // A sentence inside a longer paragraph is swapped in place: the change is always a whole paragraph.
   const found = oldText ? sentenceChange(blocksOf(page.storage).map((b) => b.text), oldText, newText) : { change: { oldText: null, newText } };

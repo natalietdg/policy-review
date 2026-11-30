@@ -178,7 +178,8 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 };
 // Every date carries its year: an effective date or a sign-off outlives the year it was written in.
 // One date format everywhere: "1 Dec 2026".
-const gbDate = (iso: string): string => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+// A bare "2026-12-01" is a calendar day, read in UTC so it never shows a day early west of UTC.
+const gbDate = (iso: string): string => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? { timeZone: 'UTC' } : {}) });
 const when = (iso: string | null): string => (iso ? gbDate(iso) : '');
 const isFuture = (date: string | null): boolean => Boolean(date && date > new Date().toISOString().slice(0, 10));
 const longDate = (iso: string | null): string => (iso ? gbDate(iso) : 'on publish');
@@ -595,7 +596,7 @@ function readReceipts(): HTMLElement {
   box.append(left);
   const note = el('p', 'small');
   if (mine?.version === v) box.append(el('span', 'small ok', `✓ You read version ${v} on ${when(mine.at)}`));
-  else box.append(button(`I’ve read version ${v}`, async () => { const err = await act('ack', { version: v }, () => { ackLocal(v); }); if (err) note.textContent = err; else { say(`Read version ${v} · recorded ${when(new Date().toISOString())}`); render(); } }));
+  else box.append(button(`I’ve read version ${v}`, async () => { const err = await act('ack', { version: v }, () => { ackLocal(v); }); if (err) { say(err); await reload(); render(); } else { say(`Read version ${v} · recorded ${when(new Date().toISOString())}`); render(); } }));
   box.append(note);
   return box;
 }
@@ -1600,7 +1601,7 @@ function seedButton(): HTMLElement {
     if (surface === 'admin') { note.textContent = 'Sample page created · open it from Apps'; return; }
     await loadBoard(); say('Sample page created · one change waits on you');
     render();
-  }, 'button'), note);
+  }, 'button primary'), note);
   return box;
 }
 // The QR for an otpauth URI, drawn as SVG squares: no image service, nothing leaves the page.
@@ -1646,6 +1647,8 @@ function signingAdmin(): HTMLElement {
   let who: { accountId: string; displayName: string } | null = null;
   const picked$ = el('p', 'small', 'Nobody picked');
   const expires = el('input'); expires.type = 'date'; expires.setAttribute('aria-label', 'Expires on');
+  const row = el('div', 'compose-actions'); row.hidden = true; // the actions appear once someone is picked
+  row.append(button('Reset their setup', () => run('reset'), 'link'), el('label', 'small', 'Expires on'), expires, button('Save expiry', () => run('expires'), 'link'));
   const run = async (action: 'reset' | 'expires'): Promise<void> => {
     if (!who) { note.textContent = 'Pick a person first.'; return; }
     if (demo()) { note.textContent = action === 'reset' ? `Reset · ${who.displayName} sets up again at their next approval` : `Expires ${expires.value || 'never'}`; return; }
@@ -1655,10 +1658,9 @@ function signingAdmin(): HTMLElement {
   // Their setup is read on pick, so Reset is pressed knowing what it undoes.
   const showState = (u: { displayName: string }, r: { error?: string; state?: string; expires?: string | null }): void => { picked$.textContent = r.error ? `${u.displayName} · ${r.error}` : `${u.displayName} · ${r.state === 'active' ? `set up · ${r.expires ? `expires ${longDate(r.expires)}` : 'no expiry'}` : r.state === 'expired' ? `expired ${longDate(r.expires ?? null)}` : 'not set up'}`; expires.value = r.expires ?? ''; };
   block.append(peoplePicker('Pick a person', 'Name', async (u) => {
-    who = u; note.textContent = ''; picked$.textContent = `${u.displayName} · reading…`;
+    who = u; row.hidden = false; note.textContent = ''; picked$.textContent = `${u.displayName} · reading…`;
     showState(u, demo() ? { state: u.accountId === 'mei' ? 'active' : 'none', expires: u.accountId === 'mei' ? '2027-03-31' : null } : (await invoke('signingAdmin', { accountId: u.accountId })) as { error?: string; state?: string; expires?: string | null });
   }), picked$);
-  const row = el('div', 'compose-actions'); row.append(button('Reset their setup', () => run('reset'), 'link'), el('label', 'small', 'Expires on'), expires, button('Save expiry', () => run('expires'), 'link'));
   block.append(row, note);
   return block;
 }

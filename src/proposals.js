@@ -452,7 +452,7 @@ export function reviewState(proposal) {
   const approved = proposal.reviewers.filter((r) => proposal.approvals[r.accountId]?.revision === proposal.revision);
   const pending = proposal.reviewers.filter((r) => proposal.approvals[r.accountId]?.revision !== proposal.revision);
   const objected = proposal.reviewers.filter((r) => proposal.objections?.[r.accountId]);
-  return { approved, pending, objected, ready: pending.length === 0 && objected.length === 0 && !proposal.held && !proposal.merged && !proposal.scheduled && !proposal.withdrawn };
+  return { approved, pending, objected, ready: proposal.reviewers.length > 0 && pending.length === 0 && objected.length === 0 && !proposal.held && !proposal.merged && !proposal.scheduled && !proposal.withdrawn };
 }
 
 // The receipt written at merge: one per change, so a sentence on the page can be traced to who proposed it,
@@ -495,8 +495,10 @@ export function receiptOnPage(receipts, paragraphs, text) {
   const newest = (texts) => receipts.filter((r) => texts.has(r.newText)).sort((a, b) => b.version - a.version)[0] ?? null;
   const exact = newest(new Set(paragraphs.filter((t) => t === text)));
   if (exact) return { receipt: exact, gone: false };
-  const holders = paragraphs.filter((t) => sentencesOf(t).includes(text));
-  if (!holders.length || holders.some((t) => !receipts.some((r) => r.newText === t))) return { receipt: null, gone: false };
+  // A whole sentence, or text an abbreviation ("e.g.") split: approved when every paragraph holding it was approved.
+  const holders = paragraphs.filter((t) => sentencesOf(t).includes(text) || t.includes(text));
+  const wholeSentence = paragraphs.some((t) => sentencesOf(t).includes(text)) || /[.!?]$/.test(text.trim());
+  if (!wholeSentence || holders.some((t) => !receipts.some((r) => r.newText === t))) return { receipt: null, gone: false };
   return { receipt: newest(new Set(holders)), gone: false };
 }
 // One sentence swapped inside the paragraph that holds it, for a caller who quotes a sentence, not the paragraph.
