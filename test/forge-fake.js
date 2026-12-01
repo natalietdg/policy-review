@@ -62,7 +62,7 @@ async function confluence(path, init = {}) {
     const page = state.pages[m[1]];
     if (!page) return json(404, {});
     page.bodies ??= { [page.version]: page.storage }; // every published body, so ?version=N reads an older one
-    if (method === 'PUT') { page.storage = body.body.value; page.version = body.version.number; page.message = body.version.message; page.bodies[page.version] = page.storage; return json(200, { version: { number: page.version } }); }
+    if (method === 'PUT') { page.storage = body.body.value; page.version = body.version.number; page.message = body.version.message; page.bodies[page.version] = page.storage; (state.versions[page.id] ??= []).unshift({ number: page.version, message: page.message }); return json(200, { version: { number: page.version } }); }
     const asked = Number(/[?&]version=(\d+)/.exec(path)?.[1] ?? 0);
     if (asked && asked !== page.version) return page.bodies[asked] === undefined ? json(404, {}) : json(200, { id: page.id, title: page.title, spaceId: page.spaceId, status: 'historical', version: { number: asked }, body: { storage: { value: page.bodies[asked] } } });
     return json(200, { id: page.id, title: page.title, spaceId: page.spaceId, parentId: page.parentId ?? null, parentType: page.parentId ? 'page' : null, status: 'current', version: { number: page.version, createdAt: page.versionAt ?? '2026-11-01T00:00:00.000Z', message: page.message ?? '' }, body: { storage: { value: page.storage } } });

@@ -94,3 +94,34 @@ describe('a publish stopped after a day of refusals', () => {
     expect(state.comments.map((c) => JSON.stringify(c)).some((c) => /did not run/.test(c) && /priya/.test(c))).toBe(true);
   });
 });
+
+describe('round 29: the published marker', () => {
+  it('two changes made at once never pass for each other', async () => {
+    addPage({ id: '1' });
+    as('priya', 'Priya');
+    const make = (newText) => handler.propose({ payload: { pageId: '1', title: 'Fee', changes: [{ oldText: '', newText, after: OLD }], reviewers: [lim], effectiveDate: null, reason: 'Costs' } });
+    const [a, b] = (await Promise.all([make('Refunds take 14 days.'), make(ADDED)])).map((r) => r.proposal);
+    for (const p of [a, b]) {
+      as('lim', 'Lim Wei');
+      await handler.review({ payload: { pageId: '1', proposalId: p.id, index: 0, verdict: 'ok' } });
+      await handler.approve({ payload: { pageId: '1', proposalId: p.id } });
+    }
+    as('priya', 'Priya');
+    await handler.merge({ payload: { pageId: '1', proposalId: a.id } });
+    await handler.merge({ payload: { pageId: '1', proposalId: b.id } });
+    const merged = state.plain['proposals:1'].filter((p) => p.merged);
+    for (const p of merged) expect(state.pages['1'].storage).toContain(p.changes[0].newText);
+  });
+  it('a lost record found after someone else edited the page is not written again', async () => {
+    addPage({ id: '1' });
+    const p = await approvedOn('1', null, [{ oldText: '', newText: ADDED, after: OLD }]);
+    failOnce('proposals:1');
+    await handler.merge({ payload: { pageId: '1', proposalId: p.id } }).catch(() => {});
+    const page = state.pages['1'];
+    page.version += 1; page.message = 'typo fix'; page.storage += '<p>Footnote.</p>'; page.bodies[page.version] = page.storage;
+    state.versions['1'].unshift({ number: page.version, message: page.message });
+    await handler.merge({ payload: { pageId: '1', proposalId: p.id } });
+    expect(count(state.pages['1'].storage, ADDED)).toBe(1);
+    expect(state.plain['proposals:1'][0].merged?.version).toBe(8);
+  });
+});

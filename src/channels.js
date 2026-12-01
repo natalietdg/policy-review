@@ -74,7 +74,7 @@ export async function issuePairCode(slackUserId, pending = null) {
   return code;
 }
 
-// One person, one Slack identity, set by that person: a pairing code from Slack, or their member ID. Empty unlinks.
+// One person, one Slack identity, proved by the code Slack sends that person (anyone can copy a member ID). Empty unlinks.
 // Returns the action Slack was holding for this code, if any, so the caller can run it now as the paired person.
 export async function pairSlack({ accountId, name, slackUserId, appName = '' }) {
   const previous = await kvs.get(reverseKey(accountId));
@@ -88,7 +88,7 @@ export async function pairSlack({ accountId, name, slackUserId, appName = '' }) 
     await kvs.delete(codeKey(id));
     id = issued.slackUserId;
     pending = issued.pending ?? null;
-  } else if (!SLACK_ID.test(id)) return { error: 'Paste the 6-character code Slack gave you, or your member ID (profile → ⋯ → Copy member ID).' };
+  } else return { error: 'Paste the 6-character code Slack gave you. Type the Slack command to get one.' };
   await kvs.set(pairKey(id), { accountId, name });
   await kvs.set(reverseKey(accountId), id);
   if (appName) await writeSharedPair(accountId, { slackUserId: id, from: appName });

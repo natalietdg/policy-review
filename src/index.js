@@ -802,11 +802,19 @@ async function revertBody(p, page, client) {
   if (page.version !== p.reverts.version) return { error: `The page moved on to version ${page.version} since this revert was sent. Send a new revert from the version in force.` };
   return { storage: (await readPage(p.pageId, client, p.reverts.version - 1)).storage, conflicts: [] };
 }
-// The version message names the proposal it published, so a write whose record was lost is recognised, never repeated.
-const proposalTag = (p) => `proposal ${p.id.split('-')[1]},`;
-const writtenAlready = (p, page) => page.versionMessage.includes(` · ${proposalTag(p)}`);
+// The version message opens with the full proposal id, so a write whose record was lost is recognised, never repeated.
+// Only the opening counts: a title or reason that quotes another tag never matches.
+const proposalTag = (p) => `proposal ${p.id} · `;
+// The version this proposal wrote, if it already did: the current one, or one since its base when someone edited after.
+async function writtenVersion(p, page, client) {
+  if (page.versionMessage.startsWith(proposalTag(p))) return page.version;
+  if (!(page.version > (p.baseVersion ?? page.version))) return null;
+  const ours = (await pageVersions(p.pageId, client)).find((v) => v.version > p.baseVersion && v.message.startsWith(proposalTag(p)));
+  return ours?.version ?? null;
+}
 async function writeMerge(p, page, by, client) {
-  if (writtenAlready(p, page)) return afterWrite(p, page, page.version, by, client);
+  const written = await writtenVersion(p, page, client);
+  if (written) return afterWrite(p, page, written, by, client);
   const restored = p.reverts ? await revertBody(p, page, client) : null;
   if (restored?.error) return { error: restored.error };
   const { storage: body, conflicts } = restored ?? applyChanges(page.storage, p.changes);
@@ -814,11 +822,11 @@ async function writeMerge(p, page, by, client) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${p.pageId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `${p.title}${p.reason ? ` · ${p.reason}` : ''} · ${proposalTag(p)} approved by ${names(reviewState(p).approved) || 'nobody'}, effective ${p.effectiveDate ?? 'on publish'}` } }),
+    body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `${proposalTag(p)}${p.title}${p.reason ? ` · ${p.reason}` : ''} · approved by ${names(reviewState(p).approved) || 'nobody'}, effective ${p.effectiveDate ?? 'on publish'}` } }),
   });
   if (!res.ok) return { error: `Confluence ${res.status} writing the page`, retry: res.status === 409 || res.status === 429 || res.status >= 500 };
-  const written = await res.json().catch(() => ({}));
-  return afterWrite(p, page, written.version?.number ?? page.version + 1, by, client);
+  const saved = await res.json().catch(() => ({}));
+  return afterWrite(p, page, saved.version?.number ?? page.version + 1, by, client);
 }
 // Everything after the page write: receipts, record, Jira, readers, lock. Safe to run again for the same version.
 async function afterWrite(p, page, version, by, client) {
@@ -833,11 +841,13 @@ async function afterWrite(p, page, version, by, client) {
     await kvs.set(receiptsKey(p.pageId), all);
     return all;
   });
-  await step('audit record', () => record(p.pageId, { type: 'published', proposalId: p.id, revision: p.revision, version: merged.version, receipts: receiptsFor(p, merged).map((r) => r.id), by: merged.by, byId: merged.byId, at: merged.at }));
+  // The record and the announcements go out once per publish, even when a lost record makes this run again.
+  const firstTime = await claimOnce(`${p.pageId}:${p.id}:published:v${version}`);
+  if (firstTime) await step('audit record', () => record(p.pageId, { type: 'published', proposalId: p.id, revision: p.revision, version: merged.version, receipts: receiptsFor(p, merged).map((r) => r.id), by: merged.by, byId: merged.byId, at: merged.at }));
   if (receipts) await step('receipts property', () => writeReceiptsProperty(p.pageId, receipts, client));
-  await step('Jira comments', () => tellJira(p, page, { state: 'published', version: merged.version, at: merged.at, by: merged.by }, client));
+  if (firstTime) await step('Jira comments', () => tellJira(p, page, { state: 'published', version: merged.version, at: merged.at, by: merged.by }, client));
   const audience = (await step('must read', () => tellAudience(p, page, merged, client))) ?? [];
-  await step('page comment and channels', async () => {
+  if (firstTime) await step('page comment and channels', async () => {
     const head = headline('published', p, { version: merged.version, audience: audience.length, dueDate: (await kvs.get(reviewKey(p.pageId)))?.dueDate ?? null });
     await postEvent(p.pageId, `<p>“${encode(p.title)}” · ${encode(head)} · effective ${encode(p.effectiveDate ?? 'now')}</p>`, client); // nothing needed: quiet path
     await notify(withHead(head, `${await slackPage(p, page.title)} is now version ${merged.version} · “${p.title}” · approved by ${names(reviewState(p).approved)} · effective ${p.effectiveDate ?? 'now'} · published by ${by.displayName}${audience.length ? ` · must read: ${audience.map((a) => a.name).join(', ')}` : ''}`));
@@ -906,7 +916,7 @@ resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.p
   if (!ready) return { error: 'Not every approver has approved this wording.' };
   if (!(await canEditPage(stored.pageId))) return { error: 'Only someone who can edit this page publishes a change to it.' };
   const [page, me] = await Promise.all([readPage(stored.pageId), currentUser()]);
-  if (writtenAlready(stored, page)) return writeMerge(stored, page, me, api.asUser()); // written before, record lost: record it now
+  if (await writtenVersion(stored, page, api.asUser())) return writeMerge(stored, page, me, api.asUser()); // written before, record lost: record it now
   const { proposal: p, conflicts } = rebaseClean(stored, page);
   if (conflicts.length) return { error: movedError(stored, page, conflicts), conflicts };
   const tz = clampTz(payload.tzOffsetMinutes);
@@ -1405,7 +1415,7 @@ async function publishScheduled(deadline) {
           await writeProposals(pageId, base, proposals);
           continue;
         }
-        const { proposal: p, conflicts } = writtenAlready(stored, page) ? { proposal: stored, conflicts: [] } : rebaseClean(stored, page);
+        const { proposal: p, conflicts } = (await writtenVersion(stored, page, api.asApp())) ? { proposal: stored, conflicts: [] } : rebaseClean(stored, page);
         const result = conflicts.length
           ? { error: conflictError(conflicts) ?? `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this change edits ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
           : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());

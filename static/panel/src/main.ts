@@ -1756,7 +1756,7 @@ function channelsMine(): HTMLElement {
   const block = el('details', 'rail-block');
   block.append(el('summary', 'label', 'Slack pairing'));
   const status = el('p', 'small', demo() ? 'Linked as U02ABCDEF' : 'Checking…');
-  const code = field('Pairing code from Slack, or your member ID', 'text');
+  const code = field('Pairing code from Slack', 'text');
   const found = el('p', 'small'); found.hidden = true;
   const show = (s: ChannelSettings): void => {
     status.textContent = s.slackUserId ? `Linked as ${s.slackUserId}` : 'Your Slack is not linked';
