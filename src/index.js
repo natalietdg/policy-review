@@ -1361,23 +1361,23 @@ async function publishScheduled(deadline) {
       const { proposalId } = due[k];
       const i = proposals.findIndex((p) => p.id === proposalId);
       const stored = proposals[i];
+      // Confluence busy or the page moved mid-write: retried hourly for a day, then stopped with a message.
+      const retryLater = async (reason) => {
+        const since = stored.scheduled.retryingSince ?? new Date().toISOString();
+        if (Date.now() - Date.parse(since) < DAY) {
+          proposals[i] = { ...stored, scheduled: { ...stored.scheduled, retryingSince: since } };
+          await writeProposals(pageId, base, proposals);
+          waitFrom(k);
+          return;
+        }
+        const error = `Confluence kept refusing for a day (${reason}); publish it by hand or schedule it again`;
+        await notify(`the scheduled publish of “${stored.title}” did not run: ${error}`).catch(() => {});
+        proposals[i] = { ...stored, scheduled: { ...stored.scheduled, error } };
+        await writeProposals(pageId, base, proposals);
+        waitFrom(k + 1);
+      };
       try {
         if (stored.scheduled.at > today(stored.scheduled.tzOffsetMinutes ?? 0)) { remaining.push({ pageId, proposalId }); continue; }
-        // Confluence busy or the page moved mid-write: retried hourly for a day, then stopped with a message.
-        const retryLater = async (reason) => {
-          const since = stored.scheduled.retryingSince ?? new Date().toISOString();
-          if (Date.now() - Date.parse(since) < DAY) {
-            proposals[i] = { ...stored, scheduled: { ...stored.scheduled, retryingSince: since } };
-            await writeProposals(pageId, base, proposals);
-            waitFrom(k);
-            return;
-          }
-          const error = `Confluence kept refusing for a day (${reason}); publish it by hand or schedule it again`;
-          await notify(`the scheduled publish of “${stored.title}” did not run: ${error}`).catch(() => {});
-          proposals[i] = { ...stored, scheduled: { ...stored.scheduled, error } };
-          await writeProposals(pageId, base, proposals);
-          waitFrom(k + 1);
-        };
         let page;
         try { page = await readPage(pageId, api.asApp()); } catch (e) {
           if (!noAccess(e)) { await retryLater(e.message); break; }
@@ -1395,14 +1395,14 @@ async function publishScheduled(deadline) {
         if (result.retry) { await retryLater(result.error); break; }
         if (result.error) {
           await postComment(pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp()).catch(() => {});
-          await notify(`${await slackPage(p, page.title)} · the scheduled publish of “${p.title}” did not run: ${result.error}`).catch(() => {});
+          await (async () => notify(`${await slackPage(p, page.title)} · the scheduled publish of “${p.title}” did not run: ${result.error}`))().catch(() => {});
         }
         proposals[i] = result.error ? { ...stored, scheduled: { ...stored.scheduled, error: result.error } } : result.proposal;
         await writeProposals(pageId, base, proposals);
       } catch (e) {
-        // Anything unexpected: this page waits for the next hour, and the other pages still publish now.
+        // Anything unexpected: this page waits for the next hour (a day at most), and the other pages still publish now.
         console.warn(`publishDue ${pageId}/${proposalId}: ${e.message}`);
-        waitFrom(k);
+        await retryLater(e.message).catch(() => waitFrom(k));
         break;
       }
     }
