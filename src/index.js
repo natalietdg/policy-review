@@ -752,10 +752,10 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
   const page = await readPage(p.pageId);
   let signature = null;
   if (page.spaceId && (await kvs.get(signingOnKey(page.spaceId)))) {
+    const intent = intentLine(reviewer);
+    if (payload.intent !== intent) return { error: `State “${intent}” to sign.` }; // checked first: a wrong line never uses up the code
     const signed = await checkSigningCode(me.accountId, payload.code);
     if (signed.error) return signed;
-    const intent = intentLine(reviewer);
-    if (payload.intent !== intent) return { error: `State “${intent}” to sign.` };
     signature = { method: 'signing code', intent };
   }
   const next = approve(p, reviewer, new Date().toISOString(), { accountId: me.accountId, name: me.displayName }, signature);
@@ -813,20 +813,27 @@ async function writeMerge(p, page, by, client) {
     body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `${p.title}${p.reason ? ` · ${p.reason}` : ''} · proposal ${p.id.split('-')[1]}, approved by ${names(reviewState(p).approved) || 'nobody'}, effective ${p.effectiveDate ?? 'on publish'}` } }),
   });
   if (!res.ok) return { error: `Confluence ${res.status} writing the page`, retry: res.status === 409 || res.status === 429 || res.status >= 500 };
-  const written = await res.json();
+  const written = await res.json().catch(() => ({}));
   const merged = { version: written.version?.number ?? page.version + 1, at: new Date().toISOString(), by: by.displayName, byId: by.accountId };
-  merged.draftDiscarded = await discardDraft(p.pageId, client);
+  // The page is written: from here a failed step is logged and skipped, never turned into "did not publish".
+  const step = async (what, fn) => { try { return await fn(); } catch (e) { console.warn(`after publishing ${p.pageId} v${merged.version}: ${what} failed: ${e.message}`); return null; } };
+  merged.draftDiscarded = await step('discard draft', () => discardDraft(p.pageId, client));
   const signed = signedHashes(p, sha256Hex).map(({ for: id, name, role, sha256 }) => ({ for: id, name, role, sha256 }));
-  const receipts = [...(await readList(receiptsKey(p.pageId))), ...receiptsFor(p, merged).map((r) => ({ ...r, signed }))];
-  await kvs.set(receiptsKey(p.pageId), receipts);
-  await record(p.pageId, { type: 'published', proposalId: p.id, revision: p.revision, version: merged.version, receipts: receiptsFor(p, merged).map((r) => r.id), by: merged.by, byId: merged.byId, at: merged.at });
-  await writeReceiptsProperty(p.pageId, receipts, client);
-  await tellJira(p, page, { state: 'published', version: merged.version, at: merged.at, by: merged.by }, client);
-  const audience = await tellAudience(p, page, merged, client);
-  const head = headline('published', p, { version: merged.version, audience: audience.length, dueDate: (await kvs.get(reviewKey(p.pageId)))?.dueDate ?? null });
-  await postEvent(p.pageId, `<p>“${encode(p.title)}” · ${encode(head)} · effective ${encode(p.effectiveDate ?? 'now')}</p>`, client); // nothing needed: quiet path
-  await notify(withHead(head, `${await slackPage(p, page.title)} is now version ${merged.version} · “${p.title}” · approved by ${names(reviewState(p).approved)} · effective ${p.effectiveDate ?? 'now'} · published by ${by.displayName}${audience.length ? ` · must read: ${audience.map((a) => a.name).join(', ')}` : ''}`));
-  await syncLockAfter(p.pageId, { ...p, merged }, client);
+  const receipts = await step('save receipts', async () => {
+    const all = [...(await readList(receiptsKey(p.pageId))), ...receiptsFor(p, merged).map((r) => ({ ...r, signed }))];
+    await kvs.set(receiptsKey(p.pageId), all);
+    return all;
+  });
+  await step('audit record', () => record(p.pageId, { type: 'published', proposalId: p.id, revision: p.revision, version: merged.version, receipts: receiptsFor(p, merged).map((r) => r.id), by: merged.by, byId: merged.byId, at: merged.at }));
+  if (receipts) await step('receipts property', () => writeReceiptsProperty(p.pageId, receipts, client));
+  await step('Jira comments', () => tellJira(p, page, { state: 'published', version: merged.version, at: merged.at, by: merged.by }, client));
+  const audience = (await step('must read', () => tellAudience(p, page, merged, client))) ?? [];
+  await step('page comment and channels', async () => {
+    const head = headline('published', p, { version: merged.version, audience: audience.length, dueDate: (await kvs.get(reviewKey(p.pageId)))?.dueDate ?? null });
+    await postEvent(p.pageId, `<p>“${encode(p.title)}” · ${encode(head)} · effective ${encode(p.effectiveDate ?? 'now')}</p>`, client); // nothing needed: quiet path
+    await notify(withHead(head, `${await slackPage(p, page.title)} is now version ${merged.version} · “${p.title}” · approved by ${names(reviewState(p).approved)} · effective ${p.effectiveDate ?? 'now'} · published by ${by.displayName}${audience.length ? ` · must read: ${audience.map((a) => a.name).join(', ')}` : ''}`));
+  });
+  await step('page lock', () => syncLockAfter(p.pageId, { ...p, merged }, client));
   return { proposal: { ...p, scheduled: null, merged }, draftDiscarded: merged.draftDiscarded };
 }
 // ---- Page lock (space setting): edit rights narrowed to the app and the proposers while a change is under review.
@@ -1106,6 +1113,8 @@ export async function startReviews(deadline = Date.now() + JOB_BUDGET_MS) {
 resolver.define('remind', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   if (!isOpen(p) || p.held || p.scheduled) return { error: 'This change is not waiting on anyone.' };
   if (p.remindedAt && Date.now() - Date.parse(p.remindedAt) < DAY) return { error: 'Reminded today already.' };
+  const me = await currentUser();
+  if (p.authorId !== me.accountId && !reviewerFor(p, me.accountId, await standingFor(p.reviewers))) return { error: 'Only the proposer or an approver sends a reminder for this change.' };
   const page = await readPage(p.pageId);
   const next = await remindProposal(p, page, api.asUser());
   if (next.remindedAt === p.remindedAt) return { error: 'The reminder comment could not be posted on the page. Try again in a minute.' };
@@ -1345,32 +1354,57 @@ async function publishScheduled(deadline) {
     const listed = new Set(queue.filter((q) => q.pageId === pageId).map((q) => q.proposalId));
     const proposals = await readList(proposalsKey(pageId));
     const base = structuredClone(proposals);
-    for (const { proposalId } of queueFor(proposals)) {
-      if (!listed.has(proposalId)) continue;
+    const due = queueFor(proposals).filter(({ proposalId }) => listed.has(proposalId));
+    // From change k on, everything on this page waits for the next hour: later changes never publish ahead of it.
+    const waitFrom = (k) => remaining.push(...due.slice(k).map(({ proposalId }) => ({ pageId, proposalId })));
+    for (let k = 0; k < due.length; k += 1) {
+      const { proposalId } = due[k];
       const i = proposals.findIndex((p) => p.id === proposalId);
       const stored = proposals[i];
-      if (stored.scheduled.at > today(stored.scheduled.tzOffsetMinutes ?? 0)) { remaining.push({ pageId, proposalId }); continue; }
-      let page;
-      try { page = await readPage(pageId, api.asApp()); } catch (e) {
-        if (!noAccess(e)) { remaining.push({ pageId, proposalId }); continue; } // busy: tried again next hour
-        // The app can no longer see the page (trashed or restricted): stop this change and say so where it still can.
-        const error = `the app can no longer read the page (Confluence ${e.status})`;
-        await notify(`the scheduled publish of “${stored.title}” did not run: ${error}`).catch(() => {});
-        proposals[i] = { ...stored, scheduled: { ...stored.scheduled, error } };
+      try {
+        if (stored.scheduled.at > today(stored.scheduled.tzOffsetMinutes ?? 0)) { remaining.push({ pageId, proposalId }); continue; }
+        // Confluence busy or the page moved mid-write: retried hourly for a day, then stopped with a message.
+        const retryLater = async (reason) => {
+          const since = stored.scheduled.retryingSince ?? new Date().toISOString();
+          if (Date.now() - Date.parse(since) < DAY) {
+            proposals[i] = { ...stored, scheduled: { ...stored.scheduled, retryingSince: since } };
+            await writeProposals(pageId, base, proposals);
+            waitFrom(k);
+            return;
+          }
+          const error = `Confluence kept refusing for a day (${reason}); publish it by hand or schedule it again`;
+          await notify(`the scheduled publish of “${stored.title}” did not run: ${error}`).catch(() => {});
+          proposals[i] = { ...stored, scheduled: { ...stored.scheduled, error } };
+          await writeProposals(pageId, base, proposals);
+          waitFrom(k + 1);
+        };
+        let page;
+        try { page = await readPage(pageId, api.asApp()); } catch (e) {
+          if (!noAccess(e)) { await retryLater(e.message); break; }
+          // The app can no longer see the page (trashed or restricted): stop this change and say so where it still can.
+          const error = `the app can no longer read the page (Confluence ${e.status})`;
+          await notify(`the scheduled publish of “${stored.title}” did not run: ${error}`).catch(() => {});
+          proposals[i] = { ...stored, scheduled: { ...stored.scheduled, error } };
+          await writeProposals(pageId, base, proposals);
+          continue;
+        }
+        const { proposal: p, conflicts } = rebaseClean(stored, page);
+        const result = conflicts.length
+          ? { error: conflictError(conflicts) ?? `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this change edits ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
+          : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
+        if (result.retry) { await retryLater(result.error); break; }
+        if (result.error) {
+          await postComment(pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp()).catch(() => {});
+          await notify(`${await slackPage(p, page.title)} · the scheduled publish of “${p.title}” did not run: ${result.error}`).catch(() => {});
+        }
+        proposals[i] = result.error ? { ...stored, scheduled: { ...stored.scheduled, error: result.error } } : result.proposal;
         await writeProposals(pageId, base, proposals);
-        continue;
+      } catch (e) {
+        // Anything unexpected: this page waits for the next hour, and the other pages still publish now.
+        console.warn(`publishDue ${pageId}/${proposalId}: ${e.message}`);
+        waitFrom(k);
+        break;
       }
-      const { proposal: p, conflicts } = rebaseClean(stored, page);
-      const result = conflicts.length
-        ? { error: conflictError(conflicts) ?? `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this change edits ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
-        : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
-      if (result.retry) { remaining.push({ pageId, proposalId }); continue; } // Confluence busy or the page moved mid-write: next hour re-reads and tries again
-      if (result.error) {
-        await postComment(pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp());
-        await notify(`${await slackPage(p, page.title)} · the scheduled publish of “${p.title}” did not run: ${result.error}`);
-      }
-      proposals[i] = result.error ? { ...stored, scheduled: { ...stored.scheduled, error: result.error } } : result.proposal;
-      await writeProposals(pageId, base, proposals);
     }
   }
   await kvs.set(SCHEDULED, remaining);
