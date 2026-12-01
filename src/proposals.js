@@ -264,6 +264,8 @@ export function changeEvents(p) {
 
 // The proposer may approve their own change only when nobody else is named: a one-person team, not a shortcut past others.
 export const selfApprovalBlocked = (proposal, accountId) => proposal.authorId === accountId && proposal.reviewers.length > 1;
+// Standing in for an approver never lets the proposer sign their own change: the approver they replace would be them.
+export const delegateSelfApproval = (proposal, accountId, found) => Boolean(found?.delegate) && proposal.authorId === accountId;
 // The proposer signed off their own change. Receipts written before proposedById was kept compare names.
 export const selfApproved = (receipt, signoff) => (receipt.proposedById && signoff.accountId
   ? receipt.proposedById === signoff.accountId

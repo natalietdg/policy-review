@@ -10,7 +10,7 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, fullDate, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes, receiptOnPage, sentenceChange } from './proposals.js';
+import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, fullDate, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, delegateSelfApproval, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes, receiptOnPage, sentenceChange } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
@@ -108,10 +108,14 @@ const today = (tzOffsetMinutes = 0) => new Date(Date.now() - clampTz(tzOffsetMin
 
 async function readPage(pageId, client = api.asUser(), version = null) {
   const res = await client.requestConfluence(version ? route`/wiki/api/v2/pages/${pageId}?body-format=storage&version=${version}` : route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
-  if (!res.ok) throw new Error(`Confluence ${res.status} reading page ${pageId}`);
+  if (!res.ok) throw Object.assign(new Error(`Confluence ${res.status} reading page ${pageId}`), { status: res.status });
   const page = await res.json();
   return { id: page.id, title: page.title, version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null, storage: page.body?.storage?.value ?? '', status: page.status, spaceId: page.spaceId ?? null, parentId: page.parentId ?? null, parentType: page.parentType ?? null };
 }
+
+// Only 403/404 mean the person cannot see the page; 429 and 5xx mean Confluence is busy and a retry may work.
+const noAccess = (e) => e?.status === 403 || e?.status === 404;
+const unreadableMessage = (e) => (noAccess(e) ? 'You cannot view that page.' : 'Confluence did not answer in time. Try again in a minute.');
 
 // The person's unpublished draft of the page, read with get-draft=true (same scope as the page itself); null when none.
 async function readDraft(pageId) {
@@ -300,7 +304,7 @@ resolver.define('pages', async () => {
   const pages = await Promise.all(ids.map(async (pageId) => {
     const proposals = withChanges.get(pageId) ?? [];
     let page;
-    try { page = await readPage(pageId); } catch { return null; } // a page the viewer cannot read is left out: no title, no change, no count
+    try { page = await readPage(pageId); } catch (e) { return noAccess(e) ? null : { busy: true }; } // no access: left out; busy: counted so the board says so
     const [named, groups, acks, review] = await Promise.all([readList(audienceKey(pageId)), groupsWithMembers(pageId, undefined, groupReads), kvs.get(acksKey(pageId)), kvs.get(reviewKey(pageId))]);
     const audience = effectiveAudience(named, groups); // group members count too, once each
     const toRead = audience.filter((a) => acks?.[a.accountId]?.version !== page.version).length;
@@ -308,7 +312,8 @@ resolver.define('pages', async () => {
     const meToRead = audience.some((a) => a.accountId === me.accountId) && acks?.[me.accountId]?.version !== page.version;
     return { pageId, title: page.title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held && !isQueued(p)).length, queued: proposals.filter(isQueued).length, total: proposals.length, audience: audience.length, toRead, meToRead, dueDate: review?.dueDate ?? null };
   }));
-  const readable = pages.filter(Boolean);
+  const readable = pages.filter((row) => row && !row.busy);
+  const busyPages = pages.filter((row) => row?.busy).length;
   const last = await lastP;
   const standing = await standingFor(readable.flatMap((pg) => pg.proposals.flatMap((p) => p.reviewers)));
   // Every open change still waiting on someone, across pages, oldest wait first; the left list carries each page's late count.
@@ -316,7 +321,7 @@ resolver.define('pages', async () => {
   // Must read at each due date, for the report: only pages the viewer can read.
   const titles = new Map(readable.map((pg) => [pg.pageId, pg.title]));
   const dueResults = (await snapshotsP).map(({ key, value }) => ({ pageId: key.split(':')[1], snapshot: value })).filter((x) => titles.has(x.pageId)).map((x) => ({ ...x, pageTitle: titles.get(x.pageId) }));
-  return { pages: readable.map(({ proposals, ...row }) => ({ ...row, late: report.filter((r) => r.pageId === row.pageId && r.late).length })), report, calendar: publishCalendar(readable), sent: sentBy(readable, me.accountId), last: last ?? null, dueResults };
+  return { pages: readable.map(({ proposals, ...row }) => ({ ...row, late: report.filter((r) => r.pageId === row.pageId && r.late).length })), report, calendar: publishCalendar(readable), sent: sentBy(readable, me.accountId), last: last ?? null, dueResults, busyPages };
 });
 // The byline popup remembers which page to open the board on.
 resolver.define('openBoard', async ({ payload }) => { const me = await currentUser(); await kvs.set(`lastPage:${me.accountId}`, payload.pageId); return { ok: true }; });
@@ -739,6 +744,7 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
   if (!found) return { error: 'Only a named approver can approve this change.' };
   const { reviewer } = found;
   if (selfApprovalBlocked(p, me.accountId)) return { error: 'You proposed this change; the other approvers decide.' };
+  if (delegateSelfApproval(p, me.accountId, found)) return { error: 'You proposed this change, so you cannot approve it for the person you stand in for. They approve it themselves.' };
   // The same guard as object and the Slack button: an approval cannot land on a change that is already decided.
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   if (!allOk(p, reviewer.accountId)) return { error: 'Tick every sentence first.' };
@@ -806,7 +812,7 @@ async function writeMerge(p, page, by, client) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `${p.title}${p.reason ? ` · ${p.reason}` : ''} · proposal ${p.id.split('-')[1]}, approved by ${names(reviewState(p).approved) || 'nobody'}, effective ${p.effectiveDate ?? 'on publish'}` } }),
   });
-  if (!res.ok) return { error: `Confluence ${res.status} writing the page` };
+  if (!res.ok) return { error: `Confluence ${res.status} writing the page`, retry: res.status === 409 || res.status === 429 || res.status >= 500 };
   const written = await res.json();
   const merged = { version: written.version?.number ?? page.version + 1, at: new Date().toISOString(), by: by.displayName, byId: by.accountId };
   merged.draftDiscarded = await discardDraft(p.pageId, client);
@@ -939,7 +945,7 @@ resolver.define('delegate', async ({ payload }) => {
   const to = payload.to && payload.to.accountId ? { accountId: payload.to.accountId, name: payload.to.name ?? '', until: payload.until || null } : null;
   if (to && to.accountId === me.accountId) return { error: 'That is you.' };
   if (to && to.until && to.until < new Date().toISOString().slice(0, 10)) return { error: 'That date is past.' };
-  if (payload.pageId) { try { await readPage(payload.pageId); } catch { return { error: 'You cannot view that page.' }; } } // its chain and comment are written below
+  if (payload.pageId) { try { await readPage(payload.pageId); } catch (e) { return { error: unreadableMessage(e) }; } } // its chain and comment are written below
   if (to) await kvs.set(delegateKey(me.accountId), to); else await kvs.delete(delegateKey(me.accountId));
   if (payload.pageId) await record(payload.pageId, { type: to ? 'delegated' : 'delegation ended', to: to?.name ?? null, toId: to?.accountId ?? null, until: to?.until ?? null, by: me.displayName, byId: me.accountId });
   if (to && payload.pageId) await postComment(payload.pageId, `<p>${mention(to.accountId)} ${encode(me.displayName)} asks you to approve in their place${to.until ? ` until ${to.until}` : ''}</p>`);
@@ -1344,11 +1350,21 @@ async function publishScheduled(deadline) {
       const i = proposals.findIndex((p) => p.id === proposalId);
       const stored = proposals[i];
       if (stored.scheduled.at > today(stored.scheduled.tzOffsetMinutes ?? 0)) { remaining.push({ pageId, proposalId }); continue; }
-      const page = await readPage(pageId, api.asApp());
+      let page;
+      try { page = await readPage(pageId, api.asApp()); } catch (e) {
+        if (!noAccess(e)) { remaining.push({ pageId, proposalId }); continue; } // busy: tried again next hour
+        // The app can no longer see the page (trashed or restricted): stop this change and say so where it still can.
+        const error = `the app can no longer read the page (Confluence ${e.status})`;
+        await notify(`the scheduled publish of “${stored.title}” did not run: ${error}`).catch(() => {});
+        proposals[i] = { ...stored, scheduled: { ...stored.scheduled, error } };
+        await writeProposals(pageId, base, proposals);
+        continue;
+      }
       const { proposal: p, conflicts } = rebaseClean(stored, page);
       const result = conflicts.length
         ? { error: conflictError(conflicts) ?? `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this change edits ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
         : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
+      if (result.retry) { remaining.push({ pageId, proposalId }); continue; } // Confluence busy or the page moved mid-write: next hour re-reads and tries again
       if (result.error) {
         await postComment(pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp());
         await notify(`${await slackPage(p, page.title)} · the scheduled publish of “${p.title}” did not run: ${result.error}`);
@@ -1414,7 +1430,7 @@ resolver.define('askSentence', async ({ payload }) => {
 // "I read this sentence": one tick per person per changed sentence, so a new wording has its own readers, not the page's.
 resolver.define('ackSentence', async ({ payload }) => {
   const { pageId, receiptId } = payload;
-  try { await readPage(pageId); } catch { return { error: 'You cannot view that page.' }; }
+  try { await readPage(pageId); } catch (e) { return { error: unreadableMessage(e) }; }
   const [me, receipts] = await Promise.all([currentUser(), readList(receiptsKey(pageId))]);
   if (!receipts.some((r) => r.id === receiptId)) return { error: 'That sentence has no receipt on this page.' };
   const acks = (await kvs.get(sentenceAcksKey(pageId))) ?? {};
@@ -1561,6 +1577,7 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   if (!found) return { error: `Only a named approver can approve. Approvers: ${names(p.reviewers)}.` };
   const { reviewer } = found;
   if (selfApprovalBlocked(p, person.accountId)) return { error: 'You proposed this change; the other approvers decide.' };
+  if (delegateSelfApproval(p, person.accountId, found)) return { error: 'You proposed this change, so you cannot approve it for the person you stand in for. They approve it themselves.' };
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   const space = (await readPage(pageId, api.asApp())).spaceId;
   if (space && (await kvs.get(signingOnKey(space)))) return { error: 'Approvals on this page need a signing code · approve on the board.' };
@@ -1589,7 +1606,7 @@ export async function sentenceReceipt(payload) {
   if (!pageId || !text) return { error: 'pageId and text are required' };
   // Receipts are read from app storage, so the caller's own view permission on the page is checked first.
   let page;
-  try { page = await readPage(pageId); } catch { return { error: 'You cannot view that page.' }; }
+  try { page = await readPage(pageId); } catch (e) { return { error: unreadableMessage(e) }; }
   const { receipt, gone, partOfSentence } = receiptOnPage(await readList(receiptsKey(pageId)), blocksOf(page.storage).map((b) => b.text), text.trim().replace(/\s+/g, ' '));
   if (gone) return { receipt: null, message: `That text is not on version ${page.version} of the page: an edit removed it, or it is not quoted exactly.` };
   if (receipt?.carriedOver) return { receipt, message: carriedOverLine(receipt) }; // approved in another app: never say Policy approved it

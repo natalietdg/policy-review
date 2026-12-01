@@ -431,7 +431,7 @@ async function loadBoard(): Promise<void> {
   // A link that names the page starts its read alongside the page list: the two used to run one after the other.
   const named = linkTarget(new URLSearchParams(location.search)).page;
   const early = named ? { page: invoke('page', { pageId: named }) as Promise<Data>, side: fetchSideFacts(named) } : undefined;
-  const [result, wanted] = await Promise.all([invoke('pages') as Promise<{ pages: PageRow[]; report?: ReportRow[]; calendar?: CalendarRow[]; sent?: SentRow[]; last: string | null; dueResults?: DueItem[] }>, hostLinkTarget()]);
+  const [result, wanted] = await Promise.all([invoke('pages') as Promise<{ pages: PageRow[]; report?: ReportRow[]; calendar?: CalendarRow[]; sent?: SentRow[]; last: string | null; dueResults?: DueItem[]; busyPages?: number }>, hostLinkTarget()]);
   pagesList = result.pages; report = result.report ?? []; calendar = result.calendar ?? []; sent = result.sent ?? []; dueItems = result.dueResults ?? [];
   if (wanted.page) result.last = wanted.page;
   // The page the person came from opens even with no proposal yet: decisions pinned from Jira live there too.
@@ -444,6 +444,7 @@ async function loadBoard(): Promise<void> {
   const open = (wanted.change ? data!.proposals.find((x) => x.id === wanted.change) : null) ?? data!.proposals.find(isOpen);
   boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' };
   reportMine = report.some(waitsOnMe);
+  if (result.busyPages) say(`Confluence was busy, so ${result.busyPages} page${result.busyPages === 1 ? ' is' : 's are'} missing from this list. Open the board again in a minute.`);
   render();
   landOnFirstSentence();
 }
