@@ -437,14 +437,15 @@ async function loadBoard(): Promise<void> {
   // The page the person came from opens even with no proposal yet: decisions pinned from Jira live there too.
   if (result.last && !pagesList.some((p) => p.pageId === result.last)) pagesList = [{ pageId: result.last, title: 'This page', open: 0, total: 0 }, ...pagesList];
   pageId = result.last ?? (pagesList[0]?.pageId ?? '');
-  if (!pageId) { data = null; render(); return; }
+  const busyLine = result.busyPages ? `Confluence was busy, so ${result.busyPages} page${result.busyPages === 1 ? ' is' : 's are'} missing from this list. Open the board again in a minute.` : '';
+  if (!pageId) { data = null; render(); if (busyLine) say(busyLine); return; }
   await reload(wanted.page === pageId ? early : undefined);
   const placeholder = pagesList.find((r) => r.pageId === pageId && r.title === 'This page');
   if (placeholder && data) placeholder.title = data.page.title;
   const open = (wanted.change ? data!.proposals.find((x) => x.id === wanted.change) : null) ?? data!.proposals.find(isOpen);
   boardMode = open ? { kind: 'proposal', id: open.id } : { kind: 'read' };
   reportMine = report.some(waitsOnMe);
-  if (result.busyPages) say(`Confluence was busy, so ${result.busyPages} page${result.busyPages === 1 ? ' is' : 's are'} missing from this list. Open the board again in a minute.`);
+  if (busyLine) say(busyLine);
   render();
   landOnFirstSentence();
 }
@@ -1794,6 +1795,7 @@ function proposalRail(p: Proposal): HTMLElement[] {
   const mine = slot?.reviewer;
   const mineId = mine?.accountId ?? me.accountId;
   const selfBlocked = isAuthor && p.reviewers.length > 1;   // the proposer approves alone or not at all
+  const standInBlocked = isAuthor && Boolean(slot?.delegate); // the server refuses a proposer reviewing for someone they stand in for
   const queued = Boolean(p.scheduled && !p.scheduled.error); // a stopped publish is back in the proposer's hands
   const SELF_SLOT_FIX = 'replace yourself under Approvals'; // one instruction for the proposer in their own approver slot
   const queue = queueOf();
@@ -1809,6 +1811,10 @@ function proposalRail(p: Proposal): HTMLElement[] {
     const progress = reviewProgress(p, mineId);
     const finished = progress.reviewed === progress.total && progress.total > 0;
     const box = el('div', selfBlocked ? 'rail-block' : finished && !p.objections?.[mineId] ? 'rail-block review' : 'rail-block quiet');
+    if (standInBlocked) {
+      box.append(cardHead(lozenge('Your approval', 'neutral'), 'you proposed this'), el('p', 'small', `You stand in for ${mine.name}, but you proposed this change · ${mine.name} reviews and approves it themselves`));
+      return box;
+    }
     if (selfBlocked) {
       box.append(cardHead(lozenge('Your approval', 'neutral'), 'you proposed this'), el('p', 'small', `You can’t approve your own change · ${SELF_SLOT_FIX} · ${andList([...p.reviewers.filter((r) => r.accountId !== me.accountId).map((r) => `${roleOf(r)} (${r.name})`), 'your replacement'])} decide`));
       return box;

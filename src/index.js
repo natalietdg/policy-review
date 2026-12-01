@@ -110,7 +110,7 @@ async function readPage(pageId, client = api.asUser(), version = null) {
   const res = await client.requestConfluence(version ? route`/wiki/api/v2/pages/${pageId}?body-format=storage&version=${version}` : route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
   if (!res.ok) throw Object.assign(new Error(`Confluence ${res.status} reading page ${pageId}`), { status: res.status });
   const page = await res.json();
-  return { id: page.id, title: page.title, version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null, storage: page.body?.storage?.value ?? '', status: page.status, spaceId: page.spaceId ?? null, parentId: page.parentId ?? null, parentType: page.parentType ?? null };
+  return { id: page.id, title: page.title, version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null, versionMessage: page.version?.message ?? '', storage: page.body?.storage?.value ?? '', status: page.status, spaceId: page.spaceId ?? null, parentId: page.parentId ?? null, parentType: page.parentType ?? null };
 }
 
 // Only 403/404 mean the person cannot see the page; 429 and 5xx mean Confluence is busy and a retry may work.
@@ -802,7 +802,11 @@ async function revertBody(p, page, client) {
   if (page.version !== p.reverts.version) return { error: `The page moved on to version ${page.version} since this revert was sent. Send a new revert from the version in force.` };
   return { storage: (await readPage(p.pageId, client, p.reverts.version - 1)).storage, conflicts: [] };
 }
+// The version message names the proposal it published, so a write whose record was lost is recognised, never repeated.
+const proposalTag = (p) => `proposal ${p.id.split('-')[1]},`;
+const writtenAlready = (p, page) => page.versionMessage.includes(` · ${proposalTag(p)}`);
 async function writeMerge(p, page, by, client) {
+  if (writtenAlready(p, page)) return afterWrite(p, page, page.version, by, client);
   const restored = p.reverts ? await revertBody(p, page, client) : null;
   if (restored?.error) return { error: restored.error };
   const { storage: body, conflicts } = restored ?? applyChanges(page.storage, p.changes);
@@ -810,17 +814,22 @@ async function writeMerge(p, page, by, client) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${p.pageId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `${p.title}${p.reason ? ` · ${p.reason}` : ''} · proposal ${p.id.split('-')[1]}, approved by ${names(reviewState(p).approved) || 'nobody'}, effective ${p.effectiveDate ?? 'on publish'}` } }),
+    body: JSON.stringify({ id: p.pageId, status: 'current', title: page.title, body: { representation: 'storage', value: body }, version: { number: page.version + 1, message: `${p.title}${p.reason ? ` · ${p.reason}` : ''} · ${proposalTag(p)} approved by ${names(reviewState(p).approved) || 'nobody'}, effective ${p.effectiveDate ?? 'on publish'}` } }),
   });
   if (!res.ok) return { error: `Confluence ${res.status} writing the page`, retry: res.status === 409 || res.status === 429 || res.status >= 500 };
   const written = await res.json().catch(() => ({}));
-  const merged = { version: written.version?.number ?? page.version + 1, at: new Date().toISOString(), by: by.displayName, byId: by.accountId };
+  return afterWrite(p, page, written.version?.number ?? page.version + 1, by, client);
+}
+// Everything after the page write: receipts, record, Jira, readers, lock. Safe to run again for the same version.
+async function afterWrite(p, page, version, by, client) {
+  const merged = { version, at: new Date().toISOString(), by: by.displayName, byId: by.accountId };
   // The page is written: from here a failed step is logged and skipped, never turned into "did not publish".
   const step = async (what, fn) => { try { return await fn(); } catch (e) { console.warn(`after publishing ${p.pageId} v${merged.version}: ${what} failed: ${e.message}`); return null; } };
   merged.draftDiscarded = await step('discard draft', () => discardDraft(p.pageId, client));
   const signed = signedHashes(p, sha256Hex).map(({ for: id, name, role, sha256 }) => ({ for: id, name, role, sha256 }));
   const receipts = await step('save receipts', async () => {
-    const all = [...(await readList(receiptsKey(p.pageId))), ...receiptsFor(p, merged).map((r) => ({ ...r, signed }))];
+    const kept = await readList(receiptsKey(p.pageId));
+    const all = [...kept, ...receiptsFor(p, merged).filter((r) => !kept.some((k) => k.id === r.id)).map((r) => ({ ...r, signed }))];
     await kvs.set(receiptsKey(p.pageId), all);
     return all;
   });
@@ -897,6 +906,7 @@ resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.p
   if (!ready) return { error: 'Not every approver has approved this wording.' };
   if (!(await canEditPage(stored.pageId))) return { error: 'Only someone who can edit this page publishes a change to it.' };
   const [page, me] = await Promise.all([readPage(stored.pageId), currentUser()]);
+  if (writtenAlready(stored, page)) return writeMerge(stored, page, me, api.asUser()); // written before, record lost: record it now
   const { proposal: p, conflicts } = rebaseClean(stored, page);
   if (conflicts.length) return { error: movedError(stored, page, conflicts), conflicts };
   const tz = clampTz(payload.tzOffsetMinutes);
@@ -1114,7 +1124,8 @@ resolver.define('remind', async ({ payload }) => update(payload.pageId, payload.
   if (!isOpen(p) || p.held || p.scheduled) return { error: 'This change is not waiting on anyone.' };
   if (p.remindedAt && Date.now() - Date.parse(p.remindedAt) < DAY) return { error: 'Reminded today already.' };
   const me = await currentUser();
-  if (p.authorId !== me.accountId && !reviewerFor(p, me.accountId, await standingFor(p.reviewers))) return { error: 'Only the proposer or an approver sends a reminder for this change.' };
+  // The space owner chasing late approvers is on the page's editors, not on the change.
+  if (p.authorId !== me.accountId && !reviewerFor(p, me.accountId, await standingFor(p.reviewers)) && !(await canEditPage(p.pageId))) return { error: 'Only the proposer, an approver or a page editor sends a reminder for this change.' };
   const page = await readPage(p.pageId);
   const next = await remindProposal(p, page, api.asUser());
   if (next.remindedAt === p.remindedAt) return { error: 'The reminder comment could not be posted on the page. Try again in a minute.' };
@@ -1342,6 +1353,12 @@ async function packPage(page) {
   const people = new Map(await Promise.all([...new Set(outside.map((v) => v.byId))].map(async (id) => [id, await displayName(id, api.asApp())]))); // one lookup per author, as the integrity check does
   return { title: page.title, controlId, receipts, proposals: proposals.filter((p) => !p.held), snapshots, audienceLog, outside: outside.map((v) => ({ ...v, by: people.get(v.byId) })), chain };
 }
+// A scheduled publish that stopped: the person who scheduled it is mentioned on the page, and the channel gets the page link.
+// Each half is best effort, since the page may be the thing that can't be reached.
+async function tellNotRun(p, error, title = p.title) {
+  await postComment(p.pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(error)}</p>`, api.asApp()).catch(() => {});
+  await (async () => notify(`${await slackPage(p, title)} · the scheduled publish of “${p.title}” did not run: ${error}`))().catch(() => {});
+}
 async function publishScheduled(deadline) {
   const queue = await readList(SCHEDULED);
   console.log(`publishDue: ${queue.length} scheduled`);   // the hourly tick leaves a line in the logs, due or not
@@ -1371,7 +1388,7 @@ async function publishScheduled(deadline) {
           return;
         }
         const error = `Confluence kept refusing for a day (${reason}); publish it by hand or schedule it again`;
-        await notify(`the scheduled publish of “${stored.title}” did not run: ${error}`).catch(() => {});
+        await tellNotRun(stored, error);
         proposals[i] = { ...stored, scheduled: { ...stored.scheduled, error } };
         await writeProposals(pageId, base, proposals);
         waitFrom(k + 1);
@@ -1383,20 +1400,17 @@ async function publishScheduled(deadline) {
           if (!noAccess(e)) { await retryLater(e.message); break; }
           // The app can no longer see the page (trashed or restricted): stop this change and say so where it still can.
           const error = `the app can no longer read the page (Confluence ${e.status})`;
-          await notify(`the scheduled publish of “${stored.title}” did not run: ${error}`).catch(() => {});
+          await tellNotRun(stored, error);
           proposals[i] = { ...stored, scheduled: { ...stored.scheduled, error } };
           await writeProposals(pageId, base, proposals);
           continue;
         }
-        const { proposal: p, conflicts } = rebaseClean(stored, page);
+        const { proposal: p, conflicts } = writtenAlready(stored, page) ? { proposal: stored, conflicts: [] } : rebaseClean(stored, page);
         const result = conflicts.length
           ? { error: conflictError(conflicts) ?? `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this change edits ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
           : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
         if (result.retry) { await retryLater(result.error); break; }
-        if (result.error) {
-          await postComment(pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp()).catch(() => {});
-          await (async () => notify(`${await slackPage(p, page.title)} · the scheduled publish of “${p.title}” did not run: ${result.error}`))().catch(() => {});
-        }
+        if (result.error) await tellNotRun(p, result.error, page.title);
         proposals[i] = result.error ? { ...stored, scheduled: { ...stored.scheduled, error: result.error } } : result.proposal;
         await writeProposals(pageId, base, proposals);
       } catch (e) {
@@ -1428,8 +1442,10 @@ resolver.define('resolveClash', async ({ payload }) => update(payload.pageId, pa
 // after approving takes the approval back, and the channel hears that.
 resolver.define('review', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const me = await currentUser();
-  const reviewer = reviewerFor(p, me.accountId, await standingFor(p.reviewers))?.reviewer;
+  const found = reviewerFor(p, me.accountId, await standingFor(p.reviewers));
+  const reviewer = found?.reviewer;
   if (!reviewer) return { error: 'Only a named approver can review this change.' };
+  if (delegateSelfApproval(p, me.accountId, found)) return { error: 'You proposed this change, so you cannot review it for the person you stand in for. They review it themselves.' };
   if (!isOpen(p) || p.held || p.scheduled) return { error: 'This change is not under review.' };
   const index = Number(payload.index);
   let next;

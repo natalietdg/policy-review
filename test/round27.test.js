@@ -91,7 +91,7 @@ describe('remind', () => {
     addPage({ id: '1' });
     const p = await proposeTo('1', null);
     vi.setSystemTime(new Date('2026-11-09T09:00:00.000Z'));
-    as('ana', 'Ana');
-    expect((await handler.remind({ payload: { pageId: '1', proposalId: p.id } })).error).toMatch(/Only the proposer or an approver/);
+    as('ana', 'Ana'); state.readOnly = true; // round 28: a page editor may chase, so Ana only reads the page
+    expect((await handler.remind({ payload: { pageId: '1', proposalId: p.id } })).error).toMatch(/Only the proposer, an approver or a page editor/);
   });
 });

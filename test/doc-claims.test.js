@@ -17,7 +17,7 @@ const CLAIMS = [
   { claim: 'mentioned on the page', code: 'src/index.js', has: /export async function deliverOnce[\s\S]*?postComment\(pageId, value, client\)/ },
   { claim: 'posted once per event', code: 'src/index.js', has: /keyPolicy: 'FAIL_IF_EXISTS'[\s\S]*?postComment\(pageId, value, client\)/ },
   { claim: 'signed SHA-256', code: 'src/index.js', has: /const deliverReady = [\s\S]*?signatureLines\(p\)/ },
-  { claim: 'also kept on the receipts on the page', code: 'src/index.js', has: /receiptsFor\(p, merged\)\.map\(\(r\) => \(\{ \.\.\.r, signed \}\)\)/ },
+  { claim: 'also kept on the receipts on the page', code: 'src/index.js', has: /receiptsFor\(p, merged\)\.filter\([^\n]*\)\.map\(\(r\) => \(\{ \.\.\.r, signed \}\)\)/ },
   { claim: 'what changed, what is needed and by when', code: 'src/delivery.js', has: /export function headline\(event, p/ },
   { claim: 'money line', code: 'src/index.js', has: /notify\(withHead\(head,/ },
   { claim: '2 changes to approve, oldest 3 days', code: 'src/proposals.js', has: /to approve, \$\{oldest \? `oldest/ },
