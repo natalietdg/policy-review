@@ -10,13 +10,13 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, fullDate, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, delegateSelfApproval, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes, receiptOnPage, sentenceChange } from './proposals.js';
+import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, fullDate, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, delegateSelfApproval, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes, receiptOnPage, sentenceChange, withoutEmail } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
 import { appendChain, chainState } from './chain.js';
 import { approvalPage, EMAIL, linkProblem, newLink, newToken, stampOf, tokenHash } from './external.js';
-import { channelSettings, commentAll, tellReadersAtPublish, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
+import { channelSettings, commentAll, forgetSlackPairings, tellReadersAtPublish, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
 const APP_NAME = 'Policy Approvals for Confluence';
@@ -1618,8 +1618,30 @@ resolver.define('externalLink', async ({ payload }) => {
   const now = new Date().toISOString();
   const link = newLink({ pageId, proposal, name, email, by: me, now });
   await kvs.set(linkKey(tokenHash(token)), link); // expiry is checked on every open (linkProblem)
-  await record(pageId, { type: 'external-link', proposalId, revision: proposal.revision, to: email, name, by: me.displayName, byId: me.accountId, at: now, expires: link.expires });
+  await record(pageId, { type: 'external-link', proposalId, revision: proposal.revision, toSha256: sha256Hex(email), name, by: me.displayName, byId: me.accountId, at: now, expires: link.expires });
   return { url: `${await webTrigger.getUrl('external-approval')}?t=${token}`, expires: link.expires };
+});
+
+// A page owner removes an outside approver's email from this page's receipts, change records, unused links and the
+// receipts property. The name, date and wording hash stay: the approval itself is the audit record.
+resolver.define('removeOutsideEmail', async ({ payload }) => {
+  const { pageId } = payload;
+  const email = String(payload.email ?? '').trim().toLowerCase();
+  if (!email) return { error: 'Which email? Pick an outside approver.' };
+  if (!(await canEditPage(pageId))) return { error: 'Only someone who can edit this page removes an outside approver’s email.' };
+  const [me, receipts, proposals, links] = await Promise.all([currentUser(), readList(receiptsKey(pageId)), readList(proposalsKey(pageId)), queryAll('ext-link:')]);
+  const removed = { at: new Date().toISOString(), by: me.displayName, byId: me.accountId };
+  const nextReceipts = receipts.map((r) => (r.external ? { ...r, external: withoutEmail(r.external, email, removed) } : r));
+  const nextProposals = proposals.map((p) => (p.externalApprovals ? { ...p, externalApprovals: withoutEmail(p.externalApprovals, email, removed) } : p));
+  const found = canonicalJson(nextReceipts) !== canonicalJson(receipts) || canonicalJson(nextProposals) !== canonicalJson(proposals);
+  const ourLinks = links.filter(({ value }) => value.pageId === pageId && value.email === email);
+  if (!found && !ourLinks.length) return { error: 'That email is not on this page’s records.' };
+  await kvs.set(receiptsKey(pageId), nextReceipts);
+  await writeProposals(pageId, proposals, nextProposals);
+  for (const { key, value } of ourLinks) await kvs.set(key, { ...value, email: '', emailRemoved: removed });
+  const property = await writeReceiptsProperty(pageId, nextReceipts);
+  await record(pageId, { type: 'outside email removed', emailSha256: sha256Hex(email), by: me.displayName, byId: me.accountId, at: removed.at });
+  return { removed, property };
 });
 
 export const handler = resolver.getDefinitions();
@@ -1649,8 +1671,15 @@ export async function externalApproval(request) {
     return html(503, approvalPage({ problem: 'Your approval was not saved. Press Approve again in a minute.' }));
   }
   await kvs.set(linkKey(hash), { ...link, usedAt: now });
-  await record(link.pageId, { type: 'external-approval', proposalId: proposal.id, revision: proposal.revision, name: link.name, email: link.email, sha256: stamp.sha256, sentBy: link.sentBy, at: now });
+  await record(link.pageId, { type: 'external-approval', proposalId: proposal.id, revision: proposal.revision, name: link.name, emailSha256: sha256Hex(link.email), sha256: stamp.sha256, sentBy: link.sentBy, at: now });
   return html(200, approvalPage({ pageTitle: page.title, proposal, done: stamp }));
+}
+
+// Forge pre-uninstall trigger: remove the Slack pairings before the app's storage goes. Counts only in the log.
+export async function cleanupBeforeUninstall() {
+  const counts = await forgetSlackPairings(APP_NAME);
+  console.log(`uninstall clean-up: ${JSON.stringify(counts)}`);
+  return counts;
 }
 
 // Slack → Confluence. The Approve button on a proposal post. The press is signed by Slack, the presser must be

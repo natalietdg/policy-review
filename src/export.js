@@ -1,7 +1,7 @@
 // The approved version as a file: the page's sentences, then a last page that says who approved each one and when.
 import { Document, HeadingLevel, Packer, PageBreak, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { carriedOverLine, selfApproved } from './proposals.js';
+import { carriedOverLine, outsideWho, selfApproved } from './proposals.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const day = (iso) => { if (!iso) return ''; const [y, m, d] = iso.slice(0, 10).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
@@ -31,7 +31,7 @@ export function approvedVersionRecord({ page, inForce, receipts = [], readCount 
     const r = receipts.filter((x) => x.newText === b.text && !used.has(x.id)).sort((a, z) => z.version - a.version)[0];
     if (!r) return [];
     used.add(r.id);
-    const outside = (r.external ?? []).map((x) => `${x.name} (${x.email}) · outside, one-time link from ${x.sentBy} · ${day(x.at)}`);
+    const outside = (r.external ?? []).map((x) => `${outsideWho(x)} · outside, one-time link from ${x.sentBy} · ${day(x.at)}`);
     if (r.carriedOver) return [{ sentence: clean(b.text), version: r.version, approvedBy: carriedOverLine(r, dayOf), published: '', carried: true }]; // approved elsewhere: never a Policy receipt
     return [{ sentence: clean(b.text), version: r.version, approvedBy: [...(r.approvedBy ?? []).map((a) => signer(a, r)), ...outside].join('; ') || 'nobody on record', published: day(r.mergedAt) }];
   });

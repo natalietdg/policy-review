@@ -16,7 +16,7 @@ import { headline as headlineUntyped } from '../../../src/delivery.js';
 const headline = headlineUntyped as (event: string, p: { changes: Change[]; reviewers: Reviewer[]; approvals: Record<string, unknown>; objections: Record<string, unknown>; revision: number; effectiveDate: string | null; author?: string }) => string;
 import { statusLine as statusLineUntyped, diffTokens as diffTokensUntyped } from '../../../src/proposals.js';
 const statusLine = statusLineUntyped as (a: { toRead: { title: string; dueDate: string | null }[]; waiting: { days: number }[]; mine: SentRow[]; today: string }) => string[];
-import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped, waitsOn as waitsOnUntyped, titleAmountMismatch as titleAmountMismatchUntyped, chainLine as chainLineUntyped, selfApproved as selfApprovedUntyped, carriedOverLine as carriedOverLineUntyped, carriedOverReceipts as carriedOverReceiptsUntyped, carryOverError as carryOverErrorUntyped, changeEvents as changeEventsUntyped, withdrawObjection as withdrawObjectionUntyped, CARRY_SOURCES } from '../../../src/proposals.js';
+import { allOk as allOkUntyped, blame as blameUntyped, clashesFor as clashesForUntyped, moneyChanges as moneyChangesUntyped, objectionNotes as objectionNotesUntyped, objectionText as objectionTextUntyped, publishCalendar as publishCalendarUntyped, queueFor as queueForUntyped, questions as questionsUntyped, reviewProgress as reviewProgressUntyped, reviewState as reviewStateUntyped, reviewerFor as reviewerForUntyped, addMonths as addMonthsUntyped, replaceEverywhere as replaceEverywhereUntyped, decisionsAfter as decisionsAfterUntyped, swapInList as swapInListUntyped, revise as reviseUntyped, sentBy as sentByUntyped, signedCopy as signedCopyUntyped, signedSentences as signedSentencesUntyped, waitingReport as waitingReportUntyped, withClashes as withClashesUntyped, wordingAt as wordingAtUntyped, railWarnings as railWarningsUntyped, receiptsCheckText as receiptsCheckTextUntyped, unrecordedVersionLabel as unrecordedVersionLabelUntyped, overdueTone as overdueToneUntyped, mustReadState as mustReadStateUntyped, mustReadChange as mustReadChangeUntyped, keepInPeriod as keepInPeriodUntyped, dueDateResults as dueDateResultsUntyped, chainAppend as chainAppendUntyped, verifyChain as verifyChainUntyped, effectiveAudience as effectiveAudienceUntyped, waitsOn as waitsOnUntyped, titleAmountMismatch as titleAmountMismatchUntyped, chainLine as chainLineUntyped, selfApproved as selfApprovedUntyped, carriedOverLine as carriedOverLineUntyped, carriedOverReceipts as carriedOverReceiptsUntyped, carryOverError as carryOverErrorUntyped, changeEvents as changeEventsUntyped, withdrawObjection as withdrawObjectionUntyped, outsideWho as outsideWhoUntyped, CARRY_SOURCES } from '../../../src/proposals.js';
 type Check = NonNullable<Data['receiptsCheck']>;
 const railWarnings = railWarningsUntyped as (a: { receiptsCheck: Data['receiptsCheck'] | undefined; outside: Outside[] }) => { receipts: string[] | null; outside: Outside[] };
 const receiptsCheckText = receiptsCheckTextUntyped as (c: Check) => string;
@@ -46,6 +46,7 @@ const moneyChanges = moneyChangesUntyped as (changes: Change[]) => { from: strin
 const publishCalendar = publishCalendarUntyped as (pages: { pageId: string; title: string; proposals: Proposal[] }[]) => CalendarRow[];
 const selfApproved = selfApprovedUntyped as (r: { proposedBy?: string; proposedById?: string }, a: Signoff) => boolean;
 const reviewState = reviewStateUntyped as (p: Proposal) => { approved: Reviewer[]; pending: Reviewer[]; ready: boolean };
+const outsideWho = outsideWhoUntyped as (x: OutsideStamp) => string;
 const blame = blameUntyped as (receipts: Receipt[], text: string) => Receipt | null;
 const carriedOverLine = carriedOverLineUntyped as (r: Receipt, dayOf?: (iso: string) => string) => string;
 const changeEvents = changeEventsUntyped as (p: Proposal) => { type: string; at: string; revision: number; by: string; byId: string; role?: string; detail: string; state: string }[];
@@ -94,7 +95,7 @@ interface Approval { name: string; revision: number; at: string; via?: string; b
 interface Proposal { externalApprovals?: OutsideStamp[]; id: string; pageId: string; baseVersion: number; title: string; author: string; authorId: string; reason: string; changes: Change[]; reviewers: Reviewer[]; effectiveDate: string | null; revision: number; approvals: Record<string, Approval>; verdicts?: Record<string, { revision: number; sentences: Record<string, Verdict> }>; objections?: Record<string, { name: string; role: string; reason: string; at: string; revision?: number }>; pastObjections?: { accountId: string; name: string; role: string; reason: string; at: string; revision: number; ended: string; endedAt: string }[]; answers?: Record<string, Answer>; cancelled?: { at: string; by: string; byId: string; was: string; reason?: string }[]; remindedAt?: string | null; held: boolean; createdAt: string; revisedAt?: string; history?: { revision: number; changes: Change[]; at: string }[]; merged: { version: number; at: string; by: string } | null; scheduled?: { at: string; since?: string; by: string; byId: string; error?: string } | null; clashes?: Clash[]; stale?: boolean; draftedBy?: string; reverts?: Reverts; withdrawn?: { at: string; by: string; byId: string; reason?: string } | null; required?: Reviewer[] }
 interface Signoff { name: string; role: string; at: string; via?: string; accountId?: string; for?: string; signature?: { method: string; intent: string } }
 interface CarriedOver { from: string; approvedOn: string; link: string; recordedBy: string; recordedAt: string; storageSha: string }
-interface Receipt { id: string; proposalId: string | null; carriedOver?: CarriedOver; version: number; oldText: string | null; newText: string; proposedBy: string; proposedById?: string; approvedBy: Signoff[]; mergedBy: string; mergedById?: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string; reviewedBy?: { name: string; role: string; at: string }[]; revision?: number }
+interface Receipt { id: string; proposalId: string | null; carriedOver?: CarriedOver; version: number; oldText: string | null; newText: string; proposedBy: string; proposedById?: string; approvedBy: Signoff[]; mergedBy: string; mergedById?: string; mergedAt: string; effectiveDate: string | null; title?: string; reason?: string; reviewedBy?: { name: string; role: string; at: string }[]; revision?: number; external?: OutsideStamp[] }
 // One edit to the Must read list or its date, as the backend logs it.
 // Must read as of a due date, written once by the hourly job; the register keeps every row of it.
 interface MustReadSnapshot { dueDate: string; version: number; takenAt: string; groups?: { id: string; name: string; members: string[]; read: boolean }[]; people: { accountId: string; name: string; state: string; readVersion: number | null; readAt: string | null }[] }
@@ -1631,7 +1632,25 @@ function exportBlock(): HTMLElement {
     }, 'link'));
     block.append(crow, cnote);
   } else if (data!.controlId) block.append(el('p', 'small', `Control ID ${data!.controlId}`));
+  if (data!.canEdit !== false) block.append(...outsideEmails());
   return block;
+}
+// Outside approvers' emails on this page's records: an editor removes one; the name, date and wording hash stay.
+function outsideEmails(): HTMLElement[] {
+  const stamps = [...data!.receipts.flatMap((r) => r.external ?? []), ...data!.proposals.flatMap((p) => p.externalApprovals ?? [])];
+  const people = [...new Map(stamps.filter((x) => x.email).map((x) => [x.email, x.name])).entries()];
+  if (!people.length) return [];
+  const note = el('p', 'small');
+  const rows = people.map(([email, name]) => {
+    const row = el('div', 'compose-actions');
+    row.append(el('span', 'small', `${name} (${email})`), button('Remove email', async () => {
+      const res = demo() ? {} : (await invoke('removeOutsideEmail', { pageId, email })) as { error?: string };
+      if (res.error) { note.textContent = res.error; return; }
+      say(`${name}’s email removed from this page’s receipts · their name and approval stay`); await reload();
+    }, 'link'));
+    return row;
+  });
+  return [el('p', 'label', 'Outside approvers’ emails'), el('p', 'small muted', 'Receipts keep each outside approval. Remove an email to keep only the name, date and wording.'), ...rows, note];
 }
 // Channels, two halves. Site half (admin page only): the Slack and Teams webhooks and the Slack signing secret.
 // Person half (board / My focus): link my Slack with the code Slack gave me. Nothing about who-is-who is inferred.
@@ -2643,7 +2662,7 @@ const popupMustReadLine = (): string => (!data?.review ? 'Must read' : mustReadO
 // Revert: a reverse proposal back to the wording before this version, sent to the page's usual approvers with a reason.
 // Outside approvals: who approved this wording through a one-time link, and, for the proposer or an editor, a way to
 // ask someone without a Confluence login. The link is shown to copy and send; the app sends nothing itself.
-interface OutsideStamp { name: string; email: string; at: string; revision: number; sha256: string; sentBy: string }
+interface OutsideStamp { name: string; email: string; at: string; revision: number; sha256: string; sentBy: string; emailRemoved?: { at: string; by: string } }
 // The next sentence to read: focus ring on it and scrolled into view.
 function showSentence(index: number): void {
   focusAt = Math.max(0, index); render();
@@ -2671,7 +2690,7 @@ function evidenceRow(p: Proposal, canSign: boolean, canAsk: boolean): HTMLElemen
 }
 function outsideApprovals(p: Proposal, canAsk: boolean): HTMLElement {
   const wrap = el('div', 'outside');
-  for (const x of (p.externalApprovals ?? []).filter((x) => x.revision === p.revision)) wrap.append(el('p', 'small ok', `✓ ${x.name} (${x.email}) approved outside Confluence · ${when(x.at)} · wording ${x.sha256.slice(0, 12)}`));
+  for (const x of (p.externalApprovals ?? []).filter((x) => x.revision === p.revision)) wrap.append(el('p', 'small ok', `✓ ${outsideWho(x)} approved outside Confluence · ${when(x.at)} · wording ${x.sha256.slice(0, 12)}`));
   if (!canAsk || !isOpen(p) || p.scheduled) return wrap;
   const ask = el('details', 'ask-outside');
   const askSummary = el('summary', 'link', 'Ask outside'); askSummary.title = 'Ask someone outside Confluence'; ask.append(askSummary);

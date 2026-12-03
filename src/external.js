@@ -2,6 +2,7 @@
 // wording through a one-time link the change's owner sends them. The link is the proof of who it went to; the record
 // says so plainly ("through a one-time link Natalie sent to j@firm.com"), never "signature".
 import { createHash, randomBytes } from 'node:crypto';
+import { outsideWho } from './proposals.js';
 
 export const LINK_DAYS = 7;
 const DAY = 24 * 60 * 60 * 1000;
@@ -29,7 +30,7 @@ export function linkProblem(link, proposal, now) {
 
 // The stamp written on the change: who, how, when, and the hash of the exact sentences they saw.
 export const stampOf = (link, proposal, now) => ({ name: link.name, email: link.email, at: now, revision: link.revision, sha256: wordingHash(proposal.changes), via: 'one-time link', sentBy: link.sentBy });
-export const stampLine = (s) => `${s.name} (${s.email}) approved through a one-time link ${s.sentBy} sent · ${day(s.at)} · wording ${s.sha256.slice(0, 12)}`;
+export const stampLine = (s) => `${outsideWho(s)} approved through a one-time link ${s.sentBy} sent · ${day(s.at)} · wording ${s.sha256.slice(0, 12)}`;
 
 const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // The page the outside person sees: plain HTML, no scripts, no images; works on a phone.

@@ -6,7 +6,7 @@ export function reset() {
   state.plain = {}; state.secrets = { channels: { slackUrl: 'https://hooks.slack.com/services/T/B/x', siteUrl: 'https://x.atlassian.net', homeUrl: 'https://x.atlassian.net/wiki/apps/a/b/board' } }; // a board link puts ?page=…&change= in comments
   state.pages = {}; state.versions = {}; state.commentsFail = false; state.comments = []; state.properties = {}; state.created = []; state.posts = [];
   state.me = { accountId: 'priya', displayName: 'Priya' };
-  state.readOnly = false; state.cannotEdit = []; state.readRestricted = []; state.groupReads = 0; state.groups = {}; state.names = {};
+  state.userProperties = {}; state.readOnly = false; state.cannotEdit = []; state.readRestricted = []; state.groupReads = 0; state.groups = {}; state.names = {};
 }
 
 const clone = (v) => (v === undefined ? undefined : structuredClone(v));
@@ -69,7 +69,16 @@ async function confluence(path, init = {}) {
   }
   return json(404, {});
 }
-const client = { requestConfluence: async (path, init) => confluence(String(path), init), requestJira: async () => json(404, {}) };
+// Jira: only the petal-slack-member user property, kept per account in state.userProperties; anything else is a 404.
+async function jira(path, init = {}) {
+  const m = /^\/rest\/api\/3\/user\/properties\/petal-slack-member\?accountId=(.+)$/.exec(path);
+  if (!m) return json(404, {});
+  const method = init.method ?? 'GET';
+  if (method === 'PUT') { state.userProperties[m[1]] = JSON.parse(init.body); return json(200, {}); }
+  if (method === 'DELETE') { delete state.userProperties[m[1]]; return json(204, {}); }
+  return m[1] in state.userProperties ? json(200, { key: 'petal-slack-member', value: state.userProperties[m[1]] }) : json(404, {});
+}
+const client = { requestConfluence: async (path, init) => confluence(String(path), init), requestJira: async (path, init) => jira(String(path), init) };
 const route = (strings, ...values) => strings.reduce((out, s, i) => out + s + (i < values.length ? values[i] : ''), '');
 export const apiModule = {
   default: { asUser: () => client, asApp: () => client, fetch: async (url, init) => { state.posts.push({ url, body: JSON.parse(init.body) }); return { ok: true }; } },

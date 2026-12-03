@@ -271,7 +271,7 @@ export function changeEvents(p) {
   for (const o of p.pastObjections ?? []) events.push({ type: 'objection', at: o.at, revision: o.revision, by: o.name, byId: o.accountId, role: o.role, detail: o.reason, state: `${ENDED[o.ended] ?? o.ended} ${String(o.endedAt ?? '').slice(0, 10)}`.trim() });
   for (const [id, o] of Object.entries(p.objections ?? {})) events.push({ type: 'objection', at: o.at, revision: o.revision ?? p.revision, by: o.name, byId: id, role: o.role, detail: o.reason, state: 'stands' });
   if (p.scheduled) events.push({ type: 'scheduled', at: p.scheduled.since ?? '', revision: p.revision, by: p.scheduled.by, byId: p.scheduled.byId, detail: `to publish ${p.scheduled.at}`, state: p.scheduled.error ? `publish stopped: ${p.scheduled.error}` : 'scheduled' });
-  for (const x of p.externalApprovals ?? []) events.push({ type: 'outside approval', at: x.at, revision: x.revision, by: `${x.name} (${x.email})`, byId: '', detail: `through a one-time link ${x.sentBy} sent · SHA-256 of the wording ${x.sha256}`, state: x.revision === p.revision ? 'approved' : 'earlier wording' });
+  for (const x of p.externalApprovals ?? []) events.push({ type: 'outside approval', at: x.at, revision: x.revision, by: outsideWho(x), byId: '', detail: `through a one-time link ${x.sentBy} sent · SHA-256 of the wording ${x.sha256}`, state: x.revision === p.revision ? 'approved' : 'earlier wording' });
   return events;
 }
 
@@ -469,6 +469,11 @@ export function reviewState(proposal) {
   const objected = proposal.reviewers.filter((r) => proposal.objections?.[r.accountId]);
   return { approved, pending, objected, ready: proposal.reviewers.length > 0 && pending.length === 0 && objected.length === 0 && !proposal.held && !proposal.merged && !proposal.scheduled && !proposal.withdrawn };
 }
+
+// An outside approver by name and email; once a page owner removes the email, the name, date and wording hash stay.
+export const outsideWho = (x) => (x.email ? `${x.name} (${x.email})` : `${x.name} (email removed)`);
+// One outside approver's email blanked on a list of stamps; `removed` says who removed it and when.
+export const withoutEmail = (stamps, email, removed) => (stamps ?? []).map((x) => (x.email && x.email === email ? { ...x, email: '', emailRemoved: removed } : x));
 
 // The receipt written at merge: one per change, so a sentence on the page can be traced to who proposed it,
 // who approved that exact wording, when it merged, and from when it applies.

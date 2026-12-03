@@ -2,7 +2,7 @@
 // write and never fail the action. Slack can also call back in (a slash command, a button) through the web trigger;
 // each person pairs their own Slack member ID here, so who-is-who is never inferred from a name or an email.
 import api, { route, webTrigger } from '@forge/api';
-import { kvs } from '@forge/kvs'; // named: the default import is undefined once bundled
+import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const CHANNELS = 'channels'; // secret: { slackUrl, teamsUrl, signingSecret, siteUrl, homeUrl }
@@ -36,6 +36,44 @@ async function writeSharedPair(accountId, value) {
     const res = await api.asUser().requestJira(sharedPairRoute(accountId), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
     if (!res.ok) console.warn(`shared pairing not written: Jira ${res.status} ${(await res.text()).slice(0, 200)}`);
   } catch (e) { console.warn(`shared pairing not written: ${e.message}`); }
+}
+
+// Uninstall clean-up: every Slack pairing and pairing code this app holds, and each person's shared Jira property
+// where this app wrote it (one Flora wrote stays for Flora). Stops at the deadline; Forge allows 55 s.
+export async function forgetSlackPairings(appName, deadline = Date.now() + 45_000) {
+  const counts = { pairings: 0, sharedRemoved: 0, sharedKept: 0, codes: 0, stoppedEarly: false };
+  for (const { key, value: slackUserId } of await keysUnder('slack:pair:')) {
+    if (Date.now() > deadline) { counts.stoppedEarly = true; break; }
+    const accountId = key.slice('slack:pair:'.length);
+    const removed = await removeSharedPairIfOurs(accountId, slackUserId, appName);
+    counts[removed ? 'sharedRemoved' : 'sharedKept'] += 1;
+    await kvs.delete(pairKey(slackUserId));
+    await kvs.delete(key);
+    counts.pairings += 1;
+  }
+  for (const { key } of await keysUnder('slack:code:')) { await kvs.delete(key); counts.codes += 1; }
+  return counts;
+}
+async function removeSharedPairIfOurs(accountId, slackUserId, appName) {
+  try {
+    const res = await api.asApp().requestJira(sharedPairRoute(accountId));
+    const shared = res.ok ? (await res.json()).value : null;
+    if (shared?.from !== appName || shared?.slackUserId !== slackUserId) return false;
+    const gone = await api.asApp().requestJira(sharedPairRoute(accountId), { method: 'DELETE' });
+    if (!gone.ok) console.warn(`shared pairing not removed: Jira ${gone.status}`);
+    return gone.ok;
+  } catch (e) { console.warn(`shared pairing not removed: ${e.message}`); return false; }
+}
+async function keysUnder(prefix) {
+  const out = [];
+  let cursor;
+  do {
+    const q = kvs.query().where('key', WhereConditions.beginsWith(prefix)).limit(50);
+    const { results = [], nextCursor } = await (cursor ? q.cursor(cursor) : q).getMany();
+    out.push(...results);
+    cursor = nextCursor;
+  } while (cursor);
+  return out;
 }
 
 export async function channelSettings(accountId, appName = '') {

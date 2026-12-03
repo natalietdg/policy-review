@@ -40,7 +40,9 @@ Each quarter's evidence pack lists every change, approval and read confirmation,
 
 **Language.** English interface. Pages can be in any language: Chinese and Japanese sentences get their own receipts, and the money line reads RM, S$, Rp, ₱, ₫, 元, ₹ and ringgit.
 
-**Approvers outside Confluence.** A one-time link, valid 7 days, lets someone without a login approve. Whoever holds the link approves under the name and email the sender typed, and the record says so ("through a one-time link X sent").
+**Approvers outside Confluence.** A one-time link, valid 7 days, lets someone without a login approve. Whoever holds the link approves under the name and email the sender typed, and the record says so ("through a one-time link X sent"). The receipt keeps that name and email, also on the page and after uninstall, because it is the audit record. A page editor can remove the email under Page settings; the name, date and wording stay.
+
+**Uninstall.** Before the app goes, it deletes its Slack pairings and the `petal-slack-member` Jira property it wrote.
 
 ## Pricing
 
