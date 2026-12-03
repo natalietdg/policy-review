@@ -663,7 +663,8 @@ resolver.define('ack', async ({ payload }) => {
 
 // The screen a verdict was given on: its revision, and the sentence it showed, must still be the change's.
 const WORDING_CHANGED = 'The wording changed since you opened this change · reload to see the new wording.';
-const staleScreen = (p, payload) => (payload.revision !== undefined && Number(payload.revision) !== p.revision)
+// No revision at all is an old cached panel, so it is told to reload too.
+const staleScreen = (p, payload) => payload.revision === undefined || payload.revision === null || Number(payload.revision) !== p.revision
   || (payload.text !== undefined && p.changes[Number(payload.index)]?.newText !== payload.text);
 
 // Every reviewer said yes; the next press is the proposer's, so the comment names the button. Once per wording.

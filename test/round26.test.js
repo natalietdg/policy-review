@@ -23,8 +23,8 @@ async function approvedOn(pageId, effectiveDate) {
   as('priya', 'Priya');
   const { proposal: p } = await handler.propose({ payload: { pageId, title: 'Fee', changes: [{ oldText: OLD, newText: 'The support fee is RM 60 per seat a month.' }], reviewers: [lim], effectiveDate, reason: 'Costs' } });
   as('lim', 'Lim Wei');
-  await handler.review({ payload: { pageId, proposalId: p.id, index: 0, verdict: 'ok' } });
-  await handler.approve({ payload: { pageId, proposalId: p.id } });
+  await handler.review({ payload: { pageId, proposalId: p.id, revision: p.revision, index: 0, verdict: 'ok' } });
+  await handler.approve({ payload: { pageId, proposalId: p.id, revision: p.revision } });
   as('priya', 'Priya');
   return (await handler.merge({ payload: { pageId, proposalId: p.id } })).proposal;
 }
@@ -94,8 +94,8 @@ describe('H2 · the proposer cannot approve as the delegate of the only approver
     await handler.delegate({ payload: { to: { accountId: 'priya', name: 'Priya' }, until: '2026-12-31' } });
     as('priya', 'Priya');
     const { proposal: p } = await handler.propose({ payload: { pageId: '1', title: 'Fee', changes: [{ oldText: OLD, newText: 'The support fee is RM 400 per seat a month.' }], reviewers: [lim], effectiveDate: null, reason: 'x' } });
-    await handler.review({ payload: { pageId: '1', proposalId: p.id, index: 0, verdict: 'ok' } });
-    const a = await handler.approve({ payload: { pageId: '1', proposalId: p.id } });
+    await handler.review({ payload: { pageId: '1', proposalId: p.id, revision: p.revision, index: 0, verdict: 'ok' } });
+    const a = await handler.approve({ payload: { pageId: '1', proposalId: p.id, revision: p.revision } });
     expect(a.error).toMatch(/cannot approve it for the person you stand in for/);
   });
 });

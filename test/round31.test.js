@@ -28,8 +28,8 @@ async function propose(pageId, { changes = [{ oldText: OLD, newText: 'The suppor
 }
 async function approveAll(pageId, p, who = lim) {
   as(who.accountId, who.name);
-  for (let index = 0; index < p.changes.length; index += 1) await handler.review({ payload: { pageId, proposalId: p.id, index, verdict: 'ok' } });
-  return handler.approve({ payload: { pageId, proposalId: p.id } });
+  for (let index = 0; index < p.changes.length; index += 1) await handler.review({ payload: { pageId, proposalId: p.id, revision: p.revision, index, verdict: 'ok' } });
+  return handler.approve({ payload: { pageId, proposalId: p.id, revision: p.revision } });
 }
 
 beforeEach(() => { reset(); globalThis.hookConfluence = null; kvs.set = realSet; vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-02T09:00:00.000Z')); });
@@ -223,5 +223,23 @@ describe('L: the receipts write fails after the page is written', () => {
     // A second press, as a user would retry, is refused as already published; nothing writes the receipt.
     await handler.merge({ payload: { pageId: '1', proposalId: p.id } });
     expect((state.plain['receipts:1'] ?? []).filter((x) => x.proposalId === p.id)).toHaveLength(1);
+  });
+});
+
+describe('Follow-up: an old cached panel sends no revision', () => {
+  it('cannot tick or approve a reworded sentence, and is told to reload', async () => {
+    addPage({ id: '1' });
+    const A = { oldText: OLD, newText: 'The support fee is RM 60 per seat a month.' };
+    const B = { oldText: OLD2, newText: 'Invoices are payable within 14 days.' };
+    const p = await propose('1', { changes: [A, B] });
+    as('priya');
+    const X = { oldText: '', newText: 'Late invoices carry a 2% fee.', after: OLD2 };
+    expect((await handler.revise({ payload: { pageId: '1', proposalId: p.id, changes: [B, X] } })).proposal.revision).toBe(2);
+    as('lim', 'Lim Wei');
+    const t1 = await handler.review({ payload: { pageId: '1', proposalId: p.id, index: 1, verdict: 'ok' } });
+    const t0 = await handler.review({ payload: { pageId: '1', proposalId: p.id, index: 0, verdict: 'ok' } });
+    const ap = await handler.approve({ payload: { pageId: '1', proposalId: p.id } });
+    for (const r of [t1, t0, ap]) expect(r.error).toMatch(/reload to see the new wording/);
+    expect(state.plain['proposals:1'].find((x) => x.id === p.id).approvals.lim).toBeUndefined();
   });
 });

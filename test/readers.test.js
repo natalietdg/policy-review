@@ -16,8 +16,8 @@ async function publishWithReaders() {
   as('priya', 'Priya');
   const { proposal } = await handler.propose({ payload: { pageId: '1', title: 'Raise the support fee', changes: [change], reviewers: [{ accountId: 'lim', name: 'Lim Wei', role: 'Legal' }], effectiveDate: null } });
   as('lim', 'Lim Wei');
-  await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
-  await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+  await handler.review({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision, index: 0, verdict: 'ok' } });
+  await handler.approve({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision } });
   as('priya', 'Priya');
   return handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
 }

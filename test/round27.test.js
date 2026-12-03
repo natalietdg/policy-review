@@ -26,8 +26,8 @@ const proposeTo = async (pageId, effectiveDate, newText = 'The support fee is RM
 async function approvedOn(pageId, effectiveDate) {
   const p = await proposeTo(pageId, effectiveDate);
   as('lim', 'Lim Wei');
-  await handler.review({ payload: { pageId, proposalId: p.id, index: 0, verdict: 'ok' } });
-  await handler.approve({ payload: { pageId, proposalId: p.id } });
+  await handler.review({ payload: { pageId, proposalId: p.id, revision: p.revision, index: 0, verdict: 'ok' } });
+  await handler.approve({ payload: { pageId, proposalId: p.id, revision: p.revision } });
   as('priya', 'Priya');
   return handler.merge({ payload: { pageId, proposalId: p.id } });
 }
@@ -77,12 +77,12 @@ describe('a signing code and a wrong intent line', () => {
     addPage({ id: '1' });
     const p = await proposeTo('1', null);
     as('lim', 'Lim Wei');
-    await handler.review({ payload: { pageId: '1', proposalId: p.id, index: 0, verdict: 'ok' } });
+    await handler.review({ payload: { pageId: '1', proposalId: p.id, revision: p.revision, index: 0, verdict: 'ok' } });
     const secret = base32Encode(new Uint8Array(20).fill(7));
     state.plain['signingOn:space:S1'] = true; state.plain['signingSetup:lim'] = { at: '2026-01-01', expires: '2099-01-01' }; state.secrets['signing:lim'] = { secret };
     const code = await totp(secret, Date.now(), (k, m) => new Uint8Array(createHmac('sha1', Buffer.from(k)).update(Buffer.from(m)).digest()));
-    expect((await handler.approve({ payload: { pageId: '1', proposalId: p.id, code, intent: 'I approve this wording as legal' } })).error).toMatch(/State/);
-    expect((await handler.approve({ payload: { pageId: '1', proposalId: p.id, code, intent: 'I approve this wording as Legal' } })).error).toBeUndefined();
+    expect((await handler.approve({ payload: { pageId: '1', proposalId: p.id, revision: p.revision, code, intent: 'I approve this wording as legal' } })).error).toMatch(/State/);
+    expect((await handler.approve({ payload: { pageId: '1', proposalId: p.id, revision: p.revision, code, intent: 'I approve this wording as Legal' } })).error).toBeUndefined();
   });
 });
 

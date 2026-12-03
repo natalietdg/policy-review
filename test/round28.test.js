@@ -26,8 +26,8 @@ async function approvedOn(pageId, effectiveDate, changes = [{ oldText: OLD, newT
   as('priya', 'Priya');
   const p = (await handler.propose({ payload: { pageId, title: 'Fee', changes, reviewers: [lim], effectiveDate, reason: 'Costs' } })).proposal;
   as('lim', 'Lim Wei');
-  for (let index = 0; index < changes.length; index += 1) await handler.review({ payload: { pageId, proposalId: p.id, index, verdict: 'ok' } });
-  await handler.approve({ payload: { pageId, proposalId: p.id } });
+  for (let index = 0; index < changes.length; index += 1) await handler.review({ payload: { pageId, proposalId: p.id, revision: p.revision, index, verdict: 'ok' } });
+  await handler.approve({ payload: { pageId, proposalId: p.id, revision: p.revision } });
   as('priya', 'Priya');
   return p;
 }
@@ -67,7 +67,7 @@ describe('the proposer standing in for the only approver', () => {
     as('priya', 'Priya');
     const p = (await handler.propose({ payload: { pageId: '1', title: 'Fee', changes: [{ oldText: OLD, newText: 'The support fee is RM 60 per seat a month.' }], reviewers: [lim], effectiveDate: null, reason: 'Costs' } })).proposal;
     state.plain['delegate:lim'] = { accountId: 'priya', name: 'Priya', until: null };
-    const r = await handler.review({ payload: { pageId: '1', proposalId: p.id, index: 0, verdict: 'ok' } });
+    const r = await handler.review({ payload: { pageId: '1', proposalId: p.id, revision: p.revision, index: 0, verdict: 'ok' } });
     expect(r.error).toMatch(/stand in for/);
   });
 });
@@ -103,8 +103,8 @@ describe('round 29: the published marker', () => {
     const [a, b] = (await Promise.all([make('Refunds take 14 days.'), make(ADDED)])).map((r) => r.proposal);
     for (const p of [a, b]) {
       as('lim', 'Lim Wei');
-      await handler.review({ payload: { pageId: '1', proposalId: p.id, index: 0, verdict: 'ok' } });
-      await handler.approve({ payload: { pageId: '1', proposalId: p.id } });
+      await handler.review({ payload: { pageId: '1', proposalId: p.id, revision: p.revision, index: 0, verdict: 'ok' } });
+      await handler.approve({ payload: { pageId: '1', proposalId: p.id, revision: p.revision } });
     }
     as('priya', 'Priya');
     await handler.merge({ payload: { pageId: '1', proposalId: a.id } });

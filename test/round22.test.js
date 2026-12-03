@@ -46,8 +46,8 @@ describe('2 · a reword keeps every objection, and the proposed and reworded row
     const p = await propose();
     as('lim', 'Lim Wei');
     await handler.object({ payload: { pageId: '1', proposalId: p.id, reason: 'not yet' } });
-    await handler.review({ payload: { pageId: '1', proposalId: p.id, index: 0, verdict: 'ok' } });
-    await handler.approve({ payload: { pageId: '1', proposalId: p.id } });
+    await handler.review({ payload: { pageId: '1', proposalId: p.id, revision: p.revision, index: 0, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: p.id, revision: p.revision } });
     const after = stored(p.id);
     expect(after.pastObjections.map((o) => o.ended)).toEqual(['approved']);
     expect(packRows(after).find((r) => r[0] === 'objection')[8]).toMatch(/^objected · withdrawn by approving \d{4}-\d\d-\d\d$/);

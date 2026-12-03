@@ -27,8 +27,8 @@ describe('a 3-approver, 40-reader policy from proposal to closed Must read', () 
     const { proposal: p } = await handler.propose({ payload: { pageId: '1', title: 'Raise the support fee', changes: [{ oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 60 per seat a month.' }], reviewers: approvers, effectiveDate: '2026-11-12' } });
     for (const a of approvers) {
       as(a.accountId, a.name);
-      await handler.review({ payload: { pageId: '1', proposalId: p.id, index: 0, verdict: 'ok' } });
-      await handler.approve({ payload: { pageId: '1', proposalId: p.id } });
+      await handler.review({ payload: { pageId: '1', proposalId: p.id, revision: p.revision, index: 0, verdict: 'ok' } });
+      await handler.approve({ payload: { pageId: '1', proposalId: p.id, revision: p.revision } });
     }
     as('priya', 'Priya');
     await handler.merge({ payload: { pageId: '1', proposalId: p.id } });

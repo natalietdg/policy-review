@@ -13,8 +13,8 @@ async function published(newText) {
   as('priya', 'Priya');
   const { proposal: p } = await handler.propose({ payload: { pageId: '1', title: 'Fee change', changes: [{ oldText, newText }], reviewers: [lim], effectiveDate: null, reason: 'Costs' } });
   as('lim', 'Lim Wei');
-  await handler.review({ payload: { pageId: '1', proposalId: p.id, index: 0, verdict: 'ok' } });
-  await handler.approve({ payload: { pageId: '1', proposalId: p.id } });
+  await handler.review({ payload: { pageId: '1', proposalId: p.id, revision: p.revision, index: 0, verdict: 'ok' } });
+  await handler.approve({ payload: { pageId: '1', proposalId: p.id, revision: p.revision } });
   as('priya', 'Priya');
   return handler.merge({ payload: { pageId: '1', proposalId: p.id } });
 }

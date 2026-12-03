@@ -19,8 +19,8 @@ async function propose(effectiveDate = '2099-12-01', extra = {}) {
 }
 async function approveAs(id, accountId, name) {
   as(accountId, name);
-  await handler.review({ payload: { pageId: '1', proposalId: id, index: 0, verdict: 'ok' } });
-  return handler.approve({ payload: { pageId: '1', proposalId: id } });
+  await handler.review({ payload: { pageId: '1', proposalId: id, revision: 1, index: 0, verdict: 'ok' } });
+  return handler.approve({ payload: { pageId: '1', proposalId: id, revision: 1 } });
 }
 
 beforeEach(() => { reset(); addPage(); });

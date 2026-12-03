@@ -16,8 +16,8 @@ const propose = (reviewers, newText = 'The support fee is RM 0.') => { as('priya
 async function published(newText) {
   const { proposal: p } = await propose([lim], newText);
   as('lim', 'Lim Wei');
-  await handler.review({ payload: { pageId: '1', proposalId: p.id, index: 0, verdict: 'ok' } });
-  await handler.approve({ payload: { pageId: '1', proposalId: p.id } });
+  await handler.review({ payload: { pageId: '1', proposalId: p.id, revision: p.revision, index: 0, verdict: 'ok' } });
+  await handler.approve({ payload: { pageId: '1', proposalId: p.id, revision: p.revision } });
   as('priya', 'Priya');
   return handler.merge({ payload: { pageId: '1', proposalId: p.id } });
 }

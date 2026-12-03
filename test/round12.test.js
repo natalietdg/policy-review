@@ -104,8 +104,8 @@ describe('item 1 · a stale title can be fixed without new sentences', () => {
     const change = { oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 60 per seat a month.' };
     const { proposal } = await handler.propose({ payload: { pageId: '1', title: 'Raise the support fee to RM 75', reason: 'Costs rose', changes: [change], reviewers: [{ accountId: 'lim', name: 'Lim Wei', role: 'Legal' }], effectiveDate: '2099-12-01' } });
     state.me = { accountId: 'lim', displayName: 'Lim Wei' };
-    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
-    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision, index: 0, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision } });
     state.me = { accountId: 'priya', displayName: 'Priya' };
     const res = await handler.revise({ payload: { pageId: '1', proposalId: proposal.id, changes: [{ ...change }], title: 'Raise the support fee to RM 60', reason: 'Costs rose by half' } });
     expect(res.error).toBeUndefined();

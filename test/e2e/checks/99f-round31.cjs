@@ -82,6 +82,14 @@ module.exports = [
     expect.true(await page.locator('.lozenge.lz-next', { hasText: 'Waiting' }).count() > 0, 'lz-next');
     expect.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(29, 33, 37)', 'ADS dark surface');
   } },
+  { name: 'round 31 · design #9 · the proposal card’s WAITING lozenge is blue, never discovery purple', path: 'demo', themes: ['light', 'dark'], run: async ({ page, expect }) => {
+    const card = page.locator('.card-head .lozenge', { hasText: /^Waiting$/ });
+    expect.true(await card.count() > 0, 'a waiting proposal card');
+    expect.equal(await page.locator('.lozenge.lz-open', { hasText: /^Waiting$/ }).count(), 0, 'no purple Waiting anywhere');
+    // The token resolved through a probe element, so the check holds in every theme.
+    const progressBg = await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('span')); probe.style.background = 'var(--progress-bg)'; const c = getComputedStyle(probe).backgroundColor; probe.remove(); return c; });
+    expect.equal(await card.first().evaluate((n) => getComputedStyle(n).backgroundColor), progressBg, 'card lozenge uses --progress-bg');
+  } },
   { name: 'round 31 · design · select and date fields are 32px', path: 'demo&settings', run: async ({ page, expect }) => {
     const h = await page.locator('.rail input[type=date], .rail select').first().evaluate((n) => n.getBoundingClientRect().height);
     expect.equal(Math.round(h), 32, 'height');

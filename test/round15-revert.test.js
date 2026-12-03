@@ -15,8 +15,8 @@ async function mergedChange() {
   as('priya', 'Priya');
   const { proposal } = await handler.propose({ payload: { pageId: '1', title: 'Raise the support fee', changes: [change], reviewers, effectiveDate: null, reason: 'Costs rose' } });
   as('lim', 'Lim Wei');
-  await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
-  await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+  await handler.review({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision, index: 0, verdict: 'ok' } });
+  await handler.approve({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision } });
   as('priya', 'Priya');
   await handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
   return proposal;
@@ -56,8 +56,8 @@ describe('D1 · a revert restores the page as it was', () => {
     as('priya', 'Priya');
     const { proposal } = await handler.propose({ payload: { pageId: '1', title: 'Drop a sentence', changes: [{ oldText: removed, newText: '' }], reviewers, effectiveDate: null, reason: 'Tidy' } });
     as('lim', 'Lim Wei');
-    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
-    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision, index: 0, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision } });
     as('priya', 'Priya');
     await handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
     return proposal;
@@ -67,8 +67,8 @@ describe('D1 · a revert restores the page as it was', () => {
     const { proposal, error } = await revert(id);
     expect(error).toBeUndefined();
     as('lim', 'Lim Wei');
-    for (let i = 0; i < proposal.changes.length; i++) await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: i, verdict: 'ok' } });
-    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    for (let i = 0; i < proposal.changes.length; i++) await handler.review({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision, index: i, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision } });
     as('dana', 'Dana Ong');
     const merged = await handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
     expect(merged.error).toBeUndefined();
@@ -88,8 +88,8 @@ describe('D1 · a revert restores the page as it was', () => {
     as('priya', 'Priya');
     const { proposal } = await handler.propose({ payload: { pageId: '1', title: 'Change the second', changes: [{ oldText: 'Same.', newText: 'Different.', occurrence: 1 }], reviewers, effectiveDate: null, reason: 'x' } });
     as('lim', 'Lim Wei');
-    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
-    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision, index: 0, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision } });
     as('priya', 'Priya');
     await handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
     expect(state.pages['1'].storage).toBe('<p>Same.</p><p>Middle.</p><p>Different.</p>');
@@ -105,8 +105,8 @@ describe('round 16 QA · a revert restores the exact earlier page', () => {
     as('priya', 'Priya');
     const { proposal } = await handler.propose({ payload: { pageId: '1', title: 'Edit', changes: [{ oldText, newText }], reviewers, effectiveDate: null, reason: 'x' } });
     as('lim', 'Lim Wei');
-    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
-    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision, index: 0, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision } });
     as('priya', 'Priya');
     await handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
     return proposal;
@@ -116,8 +116,8 @@ describe('round 16 QA · a revert restores the exact earlier page', () => {
     const { proposal, error } = await revert(id);
     expect(error).toBeUndefined();
     as('lim', 'Lim Wei');
-    for (let i = 0; i < proposal.changes.length; i++) await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: i, verdict: 'ok' } });
-    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    for (let i = 0; i < proposal.changes.length; i++) await handler.review({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision, index: i, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision } });
     as('dana', 'Dana Ong');
     return handler.merge({ payload: { pageId: '1', proposalId: proposal.id } });
   };
@@ -141,8 +141,8 @@ describe('round 16 QA · a revert restores the exact earlier page', () => {
     const { proposal } = await revert(original.id);
     state.pages['1'].version += 1; state.pages['1'].bodies[state.pages['1'].version] = state.pages['1'].storage; // someone edited the page
     as('lim', 'Lim Wei');
-    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, index: 0, verdict: 'ok' } });
-    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id } });
+    await handler.review({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision, index: 0, verdict: 'ok' } });
+    await handler.approve({ payload: { pageId: '1', proposalId: proposal.id, revision: proposal.revision } });
     as('dana', 'Dana Ong');
     expect((await handler.merge({ payload: { pageId: '1', proposalId: proposal.id } })).error).toMatch(/moved on to version/);
   });

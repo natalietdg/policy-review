@@ -809,7 +809,7 @@ const relatedRow = (head: (Node | string)[], right: string, sub?: Node | string)
 const stateLozenge = (p: Proposal): HTMLElement => {
   const { ready, objected } = reviewState(p) as unknown as { ready: boolean; objected: Reviewer[] };
   return p.merged ? lozenge(`Published · v${p.merged.version}`, 'decided') : p.withdrawn ? lozenge('Withdrawn', 'neutral') : p.scheduled ? (p.scheduled.error ? lozenge('Publish stopped', 'blocked') : lozenge(`Publishes ${longDate(p.scheduled.at)}`, 'decided'))
-    : p.held ? lozenge('AI draft', 'neutral') : objected.length ? lozenge('Objection', 'blocked') : ready ? lozenge('Ready to publish', 'decided') : p.stale ? lozenge('Behind the page', 'warn') : lozenge('Waiting', 'open');
+    : p.held ? lozenge('AI draft', 'neutral') : objected.length ? lozenge('Objection', 'blocked') : ready ? lozenge('Ready to publish', 'decided') : p.stale ? lozenge('Behind the page', 'warn') : lozenge('Waiting', 'next');
 };
 function sentenceReview(wrap: HTMLElement, p: Proposal, i: number): void {
   const me = data!.me;
@@ -1274,7 +1274,7 @@ function periodicBlock(): HTMLElement {
   const note = el('p', 'small error');
   if (open) {
     block.append(el('p', undefined, `Periodic review · version ${open.version}`));
-    for (const r of open.reviewers) { const done = open.confirmations[r.accountId]; block.append(relatedRow([el('span', 'key', r.name), ' ', done ? lozenge('Still correct', 'decided') : lozenge('Waiting', 'open')], roleOf(r), done ? when(done.at) : undefined)); }
+    for (const r of open.reviewers) { const done = open.confirmations[r.accountId]; block.append(relatedRow([el('span', 'key', r.name), ' ', done ? lozenge('Still correct', 'decided') : lozenge('Waiting', 'next')], roleOf(r), done ? when(done.at) : undefined)); }
     if (open.reviewers.some((r) => r.accountId === data!.me.accountId) && !open.confirmations[data!.me.accountId]) block.append(button('Still correct', async () => {
       const me = data!.me; const at = new Date().toISOString();
       if (demo()) { open.confirmations[me.accountId] = { name: me.displayName, at }; if (open.reviewers.every((r) => open.confirmations[r.accountId])) { open.closedAt = at; data!.reviews = [...(data!.reviews ?? []), open]; data!.periodic = null; } }
