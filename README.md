@@ -58,6 +58,7 @@ From `manifest.yml`, every scope the consent screen asks for, and why:
 | `write:page:confluence` | Publishing an approved change; the receipts content property; the quarterly evidence pack page |
 | `delete:page:confluence` | Discarding the editor's stale draft after a publish, so it cannot put the old wording back. Nothing else is deleted; without it the board shows "Old draft still open · discard it" instead |
 | `write:comment:confluence` | Page comments that tell approvers, proposers and Must read readers |
+| `write:content.restriction:confluence` | Page lock while a change is under review: only the app and the proposers can edit the page. Off unless a space turns it on |
 | `read:group:confluence` | Adding a group to Must read (expanded to its people when added) |
 | `storage:app` | Changes, receipts, reads and settings in Forge storage |
 | `read:jira-user`, `read:jira-work`, `write:jira-work` | Telling the Jira issues a page names when it changes: one comment and one issue property per issue |

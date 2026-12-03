@@ -80,6 +80,18 @@ async function writeProposals(pageId, base, ours) {
   }
   return merged;
 }
+// A shared list or map that many people write at once (reads, Must read pages, logs): apply one person's change to the
+// fresh value, read it back after a beat, and apply it again if another writer's save replaced it.
+async function updateShared(key, change, landed, empty = {}) {
+  let value;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    value = change((await kvs.get(key)) ?? empty);
+    await kvs.set(key, value);
+    await pause(100 + Math.floor(Math.random() * 150));
+    if (landed((await kvs.get(key)) ?? empty)) return value;
+  }
+  return value;
+}
 // The calendar date where the approver is: their timezone offset is stored with the schedule, so "1 December" means
 // their 1 December, not UTC's. Offset is minutes behind UTC, as the browser reports it.
 // One line per event for the Slack channel: the page, the proposal, who, and a link back. Posted after the write, never before.
@@ -305,12 +317,12 @@ resolver.define('pages', async () => {
     const proposals = withChanges.get(pageId) ?? [];
     let page;
     try { page = await readPage(pageId); } catch (e) { return noAccess(e) ? null : { busy: true }; } // no access: left out; busy: counted so the board says so
-    const [named, groups, acks, review] = await Promise.all([readList(audienceKey(pageId)), groupsWithMembers(pageId, undefined, groupReads), kvs.get(acksKey(pageId)), kvs.get(reviewKey(pageId))]);
+    const [named, groups, acks, review, canEdit] = await Promise.all([readList(audienceKey(pageId)), groupsWithMembers(pageId, undefined, groupReads), kvs.get(acksKey(pageId)), kvs.get(reviewKey(pageId)), canEditPage(pageId)]);
     const audience = effectiveAudience(named, groups); // group members count too, once each
     const toRead = audience.filter((a) => acks?.[a.accountId]?.version !== page.version).length;
     // Whether the viewer is on Must read and has not read the version in force: the board's status line counts these.
     const meToRead = audience.some((a) => a.accountId === me.accountId) && acks?.[me.accountId]?.version !== page.version;
-    return { pageId, title: page.title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held && !isQueued(p)).length, queued: proposals.filter(isQueued).length, total: proposals.length, audience: audience.length, toRead, meToRead, dueDate: review?.dueDate ?? null };
+    return { pageId, title: page.title, proposals, open: proposals.filter((p) => isOpen(p) && !p.held && !isQueued(p)).length, queued: proposals.filter(isQueued).length, total: proposals.length, audience: audience.length, toRead, meToRead, dueDate: review?.dueDate ?? null, canEdit }; // canEdit: the report offers Remind
   }));
   const readable = pages.filter((row) => row && !row.busy);
   const busyPages = pages.filter((row) => row?.busy).length;
@@ -347,7 +359,8 @@ function usualApproversFor({ pageUsual, pageAt, spaceUsual, spaceAt, siteUsual }
 resolver.define('page', async ({ payload, context }) => {
   const { pageId } = payload;
   if (payload.view === 'popup') return popupPage(pageId, context?.accountId);
-  const [page, proposals, receipts, me, acks, audience, review, decisions, sentenceAcks, canEdit, pageUsual, audienceLog] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), kvs.get(acksKey(pageId)), readList(audienceKey(pageId)), kvs.get(reviewKey(pageId)), readDecisions(pageId), kvs.get(sentenceAcksKey(pageId)), canEditPage(pageId), readList(usualKey(pageId)), readList(audienceLogKey(pageId))]);
+  const [page, proposals, storedReceipts, me, acks, audience, review, decisions, sentenceAcks, canEdit, pageUsual, audienceLog] = await Promise.all([readPage(pageId), readList(proposalsKey(pageId)), readList(receiptsKey(pageId)), currentUser(), kvs.get(acksKey(pageId)), readList(audienceKey(pageId)), kvs.get(reviewKey(pageId)), readDecisions(pageId), kvs.get(sentenceAcksKey(pageId)), canEditPage(pageId), readList(usualKey(pageId)), readList(audienceLogKey(pageId))]);
+  const receipts = await restoreReceipts(pageId, proposals, storedReceipts).catch(() => storedReceipts); // a failed repair retries next load
   // Usual approvers: this page's last change, or the space's when the page has none or the space list was set later.
   // Everything else needs only the page's space, the viewer or the list read above: one round, not five in a row.
   const space = (keyOf) => (page.spaceId ? kvs.get(keyOf(page.spaceId)) : null);
@@ -592,10 +605,16 @@ resolver.define('propose', async ({ payload }) => {
 // answerable against a list someone set; nothing is inferred from groups or views.
 // Pages with a Must read list, so the hourly job can remind whoever has not read by the due date.
 const AUDIENCE_PAGES = 'audiencePages';
-async function rememberAudiencePage(pageId) { const list = await readList(AUDIENCE_PAGES); if (!list.includes(pageId)) await kvs.set(AUDIENCE_PAGES, [...list, pageId]); }
+async function rememberAudiencePage(pageId) {
+  if ((await readList(AUDIENCE_PAGES)).includes(pageId)) return;
+  await updateShared(AUDIENCE_PAGES, (list) => (list.includes(pageId) ? list : [...list, pageId]), (list) => list.includes(pageId), []);
+}
 // Only someone who may edit the page edits its list and date, and every edit is appended to a log the register exports.
 const MUST_READ_ERROR = 'Only someone who can edit this page changes Must read.';
-async function logAudience(pageId, entry) { const log = await readList(audienceLogKey(pageId)); await kvs.set(audienceLogKey(pageId), [...log, entry]); return log.length + 1; }
+async function logAudience(pageId, entry) {
+  const mine = (e) => e.at === entry.at && e.byId === entry.byId;
+  await updateShared(audienceLogKey(pageId), (list) => (list.some(mine) ? list : [...list, entry]), (list) => list.some(mine), []);
+}
 resolver.define('audience', async ({ payload }) => {
   const { pageId } = payload;
   if (!(await canEditPage(pageId))) return { error: MUST_READ_ERROR };
@@ -631,13 +650,21 @@ resolver.define('ack', async ({ payload }) => {
   const [me, page] = await Promise.all([currentUser(), readPage(pageId)]);
   // The reader saw one version; a publish since then is not what they read.
   if (Number(payload.version) !== page.version) return { error: `The page is now version ${page.version}. Read it, then press “I've read version ${page.version}”.` };
-  const acks = (await kvs.get(acksKey(pageId))) ?? {};
-  const before = acks[me.accountId];
-  const history = before ? [...(before.history ?? []), { version: before.version, at: before.at }] : [];
-  acks[me.accountId] = { name: me.displayName, version: page.version, at: new Date().toISOString(), history };
-  await kvs.set(acksKey(pageId), acks);
+  const at = new Date().toISOString();
+  const readNow = (acks) => {
+    const before = acks[me.accountId];
+    if (before?.at === at) return acks;
+    const history = before ? [...(before.history ?? []), { version: before.version, at: before.at }] : [];
+    return { ...acks, [me.accountId]: { name: me.displayName, version: page.version, at, history } };
+  };
+  const acks = await updateShared(acksKey(pageId), readNow, (acks) => acks[me.accountId]?.at === at);
   return { acks };
 });
+
+// The screen a verdict was given on: its revision, and the sentence it showed, must still be the change's.
+const WORDING_CHANGED = 'The wording changed since you opened this change · reload to see the new wording.';
+const staleScreen = (p, payload) => (payload.revision !== undefined && Number(payload.revision) !== p.revision)
+  || (payload.text !== undefined && p.changes[Number(payload.index)]?.newText !== payload.text);
 
 // Every reviewer said yes; the next press is the proposer's, so the comment names the button. Once per wording.
 const deliverReady = async (p, client) => deliverOnce(eventKey(p, 'ready'), p.pageId, `<p>${mention(p.authorId)} “${encode(p.title)}” · ${encode(headline('approved', p))}${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p><p>${signatureLines(p)}</p>`, client);
@@ -694,7 +721,9 @@ resolver.define('revise', async ({ payload }) => update(payload.pageId, payload.
 // The proposer takes it back: out of the publish queue if it was there, closed in the list, said once on the page.
 resolver.define('withdraw', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const me = await currentUser();
-  if (p.authorId !== me.accountId) return { error: 'Only the proposer can withdraw this change.' };
+  // An AI draft has no person behind it, so a page editor may withdraw it.
+  const mayWithdraw = p.authorId === me.accountId || (p.held && (await canEditPage(p.pageId)));
+  if (!mayWithdraw) return { error: 'Only the proposer can withdraw this change.' };
   if (p.merged || p.withdrawn) return { error: 'This change is already published or withdrawn.' };
   const at = new Date().toISOString();
   let next;
@@ -732,9 +761,11 @@ resolver.define('object', async ({ payload }) => update(payload.pageId, payload.
 }));
 resolver.define('withdrawObjection', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
   const me = await currentUser();
-  if (!p.objections?.[me.accountId]) return { error: 'You have no objection on this change.' };
-  const next = withdrawObjection(p, me.accountId, new Date().toISOString());
-  await record(p.pageId, { type: 'objection withdrawn', proposalId: p.id, revision: p.revision, reason: p.objections[me.accountId]?.reason ?? '', by: me.displayName, byId: me.accountId });
+  // A delegate's objection sits in the approver's slot, as object stores it.
+  const slot = reviewerFor(p, me.accountId, await standingFor(p.reviewers))?.reviewer.accountId ?? me.accountId;
+  if (!p.objections?.[slot]) return { error: 'You have no objection on this change.' };
+  const next = withdrawObjection(p, slot, new Date().toISOString());
+  await record(p.pageId, { type: 'objection withdrawn', proposalId: p.id, revision: p.revision, reason: p.objections[slot]?.reason ?? '', by: me.displayName, byId: me.accountId });
   await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · “${p.title}” · objection withdrawn by ${me.displayName}`);
   return { proposal: next };
 }));
@@ -747,6 +778,7 @@ resolver.define('approve', async ({ payload }) => update(payload.pageId, payload
   if (delegateSelfApproval(p, me.accountId, found)) return { error: 'You proposed this change, so you cannot approve it for the person you stand in for. They approve it themselves.' };
   // The same guard as object and the Slack button: an approval cannot land on a change that is already decided.
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
+  if (staleScreen(p, payload)) return { error: WORDING_CHANGED };
   if (!allOk(p, reviewer.accountId)) return { error: 'Tick every sentence first.' };
   // A space that needs signing codes: the code is checked here, with its step stored first so it cannot be used twice.
   const page = await readPage(p.pageId);
@@ -828,19 +860,30 @@ async function writeMerge(p, page, by, client) {
   const saved = await res.json().catch(() => ({}));
   return afterWrite(p, page, saved.version?.number ?? page.version + 1, by, client);
 }
+// One receipt per sentence of a published change, added to the page's list once.
+async function saveReceipts(p, merged) {
+  const signed = signedHashes(p, sha256Hex).map(({ for: id, name, role, sha256 }) => ({ for: id, name, role, sha256 }));
+  const kept = await readList(receiptsKey(p.pageId));
+  const all = [...kept, ...receiptsFor(p, merged).filter((r) => !kept.some((k) => k.id === r.id)).map((r) => ({ ...r, signed }))];
+  await kvs.set(receiptsKey(p.pageId), all);
+  return all;
+}
+// A published change whose receipts save failed gets them on the next page load or publish press.
+async function restoreReceipts(pageId, proposals, receipts) {
+  const missing = proposals.filter((p) => p.merged && p.changes?.length && !receipts.some((r) => r.proposalId === p.id));
+  if (!missing.length) return receipts;
+  let all = receipts;
+  for (const p of missing) all = await saveReceipts(p, p.merged);
+  await writeReceiptsProperty(pageId, all);
+  return all;
+}
 // Everything after the page write: receipts, record, Jira, readers, lock. Safe to run again for the same version.
 async function afterWrite(p, page, version, by, client) {
   const merged = { version, at: new Date().toISOString(), by: by.displayName, byId: by.accountId };
   // The page is written: from here a failed step is logged and skipped, never turned into "did not publish".
   const step = async (what, fn) => { try { return await fn(); } catch (e) { console.warn(`after publishing ${p.pageId} v${merged.version}: ${what} failed: ${e.message}`); return null; } };
   merged.draftDiscarded = await step('discard draft', () => discardDraft(p.pageId, client));
-  const signed = signedHashes(p, sha256Hex).map(({ for: id, name, role, sha256 }) => ({ for: id, name, role, sha256 }));
-  const receipts = await step('save receipts', async () => {
-    const kept = await readList(receiptsKey(p.pageId));
-    const all = [...kept, ...receiptsFor(p, merged).filter((r) => !kept.some((k) => k.id === r.id)).map((r) => ({ ...r, signed }))];
-    await kvs.set(receiptsKey(p.pageId), all);
-    return all;
-  });
+  const receipts = await step('save receipts', () => saveReceipts(p, merged));
   // The record and the announcements go out once per publish, even when a lost record makes this run again.
   const firstTime = await claimOnce(`${p.pageId}:${p.id}:published:v${version}`);
   if (firstTime) await step('audit record', () => record(p.pageId, { type: 'published', proposalId: p.id, revision: p.revision, version: merged.version, receipts: receiptsFor(p, merged).map((r) => r.id), by: merged.by, byId: merged.byId, at: merged.at }));
@@ -911,7 +954,11 @@ resolver.define('spaceLock', async ({ payload }) => {
 // A paragraph that now appears twice cannot be placed; the proposer rewords so the app knows which one.
 const conflictError = (conflicts) => { const twice = conflicts.find((c) => c.reason === 'ambiguous'); return twice ? `“${twice.oldText}” appears more than once on the page · reword it from your edits so the app knows which one.` : null; };
 const movedError = (p, page, conflicts) => conflictError(conflicts) ?? `The page moved to version ${page.version} since this proposal was written against version ${p.baseVersion}, and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} it changes ${conflicts.length === 1 ? 'is' : 'are'} no longer there. Reword it from your draft.`;
-resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.proposalId, async (stored) => {
+resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.proposalId, async (stored, proposals) => {
+  if (stored.merged) {
+    await restoreReceipts(stored.pageId, proposals, await readList(receiptsKey(stored.pageId)));
+    return { error: `Already published as version ${stored.merged.version}.` };
+  }
   const { ready } = reviewState(stored);
   if (!ready) return { error: 'Not every approver has approved this wording.' };
   if (!(await canEditPage(stored.pageId))) return { error: 'Only someone who can edit this page publishes a change to it.' };
@@ -1404,7 +1451,7 @@ async function publishScheduled(deadline) {
         waitFrom(k + 1);
       };
       try {
-        if (stored.scheduled.at > today(stored.scheduled.tzOffsetMinutes ?? 0)) { remaining.push({ pageId, proposalId }); continue; }
+        if (stored.scheduled.at > today(stored.scheduled.tzOffsetMinutes ?? 0)) { waitFrom(k); break; }
         let page;
         try { page = await readPage(pageId, api.asApp()); } catch (e) {
           if (!noAccess(e)) { await retryLater(e.message); break; }
@@ -1431,7 +1478,12 @@ async function publishScheduled(deadline) {
       }
     }
   }
-  await kvs.set(SCHEDULED, remaining);
+  // Re-read before writing: a change scheduled or cancelled while this run worked keeps that state.
+  const entry = (q) => `${q.pageId}|${q.proposalId}`;
+  const seen = new Set(queue.map(entry));
+  const waiting = new Set(remaining.map(entry));
+  const now = await readList(SCHEDULED);
+  await kvs.set(SCHEDULED, now.filter((q) => !seen.has(entry(q)) || waiting.has(entry(q))));
 }
 
 // Rebase: a stale proposal re-reads the page. Sentences still present carry over with the revision and every approval
@@ -1457,6 +1509,7 @@ resolver.define('review', async ({ payload }) => update(payload.pageId, payload.
   if (!reviewer) return { error: 'Only a named approver can review this change.' };
   if (delegateSelfApproval(p, me.accountId, found)) return { error: 'You proposed this change, so you cannot review it for the person you stand in for. They review it themselves.' };
   if (!isOpen(p) || p.held || p.scheduled) return { error: 'This change is not under review.' };
+  if (staleScreen(p, payload)) return { error: WORDING_CHANGED };
   const index = Number(payload.index);
   let next;
   try { next = review(p, reviewer, index, { verdict: payload.verdict, reason: (payload.reason ?? '').trim(), wording: (payload.wording ?? '').trim() }, new Date().toISOString()); }
@@ -1493,10 +1546,9 @@ resolver.define('ackSentence', async ({ payload }) => {
   try { await readPage(pageId); } catch (e) { return { error: unreadableMessage(e) }; }
   const [me, receipts] = await Promise.all([currentUser(), readList(receiptsKey(pageId))]);
   if (!receipts.some((r) => r.id === receiptId)) return { error: 'That sentence has no receipt on this page.' };
-  const acks = (await kvs.get(sentenceAcksKey(pageId))) ?? {};
   const mine = { name: me.displayName, at: new Date().toISOString() };
-  acks[receiptId] = { ...(acks[receiptId] ?? {}), [me.accountId]: mine };
-  await kvs.set(sentenceAcksKey(pageId), acks);
+  const tick = (acks) => ({ ...acks, [receiptId]: { ...(acks[receiptId] ?? {}), [me.accountId]: mine } });
+  await updateShared(sentenceAcksKey(pageId), tick, (acks) => acks[receiptId]?.[me.accountId]?.at === mine.at);
   return { sentenceAcks: { [receiptId]: { [me.accountId]: mine } } }; // only the caller's tick: other readers are not this call's to list
 });
 
@@ -1590,7 +1642,11 @@ export async function externalApproval(request) {
   try { await kvs.set(`ext-used:${hash}`, { at: now }, { keyPolicy: 'FAIL_IF_EXISTS' }); } catch { return html(410, approvalPage({ problem: 'This link was already used.' })); }
   const stamp = stampOf(link, proposal, now);
   const next = proposals.map((p) => (p.id === proposal.id ? { ...p, externalApprovals: [...(p.externalApprovals ?? []), stamp] } : p));
-  await writeProposals(link.pageId, proposals, next);
+  try { await writeProposals(link.pageId, proposals, next); } catch (e) {
+    await kvs.delete(`ext-used:${hash}`); // not recorded, so the link still works
+    console.warn(`external approval ${link.proposalId}: ${e.message}`);
+    return html(503, approvalPage({ problem: 'Your approval was not saved. Press Approve again in a minute.' }));
+  }
   await kvs.set(linkKey(hash), { ...link, usedAt: now });
   await record(link.pageId, { type: 'external-approval', proposalId: proposal.id, revision: proposal.revision, name: link.name, email: link.email, sha256: stamp.sha256, sentBy: link.sentBy, at: now });
   return html(200, approvalPage({ pageTitle: page.title, proposal, done: stamp }));

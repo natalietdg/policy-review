@@ -123,6 +123,11 @@ export function reviewerFor(proposal, accountId, standing = {}, today = new Date
   const r = proposal.reviewers.find((x) => delegateActive(standing[x.accountId], today) && standing[x.accountId].accountId === accountId);
   return r ? { reviewer: r, delegate: standing[r.accountId] } : null;
 }
+// A space's required approver leaves a change only for someone else on that required list.
+const requiredSwap = (proposal, fromId, to) => {
+  const required = proposal.required ?? [];
+  return required.some((r) => r.accountId === fromId) && !required.some((r) => r.accountId === to.accountId);
+};
 // One approver swapped for another, same role; what the old one said is dropped, everyone else's record stays.
 export function replaceReviewer(proposal, fromId, to) {
   const from = proposal.reviewers.find((r) => r.accountId === fromId);
@@ -132,12 +137,20 @@ export function replaceReviewer(proposal, fromId, to) {
   if (proposal.reviewers.some((r) => r.accountId === to.accountId)) throw new Error(`${to.name} is already an approver.`);
   // The proposer cannot sit in an approver's slot: they could never approve it, and the change could never publish.
   if (to.accountId === proposal.authorId) throw new Error(`${to.name} proposed this change and cannot approve it.`);
+  if (requiredSwap(proposal, fromId, to)) throw new Error(`${from.name} is required on every change in this space and stays on it.`);
   const drop = (map) => { const out = { ...(map ?? {}) }; delete out[fromId]; return out; };
   return { ...proposal, reviewers: proposal.reviewers.map((r) => (r.accountId === fromId ? { ...r, accountId: to.accountId, name: to.name } : r)), approvals: drop(proposal.approvals), verdicts: drop(proposal.verdicts), objections: drop(proposal.objections), delegates: drop(proposal.delegates) };
 }
 // Amounts that moved: each currency figure in a changed sentence against the one in the same place before it.
-const AMOUNT = /(RM|SGD|USD|US\$|S\$|\$|€|£)\s?(\d[\d,]*(?:\.\d+)?)/g;
-const amounts = (text) => [...(text ?? '').matchAll(AMOUNT)].map((m) => ({ currency: m[1], value: Number(m[2].replace(/,/g, '')), text: m[0] }));
+// A symbol before the figure (RM 40, Rp 50.000, ₱500) or after it (100元, 100.000 ₫, 40 ringgit).
+const AMOUNT = /(RMB|RM|SGD|USD|US\$|S\$|IDR|Rp|PHP|₱|VND|INR|₹|THB|฿|CNY|¥|\$|€|£)\s?(\d(?:[\d,.]*\d)?)|(\d(?:[\d,.]*\d)?)\s?(元|₫|ringgit\b)/gi;
+// Rupiah and dong write thousands with a dot ("75.000"); everywhere else a comma groups and a dot is the decimal.
+const DOT_THOUSANDS = new Set(['IDR', 'RP', 'VND', '₫']);
+const figure = (digits, currency) => Number(DOT_THOUSANDS.has(currency.toUpperCase()) ? digits.replace(/\./g, '').replace(/,/g, '.') : digits.replace(/,/g, ''));
+const amounts = (text) => [...(text ?? '').matchAll(AMOUNT)].map((m) => {
+  const currency = m[1] ?? m[4];
+  return { currency, value: figure(m[2] ?? m[3], currency), text: m[0] };
+});
 export function moneyChanges(changes) {
   const out = [];
   for (const c of changes) {
@@ -340,7 +353,7 @@ const ownLine = (r) => {
   if (r.publishesAt) return `${t} live on ${fullDate(r.publishesAt)}`;
   if (r.objectedBy?.length) return `${t} has an objection from ${andWords(r.objectedBy)}, your move`;
   if (r.needsMe) return `${t} needs your approval`;
-  if (r.selfSlot) return `${t} names you as an approver beside others, replace yourself`;
+  if (r.selfSlot) return `${t} can’t publish while you approve it, replace yourself`;
   if (!r.needs?.length) return `${t} is ready to publish`;
   return `${t} needs ${andWords(r.needs)}${r.effectiveDate ? ` · effective ${fullDate(r.effectiveDate)}` : ''}`;
 };
@@ -365,13 +378,13 @@ export function statusLine({ toRead = [], waiting = [], mine = [], today }) {
   return parts.length ? parts : ['Nothing waits on you'];
 }
 // One departed approver swapped on every open, unscheduled change. A page the person cannot edit, a change where the
-// new person proposed it or already approves, or one the departed person objected to, is skipped and counted.
+// new person proposed it or already approves, one the departed person objected to, or one they are required on, is skipped and counted.
 export function replaceEverywhere(pages, fromId, to, canEdit) {
   const replaced = [];
   let skipped = 0;
   const out = pages.map(({ pageId, proposals, ...rest }) => ({ pageId, ...rest, proposals: proposals.map((p) => {
     if (!isOpen(p) || p.held || p.scheduled || !p.reviewers.some((r) => r.accountId === fromId)) return p;
-    if (!canEdit(pageId) || p.authorId === to.accountId || p.reviewers.some((r) => r.accountId === to.accountId) || p.objections?.[fromId]) { skipped++; return p; }
+    if (!canEdit(pageId) || p.authorId === to.accountId || p.reviewers.some((r) => r.accountId === to.accountId) || p.objections?.[fromId] || requiredSwap(p, fromId, to)) { skipped++; return p; }
     const next = replaceReviewer(p, fromId, to);
     replaced.push({ pageId, proposalId: p.id, revision: p.revision, title: p.title, author: p.author, from: p.reviewers.find((r) => r.accountId === fromId)?.name ?? '', role: next.reviewers.find((r) => r.accountId === to.accountId)?.role ?? '' });
     return next;
@@ -484,6 +497,11 @@ export function receiptsFor(proposal, { version, at, by, byId }) {
   }));
 }
 
+// Words for the board's diff: split on spaces, or for a sentence with none (Chinese, Japanese) each character, with a
+// run of digits or Latin letters kept whole, so 100元 → 150元 marks the number, not the sentence.
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const CJK_TOKEN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\s]+|\s+/gu;
+export const diffTokens = (text) => (!/\s/.test(text.trim()) && CJK.test(text) ? text.match(CJK_TOKEN) ?? [text] : text.split(/(\s+)/));
 // Blame: the receipt that put this exact sentence on the page, newest first.
 export function blame(receipts, text) {
   return receipts.filter((r) => r.newText === text).sort((a, b) => b.version - a.version)[0] ?? null;
@@ -496,14 +514,16 @@ const NEVER_ENDS = /\b(?:mr|mrs|ms|dr|e\.g|i\.e|vs|approx|incl)\.$/i;
 // Can end one ("trains, etc. Receipts…") unless the sentence goes on in lowercase ("etc. and more").
 const MAY_END = /\b(?:etc|no)\.$/i;
 const sentenceGoesOn = (piece, rest) => NEVER_ENDS.test(piece) || (MAY_END.test(piece) && /^[a-z0-9(]/.test(rest));
-// Split after . ! ? (and a closing quote or bracket after it), but a piece the sentence goes on after joins the next one.
-const sentencesOf = (t) => t.split(/(?<=[.!?]["'”’)\]]?)\s+/).reduce((out, piece) => (out.length && sentenceGoesOn(out[out.length - 1], piece) ? [...out.slice(0, -1), `${out[out.length - 1]} ${piece}`] : [...out, piece]), []).map((s) => s.trim());
+// Split after . ! ? (and a closing quote or bracket after it), or after 。！？ with no space needed; a piece the sentence goes on after joins the next one.
+const sentencesOf = (t) => t.split(/(?<=[.!?]["'”’)\]]?)\s+|(?<=[。！？][」』”’）)]?)\s*/).reduce((out, piece) => (out.length && sentenceGoesOn(out[out.length - 1], piece) ? [...out.slice(0, -1), `${out[out.length - 1]} ${piece}`] : [...out, piece]), []).map((s) => s.trim());
+const CJK_END = /[。！？][」』”’）)]?\s*$/; // Chinese and Japanese full stops end a sentence with no space after
 // Text that starts where a sentence starts and ends where one ends, so "e.g." inside it can't cut it short.
 const spansSentences = (paragraph, text) => {
   const at = paragraph.indexOf(text);
-  if (at < 0 || !/[.!?]["'”’)\]]?$/.test(text)) return false;
+  if (at < 0 || !(/[.!?]["'”’)\]]?$/.test(text) || CJK_END.test(text))) return false;
   const before = paragraph.slice(0, at), after = paragraph.slice(at + text.length);
-  return (before === '' || (/[.!?]["'”’)\]]?\s+$/.test(before) && !sentenceGoesOn(before.trimEnd(), text))) && (after === '' || /^\s/.test(after)) && !sentenceGoesOn(text, after.trimStart());
+  const startsClean = before === '' || CJK_END.test(before) || (/[.!?]["'”’)\]]?\s+$/.test(before) && !sentenceGoesOn(before.trimEnd(), text));
+  return startsClean && (after === '' || /^\s/.test(after) || CJK_END.test(text)) && !sentenceGoesOn(text, after.trimStart());
 };
 export function receiptOnPage(receipts, paragraphs, text) {
   if (!paragraphs.some((t) => t.includes(text))) return { receipt: null, gone: true };

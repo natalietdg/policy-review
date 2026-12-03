@@ -76,6 +76,22 @@ export function replaceRun(inner, oldText, newText) {
   return null;
 }
 
+const cellsIn = (html) => (html.match(/<t[dh]\b/g) ?? []).length;
+// An added block shaped like the one it follows: a bullet after a bullet, a cell after a cell, and after the last cell
+// of a full row a new row. Anything else is a paragraph after the anchor.
+function addedBlock(storage, anchor, close, text) {
+  if (anchor.tag === 'li') return { at: close, block: `<li>${text}</li>` };
+  if (anchor.tag !== 'td' && anchor.tag !== 'th') return { at: close, block: `<p>${text}</p>` };
+  const rowStart = storage.lastIndexOf('<tr', anchor.index);
+  const rowEnd = storage.indexOf('</tr>', close);
+  const tableStart = storage.lastIndexOf('<table', anchor.index);
+  const firstRow = storage.slice(storage.indexOf('<tr', tableStart), storage.indexOf('</tr>', tableStart));
+  const lastInRow = storage.slice(close, rowEnd).trim() === '';
+  const rowFull = cellsIn(storage.slice(rowStart, rowEnd)) >= cellsIn(firstRow);
+  const cell = `<td><p>${text}</p></td>`;
+  return lastInRow && rowFull ? { at: rowEnd + '</tr>'.length, block: `<tr>${cell}</tr>` } : { at: close, block: cell };
+}
+
 // Apply changes to the storage body. A change names the exact current text; if that text is no longer on the page,
 // the change conflicts and nothing is written. The caller shows the conflict instead of merging.
 export function applyChanges(storage, changes) {
@@ -106,7 +122,8 @@ export function applyChanges(storage, changes) {
       const anchor = blocks.find((b) => b.text === change.after);
       if (!anchor) { conflicts.push(change); continue; }
       const close = out.indexOf(`</${anchor.tag}>`, anchor.index) + anchor.tag.length + 3;
-      out = out.slice(0, close) + `<p>${encode(change.newText)}</p>` + out.slice(close);
+      const { at, block } = addedBlock(out, anchor, close, encode(change.newText));
+      out = out.slice(0, at) + block + out.slice(at);
     } else if (change.atStart) {
       // Above the first block, inside the first layout cell when the page uses Confluence page layouts.
       const cell = /<ac:layout-cell[^>]*>/.exec(out);

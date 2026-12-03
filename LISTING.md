@@ -38,6 +38,10 @@ Each quarter's evidence pack lists every change, approval and read confirmation,
 
 **Start from what you already approved.** Record a page's current version, who approved it and where, as its first receipt, marked as carried over. Every change after that runs through Policy Approvals.
 
+**Language.** English interface. Pages can be in any language: Chinese and Japanese sentences get their own receipts, and the money line reads RM, S$, Rp, ₱, ₫, 元, ₹ and ringgit.
+
+**Approvers outside Confluence.** A one-time link, valid 7 days, lets someone without a login approve. Whoever holds the link approves under the name and email the sender typed, and the record says so ("through a one-time link X sent").
+
 ## Pricing
 
 **Free on your first space.** Use every feature on one space at no cost. Pay when you use it on more.

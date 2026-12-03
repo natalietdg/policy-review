@@ -78,17 +78,20 @@ export async function issuePairCode(slackUserId, pending = null) {
 // Returns the action Slack was holding for this code, if any, so the caller can run it now as the paired person.
 export async function pairSlack({ accountId, name, slackUserId, appName = '' }) {
   const previous = await kvs.get(reverseKey(accountId));
+  const code = (slackUserId ?? '').trim().toUpperCase();
+  if (!code) {
+    if (previous) await kvs.delete(pairKey(previous));
+    await kvs.delete(reverseKey(accountId));
+    return { slackUserId: null };
+  }
+  // The code is checked before the old link goes, so a typo leaves the person linked.
+  if (code.length !== 6 || SLACK_ID.test(code)) return { error: 'Paste the 6-character code Slack gave you. Type the Slack command to get one.' };
+  const issued = await kvs.get(codeKey(code));
+  if (!issued || issued.expires < Date.now()) return { error: 'That code is unknown or older than 15 minutes. Type the Slack command again for a fresh one.' };
+  await kvs.delete(codeKey(code));
+  const id = issued.slackUserId;
+  const pending = issued.pending ?? null;
   if (previous) await kvs.delete(pairKey(previous));
-  let id = (slackUserId ?? '').trim().toUpperCase();
-  if (!id) { await kvs.delete(reverseKey(accountId)); return { slackUserId: null }; }
-  let pending = null;
-  if (id.length === 6 && !SLACK_ID.test(id)) {
-    const issued = await kvs.get(codeKey(id));
-    if (!issued || issued.expires < Date.now()) return { error: 'That code is unknown or older than 15 minutes. Type the Slack command again for a fresh one.' };
-    await kvs.delete(codeKey(id));
-    id = issued.slackUserId;
-    pending = issued.pending ?? null;
-  } else return { error: 'Paste the 6-character code Slack gave you. Type the Slack command to get one.' };
   await kvs.set(pairKey(id), { accountId, name });
   await kvs.set(reverseKey(accountId), id);
   if (appName) await writeSharedPair(accountId, { slackUserId: id, from: appName });
