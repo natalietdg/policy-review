@@ -7,13 +7,13 @@ module.exports = [
   } },
   { name: 'round 11 · 1 · the Audit register link opens the register block in sight', path: 'demo&chainbreak', viewports: ['1280', '390'], run: async ({ page, click, text, expect }) => {
     await click('.rail .integrity button:has-text("Audit register")'); await page.waitForTimeout(150);
-    expect.equal(await text('.modes .tab.on'), 'Current', 'on the Current view');
+    expect.equal(await text('.modes .tab.on'), 'Page settings', 'on Page settings (round 31: the register lives there)');
     const seen = await page.evaluate(() => { const b = document.querySelector('.rail-block.register').getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: innerHeight, focused: document.activeElement?.classList.contains('register') ?? false }; });
     expect.true(seen.top >= 0 && seen.top < seen.h, `register block in the viewport ${JSON.stringify(seen)}`);
     expect.true(seen.focused, 'register block has focus');
     expect.includes(await text('.rail-block.register'), 'Audit chain broken at record 3', 'the break is named there too');
   } },
-  { name: 'round 11 · 1 · a register download is confirmed where the button is', path: 'demo&current', run: async ({ download, text, expect }) => {
+  { name: 'round 11 · 1 · a register download is confirmed where the button is', path: 'demo&settings', run: async ({ download, text, expect }) => {
     const { name } = await download('.rail-block.register button:has-text("Download CSV")');
     expect.includes(await text('.rail-block.register .ok'), `Downloaded ${name}`, 'inline confirmation');
   } },

@@ -16,7 +16,7 @@ module.exports = [
     await box.uncheck(); expect.true(!(await box.isChecked()), 'can be turned off');
   } },
   { name: 'round 10 · item 3 · Dana · the board opens on where she stands, reader and approver, before the queue', path: 'demo', viewports: ALL, run: async ({ page, text, expect }) => {
-    const line = await text('.status-line');
+    const line = [await text('.status-main'), await page.locator('.status-more').getAttribute('title')].join(' · '); // round 31: one clause, the rest behind N more
     expect.match(line, /^2 policies to read, (first due|overdue since)/, 'reader part');
     expect.match(line, / · \d+ changes? to approve, (oldest \d+ days?|since today)/, 'approver part');
     expect.excludes(line, 'waiting on you', 'a count without a noun');
@@ -27,9 +27,9 @@ module.exports = [
     const line = await text('.status-line');
     expect.match(line, /^2 policies to read/, 'reader part'); expect.excludes(line, 'to approve', 'no approver part');
   } },
-  { name: 'round 10 · item 3 · Priya · an owner sees when her change goes live and what it needs', path: 'demo&mine', viewports: ALL, run: async ({ text, expect }) => {
-    const line = await text('.status-line');
-    expect.match(line, /“[^”]+” (needs [A-Z]|live on \d{1,2} [A-Z][a-z]{2} \d{4}|is ready to publish|has an objection|needs your approval|names you as an approver beside others, replace yourself)/, 'owner part');
+  { name: 'round 10 · item 3 · Priya · an owner sees when her change goes live and what it needs', path: 'demo&mine', viewports: ALL, run: async ({ page, text, expect }) => {
+    const line = [await text('.status-main'), await page.locator('.status-more').getAttribute('title')].join(' · '); // round 31: one clause, the rest behind N more
+    expect.match(line, /“[^”]+” (needs [A-Z]|live on \d{1,2} [A-Z][a-z]{2} \d{4}|is ready to publish|has an objection|needs your approval|can’t publish while you approve it|names you as an approver beside others, replace yourself)/, 'owner part');
     if (/needs [A-Z]/.test(line) && / · effective /.test(line)) expect.match(line, / · effective \d{1,2} [A-Z][a-z]{2} \d{4}/, 'effective date with its year');
     expect.excludes(line, 'approvals to go', 'not live before approval');
   } },

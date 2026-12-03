@@ -14,22 +14,22 @@ module.exports = [
     expect.includes(box, 'receipts on the page edited', 'receipts warning'); expect.includes(box, '1 differ', 'count');
     expect.includes(box, 'published without approval', 'outside warning'); expect.includes(box, 'version 6', 'outside version');
   } },
-  { name: 'round 9 · B4 · Rashid · a page with no receipts reads no receipts yet', path: 'demo&current', run: async (h) => {
+  { name: 'round 9 · B4 · Rashid · a page with no receipts reads no receipts yet', path: 'demo&settings', run: async (h) => {
     const row = (await pack(h)).find((l) => l.startsWith('"receipts property","Travel policy"'));
     h.expect.includes(row, 'no receipts yet', 'Travel'); h.expect.excludes(row, 'matches', 'Travel');
   } },
-  { name: 'round 9 · B5 · Rashid · a failed property read is not "no copy"', path: 'demo&current&propertyunknown', run: async (h) => {
+  { name: 'round 9 · B5 · Rashid · a failed property read is not "no copy"', path: 'demo&settings&propertyunknown', run: async (h) => {
     const row = (await register(h)).find((l) => l.startsWith('"receipts property"'));
     h.expect.includes(row, 'couldn’t read the copy on the page', 'register row'); h.expect.excludes(row, 'no copy', 'register row');
   } },
-  { name: 'round 9 · B6 · Rashid · v6 between receipted versions was edited outside', path: 'demo&current', run: async (h) => {
+  { name: 'round 9 · B6 · Rashid · v6 between receipted versions was edited outside', path: 'demo&settings', run: async (h) => {
     const lines = await pack(h);
     const v6 = lines.find((l) => l.startsWith('"page version","Service fee schedule","6"'));
     h.expect.includes(v6, 'edited outside the app, no receipt', 'v6'); h.expect.excludes(v6, 'before tracking', 'v6');
     h.expect.includes(lines.find((l) => l.startsWith('"page version","Service fee schedule","2"')), 'before tracking', 'v2');
   } },
   // ---- C · long-open findings
-  { name: 'round 9 · C7 · Dana · rail amber in the first week, red after', path: 'demo&current', run: async ({ page, click, expect }) => {
+  { name: 'round 9 · C7 · Dana · rail amber in the first week, red after', path: 'demo&settings', run: async ({ page, click, expect }) => {
     const set = async (d) => { await page.locator('.rail .compose-actions:has(button:has-text("Change date")) input[type="date"]').fill(d); await click('.rail button:has-text("Change date")'); };
     await set(day(-1));
     expect.equal(await page.locator('.rail .overdue').getAttribute('class'), 'small warn-text overdue', 'day one');
@@ -51,7 +51,7 @@ module.exports = [
     await page.locator('.rail .reason-input').first().fill('Budget moved to Q2'); await yes.click(); await page.waitForTimeout(150);
     expect.includes(await toast(), 'reason kept', 'toast');
     expect.includes(await page.locator('.doc-wrap .doc-note').last().innerText(), 'Budget moved to Q2', 'change note');
-    await click('.topbar .tab:has-text("Current")');
+    await click('.topbar .tab:has-text("Page settings")');
     const row = (await download('.rail button:has-text("Download CSV")')).body.split('\n').find((l) => l.startsWith('"withdrawn"'));
     expect.equal(col(row, 6), 'Budget moved to Q2', 'why column');
   } },
@@ -61,27 +61,28 @@ module.exports = [
     expect.true(await yes.isDisabled(), 'yes waits for a reason');
     await page.locator('.rail .reason-input').first().fill('Legal wants a January date'); await yes.click(); await page.waitForTimeout(150);
     expect.includes(await page.locator('.rail').innerText(), 'Legal wants a January date', 'change record');
-    await click('.topbar .tab:has-text("Current")');
+    await click('.topbar .tab:has-text("Page settings")');
     const row = (await download('.rail button:has-text("Download evidence pack")')).body.split('\n').find((l) => l.startsWith('"publish cancelled"'));
     expect.includes(row, 'Legal wants a January date', 'pack row');
   } },
-  { name: 'round 9 · C10 · Grace · Must read per reader, due date and list changed', path: 'demo&current', run: async ({ text, texts, expect }) => {
+  { name: 'round 9 · C10 · Grace · Must read per reader, due date and list changed', path: 'demo&settings', run: async ({ text, texts, expect, demoDay }) => {
     const readers = await texts('.rail .readers li');
     expect.true(readers.some((r) => r.startsWith('Lim Wei · read on time')), `Lim on time: ${readers.join(' | ')}`);
     expect.true(readers.some((r) => r.startsWith('Sam Lee · not read · last read v6')), `Sam: ${readers.join(' | ')}`);
     expect.includes(await text('.rail .due-line'), 'Due date set by Dana Ong', 'due line (round 12: the date is in the top bar)');
-    expect.equal(await text('.rail .list-changed'), 'List changed 20 Oct 2026 by Dana Ong · removed Farah Lim', 'list changed');
+    expect.equal(await text('.rail .list-changed'), `List changed ${demoDay('2026-10-20')} by Dana Ong · removed Farah Lim`, 'list changed');
   } },
-  { name: 'round 9 · C10 · overdue reader reads late or overdue', path: 'demo&current&overdue', run: async ({ texts, expect }) => {
+  { name: 'round 9 · C10 · overdue reader reads late or overdue', path: 'demo&settings&overdue', run: async ({ texts, expect }) => {
     expect.true((await texts('.rail .readers li')).some((r) => r.startsWith('Sam Lee · not read · overdue')), 'Sam overdue');
   } },
-  { name: 'round 9 · C11 · Farah · signed copy says Version', path: 'demo', run: async ({ download, expect }) => {
-    const { body } = await download('.rail button.signed-copy');
+  { name: 'round 9 · C11 · Farah · signed copy says Version', path: 'demo&mine', run: async ({ click, download, expect }) => {
+    await click('summary:text-is("Signed copies")');
+    const { body } = await download('.rail .signed-copy:text-is("Lim Wei")');
     expect.includes(body, 'Version: 1 of the wording (current is 2)', 'copy'); expect.excludes(body, 'Revision:', 'copy');
   } },
   // ---- D · new asks
-  { name: 'round 9 · D12 · Rashid · dated pack has no undated rows', path: 'demo&current', run: async ({ page, download, expect }) => {
-    await page.locator('.rail input[title="From"]').fill('2026-07-01'); await page.locator('.rail input[title="To"]').fill('2026-09-30');
+  { name: 'round 9 · D12 · Rashid · dated pack has no undated rows', path: 'demo&settings', run: async ({ page, download, expect, demoIso }) => {
+    await page.locator('.rail input[title="From"]').fill(demoIso('2026-07-01')); await page.locator('.rail input[title="To"]').fill(demoIso('2026-09-30'));
     const lines = (await download('.rail button:has-text("Download evidence pack")')).body.split('\n').slice(2);
     const undated = lines.filter((l) => !l.startsWith('"version"') && col(l, 17) === '');
     expect.equal(undated.length, 0, `undated rows: ${undated.map((l) => l.slice(0, 60)).join(' | ')}`);
@@ -128,7 +129,8 @@ module.exports = [
     await page.locator('.rail .code-input').fill(code(secret, 1));
     await approve.click(); await page.waitForTimeout(200);
     expect.includes(await toast(), 'Approved', 'approved with the next code');
-    const copies = page.locator('.rail button.signed-copy');
+    await click('summary:text-is("Signed copies")');
+    const copies = page.locator('.rail button.signed-copy:text-is("Dana Ong")');
     let body = ''; for (let i = 0; i < await copies.count(); i++) { const d = await Promise.all([page.waitForEvent('download'), copies.nth(i).click()]); const t = require('fs').readFileSync(await d[0].path(), 'utf8'); if (t.includes('Approver: Dana Ong')) body = t; }
     expect.includes(body, 'Signed: with signing code · “I approve this wording as HR”', 'copy'); expect.includes(body, 'and the intent line', 'hash label');
   } },
@@ -137,30 +139,30 @@ module.exports = [
     expect.equal(await page.locator('.rail .code-input').count(), 0, 'no code field');
     expect.true(!(await page.locator('.rail button:text-is("Approve this wording")').isDisabled()), 'enabled');
   } },
-  { name: 'round 9 · E18 · Grace · Must read at each due date on screen', path: 'demo&report', viewports: ['1280', '390'], run: async ({ text, expect }) => {
+  { name: 'round 9 · E18 · Grace · Must read at each due date on screen', path: 'demo&report', viewports: ['1280', '390'], run: async ({ text, expect, demoDay }) => {
     const t = await text('table.due-results');
-    expect.includes(t, '15 Oct 2026 · version 7', 'due'); expect.includes(t, '1 of 5', 'on time'); expect.includes(t, 'Sam Lee, Dana Ong, Priya, Farah Lim', 'not read');
+    expect.includes(t, `${demoDay('2026-10-15')} · version 7`, 'due'); expect.includes(t, '1 of 5', 'on time'); expect.includes(t, 'Sam Lee, Dana Ong, Priya, Farah Lim', 'not read');
   } },
-  { name: 'round 9 · E19 · Dana · lock while under review is a space setting', path: 'demo&current', run: async ({ page, toast, text, expect }) => {
+  { name: 'round 9 · E19 · Dana · lock while under review is a space setting', path: 'demo&settings', run: async ({ page, toast, text, expect }) => {
     await page.locator('.rail .lock-toggle input').check(); await page.waitForTimeout(150);
     expect.includes(await toast(), 'lock while a change is under review · this page is locked now', 'toast');
     expect.includes(await text('.rail-block.usual'), 'Locked now · only the app and the proposer can edit', 'state line');
   } },
-  { name: 'round 9 · E20a · Rashid · control ID on every register row', path: 'demo&current', run: async ({ page, click, download, expect }) => {
+  { name: 'round 9 · E20a · Rashid · control ID on every register row', path: 'demo&settings', run: async ({ page, click, download, expect }) => {
     await page.locator('.rail .control-input').fill('CC5.3'); await click('.rail .control-field + button:has-text("Save")');
     const lines = (await download('.rail button:has-text("Download CSV")')).body.split('\n');
     expect.equal(lines[0].split(',').pop(), '"control"', 'header');
     expect.true(lines.slice(1).every((l) => l.endsWith('"CC5.3"')), 'every row');
   } },
-  { name: 'round 9 · E20b · Rashid · pack cover says the chain verified', path: 'demo&current', run: async (h) => {
+  { name: 'round 9 · E20b · Rashid · pack cover says the chain verified', path: 'demo&settings', run: async (h) => {
     const cover = (await pack(h))[0];
     h.expect.match(cover, /chain verified · \d+ records/, 'cover');
   } },
-  { name: 'round 9 · E20b · a broken chain is shown on the rail and the cover', path: 'demo&current&chainbreak', run: async (h) => {
+  { name: 'round 9 · E20b · a broken chain is shown on the rail and the cover', path: 'demo&settings&chainbreak', run: async (h) => {
     h.expect.includes((await h.text('.rail .integrity')).toLowerCase(), 'audit chain broken', 'rail');
     h.expect.includes((await pack(h))[0], 'chain BROKEN: Service fee schedule at record 3', 'cover');
   } },
-  { name: 'round 9 · E20c · Rashid · Must read against a group stays a group', path: 'demo&current', run: async ({ page, toast, text, texts, expect }) => {
+  { name: 'round 9 · E20c · Rashid · Must read against a group stays a group', path: 'demo&settings', run: async ({ page, toast, text, texts, expect }) => {
     await page.locator('.rail input[placeholder="Add a group by name"]').fill('Sal'); await page.waitForTimeout(200);
     await page.locator('.rail .results button:has-text("Sales")').click(); await page.waitForTimeout(150);
     expect.includes(await toast(), 'Added group Sales', 'toast');

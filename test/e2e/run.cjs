@@ -32,13 +32,17 @@ const expect = {
   atLeast: (actual, min, what = '') => { if (!(actual >= min)) throw new Failure(`${what} expected at least ${min}, got ${actual}`); },
 };
 
+// The demo's dates move with today (main.ts DEMO_WRITTEN): a date written as of 17 Nov 2026, as the board shows it now.
+const DEMO_SHIFT_DAYS = Math.round((Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) - Date.UTC(2026, 10, 17)) / 86400000);
+const demoIso = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + DEMO_SHIFT_DAYS * 86400000).toISOString().slice(0, 10);
+const demoDay = (iso) => new Date(`${demoIso(iso)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 function helpers(page) {
   const text = async (sel) => (await page.locator(sel).first().innerText({ timeout: 3000 }).catch(() => '')).replace(/\s+/g, ' ').trim();
   const texts = async (sel) => (await page.locator(sel).allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   const toast = () => text('.done-line');
   const click = async (sel) => { await page.locator(sel).first().click({ timeout: 3000 }); await page.waitForTimeout(150); };
   const download = async (sel) => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.locator(sel).first().click()]); return { name: d.suggestedFilename(), body: fs.readFileSync(await d.path(), 'utf8') }; };
-  return { page, text, texts, toast, click, download, expect };
+  return { page, text, texts, toast, click, download, expect, demoDay, demoIso };
 }
 
 async function main() {

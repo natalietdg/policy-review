@@ -9,6 +9,8 @@ const myApproval = (page) => page.locator('.rail-block', { hasText: /Your approv
 const tickLast = async (page) => { await page.locator('.verdict-ok').first().click(); await page.waitForTimeout(200); };
 const csvRows = (body) => body.split('\n').map((line) => line.slice(1, -1).split('","'));
 const pickPerson = async (page, scope, toggle, query, name) => {
+  const more = scope.locator(`summary[aria-label="More for ${toggle.replace(/^Replace /, '')}"]`);
+  if (await more.count()) { await more.first().click(); await page.waitForTimeout(100); }
   await scope.getByRole('button', { name: toggle, exact: true }).first().click();
   await scope.locator('input:visible').last().fill(query);
   await page.waitForTimeout(150);
@@ -24,7 +26,7 @@ module.exports = [
     run: async ({ page, toast, expect }) => {
       await tickLast(page);
       await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
-      expect.includes(await toast(), 'Approved · Legal still to go', 'done line');
+      expect.includes(await toast(), 'Approved · approved by everyone · Publish on', 'done line');
     },
   },
   {
@@ -41,7 +43,7 @@ module.exports = [
   },
   {
     name: 'fixes · round 1 · CFO · Earlier wording is a button that unfolds',
-    path: 'demo',
+    path: 'demo&mine',
     run: async ({ page, text, expect }) => {
       const lozenge = page.locator('button.lozenge-button').first();
       expect.equal(await lozenge.getAttribute('aria-expanded'), 'false', 'aria-expanded before');
@@ -64,7 +66,7 @@ module.exports = [
   },
   {
     name: 'fixes · round 1 · CFO · wait days on each pending approver',
-    path: 'demo',
+    path: 'demo&mine',
     run: async ({ page, expect }) => {
       const block = (await approvalsBlock(page).innerText()).replace(/\s+/g, ' ');
       expect.match(block, /Dana Ong .*HR waiting \d+ days?/i, 'Dana row');
@@ -75,7 +77,7 @@ module.exports = [
     name: 'fixes · round 1 · reader · each read counter names what it counts',
     path: 'demo&sentence',
     run: async ({ text, expect }) => {
-      expect.includes(await text('#receipt-card'), 'Read this wording: 2 of 4 · Lim Wei, Sam Lee', 'sentence counter');
+      expect.excludes(await text('#receipt-card'), 'Read this wording', 'no per-sentence read count (round 31: reads are per version)');
       expect.includes(await text('.rail'), 'Read version 7: 1 · older version: Sam Lee (v6), Dana Ong (v6)', 'version counter');
     },
   },
@@ -129,7 +131,7 @@ module.exports = [
       await page.locator('#change-1 textarea').fill('Card line is not enough');
       await page.locator('#change-1').getByRole('button', { name: 'Send', exact: true }).click(); await page.waitForTimeout(200);
       const block = (await myApproval(page).innerText()).replace(/\s+/g, ' ');
-      expect.match(block, /Sentence 2 Not this: Card line is not enough 1 open question · approve anyway\? Object with my notes/i, 'notes above the button');
+      expect.match(block, /Sentence 2 Not this: Card line is not enough CFO asked Priya: “Does RM 60 include GST\?” · not answered yet .*Object with my notes/i, 'notes above the button');
       await button(page, 'Object with my notes').click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Sent to Priya · 1 note · posted on the page', 'done line');
     },
@@ -148,16 +150,16 @@ module.exports = [
   {
     name: 'fixes · round 1 · auditor · version receipt at the top of Current',
     path: 'demo&current',
-    run: async ({ page, expect }) => {
+    run: async ({ page, expect, demoDay }) => {
       const first = (await page.locator('.rail > *').first().innerText()).replace(/\s+/g, ' ');
       expect.match(first, /^Version 7 is in force/i, 'first rail block');
-      expect.includes(first, 'Legal (Lim Wei) · 27 Sept 2026, CFO (Mei Tan) · 28 Sept 2026', 'approvers with roles and dates');
-      expect.includes(first, '1 Oct 2026', 'effective date');
+      expect.includes(first, `Legal (Lim Wei) · ${demoDay('2026-09-27')}, CFO (Mei Tan) · ${demoDay('2026-09-28')}`, 'approvers with roles and dates');
+      expect.includes(first, `${demoDay('2026-10-01')}`, 'effective date');
     },
   },
   {
     name: 'fixes · round 1 · auditor · CSV carries version, approval and suggestion rows',
-    path: 'demo&current',
+    path: 'demo&settings&mine',
     run: async ({ download, expect }) => {
       const { body } = await download('button:has-text("Download CSV")');
       const types = new Set(csvRows(body).slice(1).map((r) => r[0]));
@@ -166,7 +168,7 @@ module.exports = [
   },
   {
     name: 'fixes · round 1 · Legal · Earlier wording shows the wording they signed',
-    path: 'demo',
+    path: 'demo&mine',
     run: async ({ page, text, expect }) => {
       await page.locator('button.lozenge-button').first().click(); await page.waitForTimeout(150);
       const fold = await text('.signed');
@@ -202,9 +204,9 @@ module.exports = [
   {
     name: 'fixes · round 2 · proposer · Cancel publish asks, then confirms',
     path: 'demo&page=1&change=1-5',
-    run: async ({ page, toast, expect }) => {
-      await button(page, 'Cancel the 1 Jan 2027 publish').click(); await page.waitForTimeout(150);
-      expect.true(await page.getByText('Cancel the 1 Jan 2027 publish? Approvals stay.').isVisible(), 'confirm row');
+    run: async ({ page, toast, expect, demoDay }) => {
+      await button(page, `Cancel the ${demoDay('2027-01-01')} publish`).click(); await page.waitForTimeout(150);
+      expect.true(await page.getByText(`Cancel the ${demoDay('2027-01-01')} publish? Approvals stay.`).isVisible(), 'confirm row');
       await page.locator('.reason-input:visible').first().fill('Date moved'); await button(page, 'Yes, cancel').click(); await page.waitForTimeout(200);
       expect.includes(await toast(), 'Publish cancelled · approvals stand · press Publish when ready', 'done line');
     },
@@ -249,9 +251,9 @@ module.exports = [
   {
     name: 'fixes · round 2 · owner · left list recounts after an action',
     path: 'demo&page=1&change=1-5',
-    run: async ({ page, text, expect }) => {
+    run: async ({ page, text, expect, demoDay }) => {
       expect.includes(await text('.nav-row:has-text("Service fee schedule")'), '1 open · 2 queued', 'before');
-      await button(page, 'Cancel the 1 Jan 2027 publish').click();
+      await button(page, `Cancel the ${demoDay('2027-01-01')} publish`).click();
       await page.locator('.reason-input:visible').first().fill('Date moved'); await button(page, 'Yes, cancel').click(); await page.waitForTimeout(200);
       expect.includes(await text('.nav-row:has-text("Service fee schedule")'), '2 open · 1 queued', 'after cancel');
     },
@@ -259,9 +261,9 @@ module.exports = [
   {
     name: 'fixes · round 2 · reader · proposed sentence card, headings not clickable, ask form closes',
     path: 'demo',
-    run: async ({ page, text, expect }) => {
+    run: async ({ page, text, expect, demoDay }) => {
       await sentence(page, 'The support fee is RM 60 per seat a month').click(); await page.waitForTimeout(150);
-      expect.includes(await text('#receipt-card'), 'Proposed in “Raise the support fee and require purchase orders” · not in force · effective 1 Dec 2026 if approved', 'record card');
+      expect.includes(await text('#receipt-card'), `Proposed in “Raise the support fee and require purchase orders” · not in force · effective ${demoDay('2026-12-01')} if approved`, 'record card');
       await button(page, 'Ask about this sentence').click(); await page.waitForTimeout(150);
       expect.equal(await page.locator('#receipt-card textarea').count(), 1, 'ask form open');
       await sentence(page, 'Invoices are payable within 30 days.').click(); await page.waitForTimeout(150);
@@ -282,7 +284,7 @@ module.exports = [
   },
   {
     name: 'fixes · round 2 · auditor · CSV has at and state, read sentence rows, publisher',
-    path: 'demo&current',
+    path: 'demo&settings',
     run: async ({ download, expect }) => {
       const rows = csvRows((await download('button:has-text("Download CSV")')).body);
       const head = rows[0];
@@ -295,8 +297,8 @@ module.exports = [
   {
     name: 'fixes · round 2 · auditor · dates carry the year, a past date warns',
     path: 'demo&propose=3',
-    run: async ({ page, text, expect }) => {
-      expect.includes(await text('.topbar'), 'effective 1 Feb 2027', 'top bar date');
+    run: async ({ page, text, expect, demoDay }) => {
+      expect.includes(await text('.topbar'), `effective ${demoDay('2027-02-01')}`, 'top bar date');
       await page.locator('.rail input[type=date]').first().fill('2020-01-01'); await page.waitForTimeout(150);
       expect.includes(await text('.rail'), '1 Jan 2020 is past · it publishes as soon as everyone approves', 'step 3');
     },
@@ -314,7 +316,7 @@ module.exports = [
     run: async ({ page, base, expect }) => {
       await page.locator('.rail label', { hasText: 'Title' }).locator('input').fill('Keep this title'); await page.waitForTimeout(100);
       await page.goto(`${base}?demo&current`); await page.waitForTimeout(300);
-      const resume = page.locator('.topbar button.primary').first();
+      const resume = page.locator('.topbar button', { hasText: 'Continue your change' }).first();
       expect.equal((await resume.innerText()).trim(), 'Continue your change · 2 sentences', 'Current button');
       await resume.click(); await page.waitForTimeout(200);
       expect.true(await page.locator('.rail').innerText().then((t) => t.includes('Keep this title')) || await page.locator('.rail input').first().inputValue() === 'Keep this title', 'title restored');
@@ -342,7 +344,7 @@ module.exports = [
       await page.locator('.rail .compose.form button.button', { hasText: 'Object' }).click(); await page.waitForTimeout(200);
       await tickLast(page);
       await button(page, 'Approve this wording').click(); await page.waitForTimeout(200);
-      expect.includes(await toast(), 'Approved · your objection is withdrawn · Legal still to go', 'done line');
+      expect.includes(await toast(), 'Approved · your objection is withdrawn · approved by everyone', 'done line');
     },
   },
 
@@ -351,20 +353,21 @@ module.exports = [
     name: 'fixes · round 3 · proposer · Remind late approvers from the report',
     path: 'demo&report',
     run: async ({ page, toast, expect }) => {
-      const row = page.locator('table.report tr', { hasText: 'Count public holidays in leave' }).first();
+      expect.equal(await page.locator('table.report tr', { hasText: 'Count public holidays in leave' }).getByRole('button', { name: 'Remind' }).count(), 0, 'no Remind on a row waiting on you (round 31)');
+      const row = page.locator('table.yours-elsewhere tr', { hasText: 'Carry over five unused leave days' }).first();
       await row.getByRole('button', { name: 'Remind' }).click(); await page.waitForTimeout(200);
-      expect.includes(await toast(), 'Reminded Lim Wei and Dana Ong · on the page', 'done line');
+      expect.includes(await toast(), 'Reminded Dana Ong and Mei Tan · on the page', 'done line');
       expect.match((await row.innerText()).replace(/\s+/g, ' '), /reminded \d{1,2} \w{3,4} \d{4}/, 'report row');
     },
   },
   {
     name: 'fixes · round 3 · auditor · Must read is edited by page editors only, and logged',
-    path: 'demo&current&reader',
+    path: 'demo&settings&reader',
     run: async ({ page, base, text, expect, download }) => {
       const block = page.locator('.rail-block', { hasText: /Must read · 4/i }).first();
       expect.includes((await block.innerText()).replace(/\s+/g, ' '), 'Set by whoever can edit this page', 'reader Must read');
       expect.equal(await block.locator('input, button').count(), 0, 'reader controls');
-      await page.goto(`${base}?demo&current`); await page.waitForTimeout(300);
+      await page.goto(`${base}?demo&settings`); await page.waitForTimeout(300);
       const rows = csvRows((await download('button:has-text("Download CSV")')).body);
       expect.atLeast(rows.filter((r) => r[0] === 'must read changed').length, 1, 'must read changed rows');
     },
@@ -380,7 +383,7 @@ module.exports = [
   },
   {
     name: 'fixes · round 3 · owner · Replace an approver keeps the other approvals',
-    path: 'demo',
+    path: 'demo&mine',
     run: async ({ page, toast, expect }) => {
       await pickPerson(page, approvalsBlock(page), 'Replace Lim Wei', 'Far', 'Farah Lim');
       expect.includes(await toast(), 'Farah Lim replaces Lim Wei as Legal · told on the page · other approvals stand', 'done line');
@@ -432,10 +435,10 @@ module.exports = [
   {
     name: 'fixes · round 3 · reader · since you last read, and a personal Must read line',
     path: 'demo&current',
-    run: async ({ page, text, toast, expect }) => {
+    run: async ({ page, text, toast, expect, demoDay }) => {
       const rail = await text('.rail');
       expect.includes(rail, 'Since you read version 6 · 1 sentence changed · marked on the page', 'since line');
-      expect.includes(await text('.topbar'), 'You must read version 7 by 1 May 2027', 'Must read line (round 12: said once, in the top bar)');
+      expect.includes(await text('.topbar'), `You must read version 7 by ${demoDay('2027-05-01')}`, 'Must read line (round 12: said once, in the top bar)');
       expect.atLeast(await page.locator('.doc .since').count(), 1, 'changed sentence marked');
       await button(page, 'I’ve read version 7').click(); await page.waitForTimeout(200);
       expect.match(await toast(), /Read version 7 · recorded \d{1,2} \w{3,4} \d{4}/, 'ack line');
@@ -452,7 +455,7 @@ module.exports = [
   },
   {
     name: 'fixes · round 3 · auditor · register ties rows to a change and a wording',
-    path: 'demo&current',
+    path: 'demo&settings',
     run: async ({ page, toast, download, expect }) => {
       const rows = csvRows((await download('button:has-text("Download CSV")')).body);
       expect.equal(rows[0].length, 21, 'columns (round 9 adds control)');
@@ -467,7 +470,7 @@ module.exports = [
     name: 'fixes · round 3 · CFO · money line under the strip',
     path: 'demo', viewports: ['1280', '390'],
     run: async ({ text, expect }) => {
-      expect.equal(await text('.summary-line'), 'RM 40 → RM 60 (+50%) · RM 90 new · RM 50 new · 1 of 3 approved', 'money line');
+      expect.equal(await text('.summary-line'), 'RM 40 → RM 60 (+50%) · RM 90 new · RM 50 new · you are the last approver', 'money line');
     },
   },
   {
@@ -480,23 +483,23 @@ module.exports = [
   {
     name: 'fixes · round 3 · owner · the report has Mine, Remind, Publishes soon and CSV',
     path: 'demo&report',
-    run: async ({ page, text, expect }) => {
-      expect.equal(await page.getByRole('button', { name: 'Remind' }).count(), 3, 'Remind per row (round 9: and on the sent row)');
+    run: async ({ page, text, expect, demoDay }) => {
+      expect.equal(await page.getByRole('button', { name: 'Remind' }).count(), 1, 'Remind on the sent row only (round 31: none on rows waiting on you)');
       expect.true(await button(page, 'Show everyone · 3').isVisible(), 'mine toggle');
       expect.true(await button(page, 'Download CSV').isVisible(), 'CSV');
       const body = await text('main, .board');
       expect.includes(body, 'Publishes soon · 2', 'calendar heading');
-      expect.includes(body, '“Answer disputed invoices within 10 days” · Sam Lee 1 Jan 2027', 'calendar row');
+      expect.includes(body, `“Answer disputed invoices within 10 days” · Sam Lee ${demoDay('2027-01-01')}`, 'calendar row');
     },
   },
   {
     name: 'fixes · round 3 · polish · and-lists on the publish line and the popup',
-    path: 'demo',
+    path: 'demo&mine',
     run: async ({ page, base, text, expect }) => {
-      expect.includes(await text('.rail'), 'Waiting on Legal and HR', 'publish line');
+      expect.true((await page.locator('.modes .tab').allInnerTexts()).some((t) => t.includes('waiting on Legal and HR')), 'tab line (round 31: the Publish block waits until it can be pressed)');
       await page.goto(`${base}?demo&view=popup`); await page.waitForTimeout(300);
       const lines = (await page.evaluate(() => document.body.innerText)).split('\n').map((l) => l.trim());
-      expect.true(lines.includes('Waiting on Legal and HR · “Raise the support fee and require purchase orders”'), `popup lines ${JSON.stringify(lines)}`);
+      expect.true(lines.includes('Waiting on HR · “Raise the support fee and require purchase orders”'), `popup lines ${JSON.stringify(lines)}`);
     },
   },
 
@@ -521,15 +524,15 @@ module.exports = [
   {
     name: 'fixes · stickiness · P6 · popup says what changed since you read',
     path: 'demo&view=popup',
-    run: async ({ page, expect }) => {
-      expect.includes(await page.evaluate(() => document.body.innerText), 'Since version 6 · 1 sentence changed', 'popup');
+    run: async ({ page, expect, demoDay }) => {
+      expect.includes(await page.evaluate(() => document.body.innerText), `Read by ${demoDay('2027-05-01')} · 1 sentence changed`, 'popup');
     },
   },
   {
     name: 'fixes · stickiness · P9 · Must read pages with no change are on the board',
     path: 'demo',
-    run: async ({ text, expect }) => {
-      expect.equal(await text('.nav-row:has-text("Travel policy")'), 'Travel policy 5 of 12 to read · by 1 Dec 2026', 'page row');
+    run: async ({ text, expect, demoDay }) => {
+      expect.equal(await text('.nav-row:has-text("Travel policy")'), `Travel policy 5 of 12 to read · by ${demoDay('2026-12-01')}`, 'page row');
     },
   },
   {
@@ -548,7 +551,7 @@ module.exports = [
     name: 'fixes · stickiness · P11 · report opens on Mine when rows wait on you',
     path: 'demo&report',
     run: async ({ page, text, expect }) => {
-      expect.equal(await text('h1.title'), 'Waiting on you', 'report title');
+      expect.equal(await text('h1.title'), 'Waiting on you · 2', 'report title');
       expect.true(await button(page, 'Show everyone · 3').isVisible(), 'toggle offers everyone');
     },
   },
@@ -571,7 +574,7 @@ module.exports = [
       await page.locator('#change-0').getByRole('button', { name: 'Send', exact: true }).click(); await page.waitForTimeout(200);
       const block = (await myApproval(page).innerText()).replace(/\s+/g, ' ');
       expect.match(block, /Sentence 1 Not this: RM 60 is too steep/i, 'note listed');
-      expect.includes(block, 'Approve · 1 sentence to go', 'still one to go');
+      expect.includes(block, 'Tick 1 more sentence', 'still one to go');
     },
   },
   {
@@ -598,7 +601,7 @@ module.exports = [
   },
   {
     name: 'fixes · stickiness · P17 · add a group to Must read by name',
-    path: 'demo&current',
+    path: 'demo&settings',
     run: async ({ page, toast, expect }) => {
       await page.getByPlaceholder('Add a group by name').fill('Sal'); await page.waitForTimeout(150);
       await button(page, 'Sales').click(); await page.waitForTimeout(200);
@@ -607,7 +610,7 @@ module.exports = [
   },
   {
     name: 'fixes · stickiness · P18 · register date range and a typed done line',
-    path: 'demo&current',
+    path: 'demo&settings',
     run: async ({ page, toast, download, expect }) => {
       const all = await download('button:has-text("Download CSV")');
       expect.match(await toast(), /^✓ Downloaded .*-all-time\.csv · \d+ rows · \d+ [a-z ]+ · \d+ [a-z ]+ · \d+ [a-z ]+$/, 'typed done line');
@@ -619,7 +622,7 @@ module.exports = [
   },
   {
     name: 'fixes · stickiness · P19 · no revision or merge in the CSV',
-    path: 'demo&current',
+    path: 'demo&settings',
     run: async ({ download, text, expect }) => {
       const { body } = await download('button:has-text("Download CSV")');
       const word = body.match(/\b(merge|merged|revision|revisions|rebase)\b/i);
@@ -628,7 +631,7 @@ module.exports = [
   },
   {
     name: 'fixes · stickiness · P20 · earlier wording strikes what changed',
-    path: 'demo',
+    path: 'demo&mine',
     run: async ({ page, expect }) => {
       await page.locator('button.lozenge-button').first().click(); await page.waitForTimeout(150);
       expect.atLeast(await page.locator('.signed s').count(), 1, 'struck words');
@@ -638,8 +641,8 @@ module.exports = [
   {
     name: 'fixes · stickiness · P22 · phone top bar says you must read',
     path: 'demo&current', viewports: PHONE,
-    run: async ({ text, expect }) => {
-      expect.includes(await text('.topbar'), 'You must read version 7 by 1 May 2027', 'top bar');
+    run: async ({ text, expect, demoDay }) => {
+      expect.includes(await text('.topbar'), `You must read version 7 by ${demoDay('2027-05-01')}`, 'top bar');
     },
   },
 ];

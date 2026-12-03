@@ -13,8 +13,8 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 9. Open a change as an approver (not its proposer). "Your approval" is the first block under the head; Approve unlocks after "Show next sentence" has shown every sentence.
 10. Open a change you proposed with others named. "You proposed this · … decide" shows in place of the Approve button; the approve resolver refuses too (try it from Slack).
 11. A Rovo draft shows as a row under "Under review" with "AI draft · pick approvers"; clicking it opens the form on step 2 with its sentences and title; sending keeps its id.
-12. Click a published sentence in Current. The record shows "Read by N of M" and "I’ve read this sentence"; pressing it adds you and survives a reload.
-13. Left list: "Waiting on someone · N" opens the report; rows open the change on its page; a change older than seven days is marked late.
+12. Click a published sentence in Current. The record shows who approved it and when; reads are recorded per version with "I’ve read version N", which survives a reload.
+13. Left list: "Waiting on anyone · N" opens the report; rows open the change on its page; a change older than seven days is marked late.
 14. On a change with a conflict, as its proposer: "Drop my sentence" removes that sentence (approvals cleared, revision up); "Keep mine" records "Kept · date".
 15. As an approver, open a change: the board lands on the first unreviewed sentence; the strip reads "0 of N sentences"; the rail head is gone and the top bar shows the page, the chips and no propose control.
 16. Press "Looks right" on a sentence: it folds, the strip and the Approve button count up; reload: the tick is still there (storage, not memory).
@@ -41,7 +41,7 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 37. The Object link's button stays disabled until a reason is typed; a "Not this" or "Ask" form's Send likewise.
 38. Approving while you have an objection says "your objection is withdrawn"; an approved row keeps "N questions open".
 39. A suggested wording with a semicolon is one note, counted once.
-40. The left list's counts and "Waiting on someone" update after an action on the page (cancel a publish: open up, queued down).
+40. The left list's counts and "Waiting on anyone" update after an action on the page (cancel a publish: open up, queued down).
 41. Clicking a proposed sentence on a change tab says "Proposed in … · not in force"; headings do not open a card; picking a sentence closes the ask form.
 42. Approvals block: "sent today" on a fresh send, "waiting N days · reworded M days ago" after a reword, nothing on a withdrawn or scheduled change.
 43. CSV: 17 columns with `at` and `state`; `outside` rows on a page with versions published around the app; a `withdrawn` row; `read sentence` rows; the version row carries its publisher.
@@ -84,7 +84,7 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 80. Replace someone everywhere: as an editor, replace a departed approver; the toast reads "Replaced on N changes · skipped M"; each touched change names the new person in the same role and a page comment mentions them; a change on a page you cannot edit, or where the new person proposed it or already approves, is skipped; scheduled changes are untouched.
 81. Must read snapshot: set a due date of yesterday on a page with a list; after the next hourly run the register has "must read at due date" rows dated that day with "read on time" or "not read"; remove a person and change the date; their snapshot row is still there. A ranged register outside today keeps snapshot rows and drops live "must read" rows.
 82. Report: the Amount column shows "RM 40 → RM 60" style values and sorts on a header click; "Sent by you · N" lists your live changes across pages and flags "Can't publish" when you sit in a pending approver slot or an objection stands.
-83. Download signed copy on an approval saves a .txt with page, change, wording, the exact sentences, approver, role, account id and time; the earlier-wording fold shows the signed text struck and a "Now" line with additions marked.
+83. Signed copies › an approver’s name (under Approvals) saves a .txt with page, change, wording, the exact sentences, approver, role, account id and time; the earlier-wording fold shows the signed text struck and a "Now" line with additions marked.
 84. Current: a sentence an open change edits reads "change under review ›" under it and the click opens that change.
 85. Must read snapshot (live): publish a new version just after midnight UTC on the day after a due date; the next hourly snapshot carries the version in force when the due date ended, and anyone who read it by then is "read on time".
 86. Usual approvers (live): save the space list on a page that already had a change; step 3 on that page starts from the space list ("Usual approvers for this space"); send a change and the page list wins again. "Replace someone everywhere" also swaps the person on every page and space usual list (check step 3 on another page).
@@ -92,7 +92,7 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 88. Replace everywhere toast (live) names the proposers of the changed changes when three or fewer; Remove from Must read asks "Remove <name> from Must read?" first.
 89. Signed copy (live, published change): "Published as: page version N"; the SHA-256 line matches `printf '%s' "<sentences joined by newline>" | shasum -a 256`.
 90. Publish keeps inline markup (live): a paragraph with a link, a bold word and an inline Jira macro; change one number in it, approve and publish; the published version still has the link, the bold and the macro, and Confluence's compare shows only the number changed. A removed sentence's paragraph is gone, not left empty.
-91. Permissions (live): a user who cannot view a restricted page sees neither the page nor its changes in the board list, "Waiting on someone", "Publishes soon" or "Sent by you"; the Rovo "where did this sentence come from" action on that page answers "You cannot view that page."
+91. Permissions (live): a user who cannot view a restricted page sees neither the page nor its changes in the board list, "Waiting on anyone", "Publishes soon" or "Sent by you"; the Rovo "where did this sentence come from" action on that page answers "You cannot view that page."
 92. Two approvers press Approve within the same second (two browsers): both approvals are on the change afterwards. Two changes proposed at the same moment get different ids.
 93. Board with more than 50 pages holding changes: every page appears, and weekly reminders and Replace everywhere reach page 51 onward.
 94. Reword with the same draft twice: the second answers "Same wording as now · nothing to reword" and no approver is pinged.

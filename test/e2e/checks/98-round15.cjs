@@ -15,7 +15,7 @@ module.exports = [
   } },
 ];
 module.exports.push(
-  { name: 'round 15 · A4 · an editor saves this quarter so far as a page from the board', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, click, toast, expect }) => {
+  { name: 'round 15 · A4 · an editor saves this quarter so far as a page from the board', path: 'demo&settings', viewports: ['1280', '390'], run: async ({ page, click, toast, expect }) => {
     await click('.rail button:has-text("Save quarter so far as a page")');
     expect.includes(await toast(), 'saved as a page in this space', 'done line');
     // Round 16: live, nothing showed by the link; the confirmation sits in the register box with the button.

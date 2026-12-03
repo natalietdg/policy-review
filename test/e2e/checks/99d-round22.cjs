@@ -20,7 +20,7 @@ module.exports = [
     await page.locator('.rail .compose.form textarea').first().fill('RM 60 is too steep');
     await page.locator('.rail .compose.form button.button', { hasText: 'Object' }).click(); await page.waitForTimeout(200);
     await click('button:text-is("Withdraw my objection")');
-    await click('.modes .tab:text-is("Current")');
+    await click('.modes .tab:text-is("Page settings")');
     const { body } = await download(`${REGISTER} button:has-text("Download CSV")`);
     const rows = csvRows(body).filter((r) => r[3] === '1-3');
     const objection = rows.find((r) => r[0] === 'objection' && r[6].startsWith('RM 60 is too steep'));
@@ -45,7 +45,7 @@ module.exports = [
     expect.excludes(await text('.rail-block.status'), 'Publish stopped', 'no longer stopped');
   } },
   { name: 'round 22 · 9 · a proposer in their own approver slot gets one instruction everywhere', path: 'demo&mine', viewports: ['1280', '390'], run: async ({ page, text, expect }) => {
-    expect.includes(await text('.status-line'), 'replace yourself', 'status line');
+    expect.includes([await text('.status-main'), await page.locator('.status-more').getAttribute('title')].join(' · '), 'replace yourself', 'status line (round 31: behind N more)');
     expect.includes(await text('.rail-block.status .cannot'), 'replace yourself under Approvals', 'change block');
     expect.includes(await myApproval(page).innerText(), 'replace yourself under Approvals', 'your approval');
     expect.excludes(await text('.rail'), 'withdraw and resend', 'no second instruction');
@@ -62,12 +62,12 @@ module.exports = [
     expect.equal(await text('.done-line'), '✓ Demo · nothing was disconnected', 'toast');
     expect.equal(dialogs, 0, 'no browser dialog');
   } },
-  { name: 'round 22 · 11 · the demo shows Jira keys plain, never a link to its own host', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, text, expect }) => {
+  { name: 'round 22 · 11 · the demo shows Jira keys plain, never a link to its own host', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, text, expect, demoDay }) => {
     expect.equal(await page.locator('a[href*="/browse/"]').count(), 0, 'browse links');
     expect.equal((await page.locator('.rail-block.jira .jira-issues .key').allInnerTexts()).join(','), 'PAY-512,PAY-530', 'plain keys');
-    expect.match(await text('.decision-flag'), /^Decided in PAY-512 after this version · 4 Nov 2026 · /, 'decision line, no arrow');
+    expect.true((await text('.decision-flag')).startsWith(`Decided in PAY-512 after this version · ${demoDay('2026-11-04')} · `), 'decision line, no arrow');
   } },
-  { name: 'round 21 · 8 · a pack with no chain says no chain records yet', path: 'demo&current&fresh', run: async ({ download, expect }) => {
+  { name: 'round 21 · 8 · a pack with no chain says no chain records yet', path: 'demo&settings&fresh', run: async ({ download, expect }) => {
     const { body } = await download('button:has-text("Download evidence pack")');
     const cover = body.split('\n')[0];
     expect.includes(cover, 'no chain records yet', 'cover');

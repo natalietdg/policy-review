@@ -4,7 +4,7 @@ const navRow = (page, title) => page.locator('.nav-row', { hasText: title }).fir
 const DATE = /\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec) \d{4}\b/;
 
 module.exports = [
-  { name: 'round 23 · 12 · the demo Travel policy has its own Must read, no Jira keys and no page 1 chain', path: 'demo', viewports: ['1280', '390'], run: async ({ page, text, click, expect }) => {
+  { name: 'round 23 · 12 · the demo Travel policy has its own Must read, no Jira keys and no page 1 chain', path: 'demo', viewports: ['1280', '390'], run: async ({ page, text, click, expect, demoDay }) => {
     await click('.status-line .status-read');
     expect.includes(await text('.doc-title'), 'Travel policy', 'the status link opened Travel');
     const rail = await text('.rail');
@@ -12,7 +12,7 @@ module.exports = [
     expect.excludes(rail, 'PAY-530', 'no page 1 Jira keys');
     expect.true(!/chain verified/i.test(rail), `no page 1 chain line: ${rail.slice(0, 200)}`);
     expect.true(!/must read\s*0\b/i.test(rail), `Must read is not 0: ${rail.slice(0, 300)}`);
-    expect.match(await text('.topbar'), /must read version 1 by 1 Dec 2026/i, 'the date the left list says');
+    expect.includes(await text('.topbar'), `must read version 1 by ${demoDay('2026-12-01')}`, 'the date the left list says');
   } },
   { name: 'round 23 · 12 · back on page 1 the chain line returns', path: 'demo', run: async ({ page, text, expect }) => {
     await navRow(page, 'Travel policy').click(); await page.waitForTimeout(200);
@@ -23,14 +23,14 @@ module.exports = [
   { name: 'round 23 · 13 · no link on the board points at the panel host', path: 'demo&report', viewports: ['1280', '390'], run: async ({ page, expect }) => {
     expect.equal(await page.locator('a[href^="/wiki"]').count(), 0, 'relative /wiki links');
   } },
-  { name: 'round 23 · 15 · All pages names a page it could not read and still downloads', path: 'demo&current&unreadable', run: async ({ page, download, toast, expect }) => {
+  { name: 'round 23 · 15 · All pages names a page it could not read and still downloads', path: 'demo&settings&unreadable', run: async ({ page, download, toast, expect }) => {
     const { body } = await download('.rail-block.register button:has-text("All pages")');
     expect.match(body, /"page not read","Leave policy"/, 'a row for the page');
     expect.includes(body, '"Travel policy"', 'the pages after it are still read');
     expect.includes(await toast(), '1 page not read: Leave policy', 'done line');
     expect.equal(await page.locator('.download-progress').count(), 0, 'progress line cleared');
   } },
-  { name: 'round 23 · 15 · the evidence pack counts a page it could not read on its cover', path: 'demo&current&unreadable', run: async ({ download, expect }) => {
+  { name: 'round 23 · 15 · the evidence pack counts a page it could not read on its cover', path: 'demo&settings&unreadable', run: async ({ download, expect }) => {
     const { body } = await download('button:has-text("Download evidence pack")');
     expect.includes(body.split('\n')[0], '1 page not read', 'cover');
     expect.match(body, /"page not read","Leave policy"/, 'row');
@@ -67,21 +67,21 @@ module.exports = [
     await click('button:has-text("Create a sample page")');
     expect.true(await page.getByText('Demo · no page was created').isVisible(), 'demo note');
   } },
-  { name: 'round 23 · 22 · picking a person shows their signing state before Reset', path: 'demo&admin', viewports: ['1280', '390'], run: async ({ page, text, click, expect }) => {
+  { name: 'round 23 · 22 · picking a person shows their signing state before Reset', path: 'demo&admin', viewports: ['1280', '390'], run: async ({ page, text, click, expect, demoDay }) => {
     await click('.signing-admin button:has-text("Pick a person")');
     await page.locator('.signing-admin input[placeholder="Name"]').fill('Mei');
     await click('.signing-admin .results button:has-text("Mei Tan")');
-    expect.includes(await text('.signing-admin'), 'Mei Tan · set up · expires 31 Mar 2027', 'state and expiry');
+    expect.includes(await text('.signing-admin'), `Mei Tan · set up · expires ${demoDay('2027-03-31')}`, 'state and expiry');
     await page.locator('.signing-admin input[placeholder="Name"]').fill('Lim');
     await click('.signing-admin .results button:has-text("Lim Wei")');
     expect.includes(await text('.signing-admin'), 'Lim Wei · not set up', 'not set up');
   } },
-  { name: 'round 23 · 23 · one date format across nav, top bar and popup', path: 'demo', viewports: ['1280'], run: async ({ page, text, expect, base }) => {
-    expect.match(await text('.nav-row:has-text("Travel policy")'), /by 1 Dec 2026$/, 'nav');
+  { name: 'round 23 · 23 · one date format across nav, top bar and popup', path: 'demo', viewports: ['1280'], run: async ({ page, text, expect, base, demoDay }) => {
+    expect.true((await text('.nav-row:has-text("Travel policy")')).endsWith(`by ${demoDay('2026-12-01')}`), 'nav');
     expect.match(await text('.rail'), DATE, 'rail uses the format');
     expect.true(!/\b(January|February|March|April|June|July|August|September|October|November|December) \d{1,2}, \d{4}/.test(await text('.board')), 'no month-first dates on the board');
     await page.goto(`${base}?demo&view=popup`); await page.waitForTimeout(300);
-    expect.match(await text('.must-read-line'), /Read by 1 May 2027/, 'popup');
+    expect.includes(await text('.must-read-line'), `Read by ${demoDay('2027-05-01')}`, 'popup');
   } },
   { name: 'round 23 · 25 · a phone folds the page list to the open page', path: 'demo', viewports: ['390'], run: async ({ page, click, expect }) => {
     const visibleRows = async () => page.locator('.nav-row:not(.report-row):visible').count();

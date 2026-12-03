@@ -51,7 +51,7 @@ module.exports = [
   },
   {
     name: `${R5}owner · space usual approvers can be seen and set, and step 3 starts from them`,
-    path: 'demo&current', viewports: ['1280'],
+    path: 'demo&settings', viewports: ['1280'],
     run: async ({ page, text, toast, click, expect }) => {
       const block = await text('.rail-block.usual');
       expect.includes(block, 'New changes in this space start here', 'usual block');
@@ -59,6 +59,7 @@ module.exports = [
       await page.locator('.rail-block.usual .chip', { hasText: 'Lim Wei' }).getByRole('button', { name: 'Remove' }).click();
       await click('.rail-block.usual button:has-text("Save usual approvers")');
       expect.equal(await toast(), '✓ Usual approvers saved · HR, CFO', 'save toast');
+      await click('.modes .tab:text-is("Current")');
       await click('button:has-text("Propose your edits")');
       await page.waitForTimeout(200);
       await page.locator('input[placeholder="e.g. Raise the support fee"]').fill('Fee change');
@@ -71,7 +72,7 @@ module.exports = [
   },
   {
     name: `${R5}owner · replace a departed approver everywhere at once`,
-    path: 'demo&current', viewports: ['1280'],
+    path: 'demo&settings', viewports: ['1280'],
     run: async ({ page, toast, click, expect }) => {
       await click('.rail-block.usual summary:has-text("Replace someone everywhere")');
       const p = await searchIn(page, 'Replace Lim Wei everywhere', 'Far');
@@ -82,7 +83,7 @@ module.exports = [
   },
   {
     name: `${R6}owner · replace everywhere also updates the usual list`,
-    path: 'demo&current', viewports: ['1280'],
+    path: 'demo&settings', viewports: ['1280'],
     run: async ({ page, text, click, expect }) => {
       await click('.rail-block.usual summary:has-text("Replace someone everywhere")');
       const p = await searchIn(page, 'Replace Lim Wei everywhere', 'Far');
@@ -105,7 +106,7 @@ module.exports = [
   },
   {
     name: `${R5}owner · Remove from Must read asks first`,
-    path: 'demo&current', viewports: ['1280'],
+    path: 'demo&settings', viewports: ['1280'],
     run: async ({ page, toast, expect }) => {
       const block = mustReadBlock(page);
       await block.locator('.chip', { hasText: 'Lim Wei' }).getByRole('button', { name: 'Remove' }).click();
@@ -139,7 +140,7 @@ module.exports = [
   },
   {
     name: `${R6}owner · a past Must read date says it is past`,
-    path: 'demo&current', viewports: ['1280'],
+    path: 'demo&settings', viewports: ['1280'],
     run: async ({ page, toast, expect }) => {
       const block = mustReadBlock(page);
       await block.locator('input[type=date]').fill('2026-11-01');
@@ -198,7 +199,7 @@ module.exports = [
   },
   {
     name: `${R5}legal · earlier-wording fold marks what was added since`,
-    path: 'demo', viewports: ['1280'],
+    path: 'demo&mine', viewports: ['1280'],
     run: async ({ page, text, expect }) => {
       await page.locator('.related-row', { hasText: 'Lim Wei' }).locator('.lozenge-button').click();
       await page.waitForTimeout(150);
@@ -211,9 +212,10 @@ module.exports = [
   },
   {
     name: `${R5}legal · signed copy per approver downloads`,
-    path: 'demo', viewports: ['1280'],
-    run: async ({ download, toast, expect }) => {
-      const { name, body } = await download('.signed-copy');
+    path: 'demo&mine', viewports: ['1280'],
+    run: async ({ click, download, toast, expect }) => {
+      await click('summary:text-is("Signed copies")');
+      const { name, body } = await download('.signed-copy:text-is("Lim Wei")');
       expect.equal(name, 'Service-fee-schedule-1-3-Lim-Wei-signed.txt', 'file name');
       for (const line of ['Page: Service fee schedule', 'Approver: Lim Wei', 'Account id: lim', 'Version: 1 of the wording (current is 2)', '1. The support fee is RM 55 per seat a month.']) expect.includes(body, line, 'signed copy');
       expect.equal(await toast(), `✓ Downloaded ${name}`, 'download toast');
@@ -222,8 +224,9 @@ module.exports = [
   {
     name: `${R6}legal · signed copy carries a SHA-256 of the sentences`,
     path: 'demo', viewports: ['1280'],
-    run: async ({ page, download, expect }) => {
-      const { body } = await download('.related-row:has-text("Mei Tan") ~ .signed-copy');
+    run: async ({ page, click, download, expect }) => {
+      await click('summary:text-is("Signed copies")');
+      const { body } = await download('.signed-copy:text-is("Mei Tan")');
       expect.includes(body, 'Approver: Mei Tan', 'signed copy');
       const sha = /SHA-256 of the sentences signed \(one per line, UTF-8\): ([0-9a-f]{64})/.exec(body);
       expect.true(sha, 'SHA-256 line');
@@ -234,8 +237,9 @@ module.exports = [
   },
   {
     name: `${R6}legal · no Replace on the viewer's own row`,
-    path: 'demo', viewports: ['1280'],
+    path: 'demo&mine', viewports: ['1280'],
     run: async ({ page, expect }) => {
+      await page.locator('summary[aria-label="More for Lim Wei"]').click(); await page.waitForTimeout(100);
       expect.equal(await page.getByRole('button', { name: 'Replace Dana Ong', exact: true }).count(), 0, 'Replace Dana Ong buttons');
       expect.equal(await page.getByRole('button', { name: 'Replace Lim Wei', exact: true }).count(), 1, 'Replace Lim Wei buttons');
     },
@@ -252,8 +256,9 @@ module.exports = [
   // ---- Proposer · Priya Nair
   {
     name: `${R5}proposer · Replace picker leaves out people already on the change`,
-    path: 'demo', viewports: ['1280'],
+    path: 'demo&mine', viewports: ['1280'],
     run: async ({ page, expect }) => {
+      await page.locator('summary[aria-label="More for Lim Wei"]').click(); await page.waitForTimeout(100);
       const p = await searchIn(page, 'Replace Lim Wei', 'Mei');
       expect.equal((await p.locator('.results').innerText()).trim(), 'Nobody found by that name', 'results for Mei');
       await p.locator('input').fill('Dana');
@@ -273,9 +278,9 @@ module.exports = [
     name: `${R5}proposer · Sent by you lists my changes and flags the stuck one`,
     path: 'demo&report', viewports: ['1280', '390'],
     run: async ({ page, expect }) => {
-      // Round 12: no Sent by you table; under Waiting on you, own changes waiting on others are one line each.
+      // Round 12: no Sent by you table. Round 31: own changes waiting on others are rows under Your changes.
       expect.equal(await page.locator('h2', { hasText: 'Sent by you' }).count(), 0, 'no Sent by you table');
-      const row = (await page.locator('.yours-elsewhere li', { hasText: 'Carry over five unused leave days' }).innerText()).replace(/\s+/g, ' ');
+      const row = (await page.locator('table.yours-elsewhere tr', { hasText: 'Carry over five unused leave days' }).innerText()).replace(/\s+/g, ' ');
       expect.includes(row, 'Leave policy', 'sent row');
       expect.match(row, /can’t publish you are an approver on it/i, 'sent row');
     },
@@ -284,8 +289,8 @@ module.exports = [
     name: `${R5}proposer · Waiting on you leaves out my own stuck change`,
     path: 'demo&report', viewports: ['1280'],
     run: async ({ page, text, expect }) => {
-      expect.equal(await text('h1.title'), 'Waiting on you', 'report title');
-      const first = (await page.locator('table.report').first().innerText()).replace(/\s+/g, ' ');
+      expect.equal(await text('h1.title'), 'Waiting on you · 2', 'report title');
+      const first = (await page.locator('table.report:not(.yours-elsewhere)').first().innerText()).replace(/\s+/g, ' ');
       expect.excludes(first, 'Carry over five unused leave days', 'Waiting on you rows');
       expect.includes(first, 'Count public holidays in leave', 'Waiting on you rows');
     },
@@ -341,7 +346,7 @@ module.exports = [
     path: 'demo', viewports: ['1280', '390'],
     run: async ({ page, text, toast, click, expect }) => {
       await approveAsDana({ page, click });
-      expect.equal(await toast(), '✓ Approved · Legal still to go · Next for you · “Count public holidays in leave”', 'approve toast');
+      expect.match(await toast(), /^✓ Approved · approved by everyone · Publish on .+ · Next for you · “Count public holidays in leave”$/, 'approve toast');
       await click('.done-line .next-link');
       await page.waitForTimeout(150);
       expect.equal(await text('.doc-title'), 'Leave policy', 'page after Next for you');
@@ -387,7 +392,8 @@ module.exports = [
       expect.equal(await row.evaluate((e) => getComputedStyle(e).display), 'flex', 'report row display');
       const box = await row.boundingBox();
       expect.atMost(box.x + box.width, 390, 'card right edge');
-      expect.includes((await row.innerText()).replace(/\s+/g, ' '), 'Remind', 'card holds Remind');
+      const sent = page.locator('table.yours-elsewhere tr', { hasText: 'Carry over five unused leave days' }).first();
+      expect.includes((await sent.innerText()).replace(/\s+/g, ' '), 'Remind', 'card holds Remind (round 31: not on rows waiting on you)');
     },
   },
   {
@@ -397,8 +403,9 @@ module.exports = [
   },
   {
     name: `${R6}cfo · Replace names the approver in full`,
-    path: 'demo', viewports: ['1280'],
+    path: 'demo&mine', viewports: ['1280'],
     run: async ({ page, expect }) => {
+      await page.locator('summary[aria-label="More for Lim Wei"]').click(); await page.waitForTimeout(100);
       expect.equal(await page.getByRole('button', { name: 'Replace Lim Wei', exact: true }).count(), 1, 'Replace Lim Wei');
       expect.equal(await page.getByRole('button', { name: 'Replace Lim', exact: true }).count(), 0, 'Replace Lim');
     },
@@ -411,15 +418,16 @@ module.exports = [
     run: async ({ page, download, expect }) => {
       await page.locator('section.acks').getByRole('button', { name: /read version 7/ }).click();
       await page.waitForTimeout(150);
+      await page.locator('.modes .tab:text-is("Page settings")').click(); await page.waitForTimeout(150);
       const { body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
       const reads = rowsOf(body, 'read').filter((r) => r.includes('"Dana Ong (dana)"'));
-      expect.true(reads.some((r) => r.includes('"6","2026-08-20T09:00:00.000Z"') && r.endsWith('"older version","",""')), `Dana's v6 read kept: ${JSON.stringify(reads)}`);
+      expect.true(reads.some((r) => /"6","\d{4}-\d{2}-\d{2}T09:00:00\.000Z"/.test(r) && r.endsWith('"older version","",""')), `Dana's v6 read kept: ${JSON.stringify(reads)}`);
       expect.true(reads.some((r) => r.includes('"7"') && r.includes('"current"')), `Dana's v7 read: ${JSON.stringify(reads)}`);
     },
   },
   {
     name: `${R5}auditor · publisher carries an account id`,
-    path: 'demo&current', viewports: ['1280'],
+    path: 'demo&settings', viewports: ['1280'],
     run: async ({ download, expect }) => {
       const { body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
       expect.true(rowsOf(body, 'receipt').every((r) => /"(Sam Lee \(sam\)|Dana Ong \(dana\))"/.test(r)), 'receipt rows name the publisher with an id');
@@ -428,7 +436,7 @@ module.exports = [
   },
   {
     name: `${R5}auditor · all pages file holds every page`,
-    path: 'demo&current', viewports: ['1280'],
+    path: 'demo&settings', viewports: ['1280'],
     run: async ({ download, toast, expect }) => {
       const { name, body } = await download('button:has-text("All pages · 3")');
       expect.equal(name, 'audit-register-all-pages-all-time.csv', 'file name');
@@ -439,7 +447,7 @@ module.exports = [
   },
   {
     name: `${R5}auditor · register date boxes are labelled`,
-    path: 'demo&current', viewports: ['1280', '390'],
+    path: 'demo&settings', viewports: ['1280', '390'],
     run: async ({ page, expect }) => {
       const labels = await page.locator('label.range-field').evaluateAll((ls) => ls.map((l) => `${l.firstChild.textContent}:${l.querySelector('input[type=date]') ? 'date' : 'none'}`));
       expect.equal(JSON.stringify(labels), '["From:date","To:date"]', 'register range labels');
@@ -447,7 +455,7 @@ module.exports = [
   },
   {
     name: `${R5}auditor · a dated register keeps the frozen Must read rows`,
-    path: 'demo&current', viewports: ['1280'],
+    path: 'demo&settings', viewports: ['1280'],
     run: async ({ page, download, expect }) => {
       await setRange(page, '2026-10-01', '2026-10-31');
       const { name, body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
@@ -468,9 +476,9 @@ module.exports = [
   {
     name: `${R5}auditor · overdue said loud once, receipt box grey`,
     path: 'demo&current&overdue', viewports: ['1280'],
-    run: async ({ page, expect }) => {
+    run: async ({ page, expect, demoDay }) => {
       const top = page.locator('.topbar-right p', { hasText: 'overdue since' });
-      expect.equal((await top.innerText()).trim(), 'Version 7 · overdue since 1 Nov 2026', 'top bar line');
+      expect.equal((await top.innerText()).trim(), `Version 7 · overdue since ${demoDay('2026-11-01')}`, 'top bar line');
       expect.includes(await top.getAttribute('class'), 'warn-text', 'top bar line class');
       // Round 12: said once; the receipt box no longer repeats it.
       expect.equal(await page.locator('section.acks p', { hasText: 'overdue since' }).count(), 0, 'receipt box line');
@@ -478,7 +486,7 @@ module.exports = [
   },
   {
     name: `${R6}auditor · a period before today drops live Must read rows`,
-    path: 'demo&current', viewports: ['1280'],
+    path: 'demo&settings', viewports: ['1280'],
     run: async ({ page, download, expect }) => {
       await setRange(page, '2026-01-01', '2026-03-31');
       const { body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
@@ -488,7 +496,7 @@ module.exports = [
   },
   {
     name: `${R6}auditor · removing a person keeps their verdict at the due date`,
-    path: 'demo&current', viewports: ['1280'],
+    path: 'demo&settings', viewports: ['1280'],
     run: async ({ page, download, expect }) => {
       const block = mustReadBlock(page);
       await block.locator('.chip', { hasText: 'Lim Wei' }).getByRole('button', { name: 'Remove' }).click();
@@ -503,7 +511,7 @@ module.exports = [
   },
   {
     name: `${R6}auditor · moving the due date leaves the frozen verdicts alone`,
-    path: 'demo&current', viewports: ['1280'],
+    path: 'demo&settings', viewports: ['1280'],
     run: async ({ page, download, expect }) => {
       const block = mustReadBlock(page);
       await block.locator('input[type=date]').fill('');
@@ -529,19 +537,19 @@ module.exports = [
   {
     name: `${R5}reader · popup since line links the change`,
     path: 'demo&view=popup', viewports: ['1280', '390'],
-    run: async ({ page, expect }) => {
-      const line = page.locator('p.small', { hasText: 'Since version 6' }).first();
-      expect.equal((await line.innerText()).replace(/\s+/g, ' ').trim(), 'Since version 6 · 1 sentence changed · Read by 1 May 2027', 'popup since line');
+    run: async ({ page, expect, demoDay }) => {
+      const line = page.locator('p.small', { hasText: '1 sentence changed' }).first();
+      expect.equal((await line.innerText()).replace(/\s+/g, ' ').trim(), `Read by ${demoDay('2027-05-01')} · 1 sentence changed`, 'popup since line (round 31: the date leads)');
       expect.equal(await line.locator('a').innerText(), '1 sentence changed', 'link in the since line');
     },
   },
   {
     name: `${R5}reader · no Propose button for someone who cannot edit`,
     path: 'demo&current&reader', viewports: ['1280', '390'],
-    run: async ({ page, text, expect }) => {
+    run: async ({ page, text, expect, demoDay }) => {
       expect.equal(await page.getByRole('button', { name: /Propose your edits|Continue your change/ }).count(), 0, 'propose buttons');
       expect.equal(await page.locator('.topbar .button.primary').count(), 0, 'primary buttons in the top bar');
-      expect.equal(await text('.topbar-right'), 'You must read version 7 by 1 May 2027', 'reader top bar');
+      expect.equal(await text('.topbar-right'), `You must read version 7 by ${demoDay('2027-05-01')}`, 'reader top bar');
     },
   },
   {
@@ -591,11 +599,11 @@ module.exports = [
   {
     name: `${R5}reader · a newer Jira decision is flagged against the version`,
     path: 'demo&current', viewports: ['1280'],
-    run: async ({ text, expect }) => expect.match(await text('.decision-flag'), /^Decided in PAY-512 after this version · 4 Nov 2026/, 'decision flag'),
+    run: async ({ text, expect, demoDay }) => expect.true((await text('.decision-flag')).startsWith(`Decided in PAY-512 after this version · ${demoDay('2026-11-04')}`), 'decision flag'),
   },
   {
     name: `${R5}reader · overdue count is grey for a reader`,
-    path: 'demo&current&reader&overdue', viewports: ['1280'],
+    path: 'demo&settings&reader&overdue', viewports: ['1280'],
     run: async ({ page, expect }) => {
       const line = page.locator('.rail-block p', { hasText: /^Overdue/ });
       expect.equal((await line.innerText()).trim(), 'Overdue · 3 still to read', 'Must read block line (round 12: the date is in the top bar)');
@@ -606,9 +614,9 @@ module.exports = [
   {
     name: `${R6}reader · overdue top bar is amber for the reader, the count stays grey`,
     path: 'demo&current&reader&overdue', viewports: ['390'],
-    run: async ({ page, expect }) => {
+    run: async ({ page, expect, demoDay }) => {
       const top = page.locator('.topbar-right p');
-      expect.equal((await top.innerText()).trim(), 'Version 7 · overdue since 1 Nov 2026', 'reader top bar');
+      expect.equal((await top.innerText()).trim(), `Version 7 · overdue since ${demoDay('2026-11-01')}`, 'reader top bar');
       expect.includes(await top.getAttribute('class'), 'warn-text', 'reader top bar class');
       expect.equal(await page.locator('.rail-block p.error', { hasText: 'Overdue since' }).count(), 0, 'red overdue count');
     },

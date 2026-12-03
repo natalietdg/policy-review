@@ -47,14 +47,14 @@ module.exports = [
     expect.match(await text('.rail .integrity'), /Audit chain broken/i, 'warning');
     expect.equal(await page.locator('.rail .chain-line').count(), 0, 'no verified line');
   } },
-  { name: 'round 12 · 4 · Current says the Must read deadline once', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, expect }) => {
-    const body = await page.locator('.board').innerText();
-    const n = (body.match(/1 May 2027/gi) ?? []).length;
-    expect.equal(n, 1, `deadline mentions on the board: ${JSON.stringify(body.split('\n').filter((l) => /1 May 2027/i.test(l)))}`);
+  { name: 'round 12 · 4 · Current says the Must read deadline once', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, expect, demoDay }) => {
+    const body = await page.locator('.board').innerText(); const due = demoDay('2027-05-01');
+    const n = body.split(due).length - 1;
+    expect.equal(n, 1, `deadline mentions on the board: ${JSON.stringify(body.split('\n').filter((l) => l.includes(due)))}`);
   } },
-  { name: 'round 12 · 4 · Current says an overdue deadline once', path: 'demo&current&overdue', run: async ({ page, expect }) => {
-    const body = await page.locator('.board').innerText();
-    expect.equal((body.match(/1 Nov 2026/gi) ?? []).length, 1, `overdue mentions: ${JSON.stringify(body.split('\n').filter((l) => /1 Nov 2026/i.test(l)))}`);
+  { name: 'round 12 · 4 · Current says an overdue deadline once', path: 'demo&current&overdue', run: async ({ page, expect, demoDay }) => {
+    const body = await page.locator('.board').innerText(); const due = demoDay('2026-11-01');
+    expect.equal(body.split(due).length - 1, 1, `overdue mentions: ${JSON.stringify(body.split('\n').filter((l) => l.includes(due)))}`);
   } },
   { name: 'round 12 · 4 · the report has no Sent by you table, and keeps every fact it held', path: 'demo&report', viewports: ['1280', '390'], run: async ({ page, text, expect }) => {
     expect.equal(await page.locator('h2:has-text("Sent by you")').count(), 0, 'Sent by you table');
