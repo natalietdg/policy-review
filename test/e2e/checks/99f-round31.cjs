@@ -164,4 +164,10 @@ module.exports = [
     await b.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(250);
     expect.true(await page.evaluate(() => document.activeElement !== document.body && document.getElementById('panel').contains(document.activeElement)), 'focus inside the panel');
   } },
+  { name: 'round 31 · PB3 · Page settings explains signing codes in one line', path: 'demo', run: async ({ page, click, text, expect }) => {
+    await click('.modes .tab:text-is("Page settings")'); await page.waitForTimeout(200);
+    const line = await text('.signing-explain');
+    expect.includes(line, 'six-digit number from the approver’s authenticator app', 'what a code is');
+    expect.equal((await page.locator('.signing-explain').evaluate((n) => n.getClientRects().length)) >= 1, true, 'shown');
+  } },
 ];

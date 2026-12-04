@@ -1352,6 +1352,7 @@ function usualBlock(): HTMLElement {
   });
   signBox.append(sg, document.createTextNode(' Approvals need a signing code'));
   block.append(signBox);
+  block.append(el('p', 'small muted signing-explain', 'A signing code is a six-digit number from the approver’s authenticator app, so an approval proves the person signed, not just their session.'));
   if (lock.on) block.append(el('p', lock.error ? 'small warn-text' : 'small muted', lock.error ?? (lock.locked ? 'Locked now · only the app and the proposer can edit' : 'Not locked · nothing under review')));
   const saveRow = el('div', 'compose-actions'); saveRow.style.display = usualDraft || requiredDraft !== null ? '' : 'none';
   saveRow.append(button('Save usual approvers', async () => {
