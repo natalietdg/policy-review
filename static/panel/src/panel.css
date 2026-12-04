@@ -593,7 +593,7 @@ table.report .unit { display: none; }
 }
 /* Landscape phone: the done line is small and bottom-left, clear of the rows. */
 @media (max-height: 500px) {
-  .done-line { left: 12px; right: auto; transform: none; bottom: 8px; max-width: 45vw; padding: 4px 8px; font-size: 12px; line-height: 16px; }
+  .done-line { left: 12px; right: auto; transform: none; bottom: 8px; max-width: min(60vw, 520px); padding: 4px 8px; font-size: 12px; line-height: 16px; }
 }
 /* Round eight: long words wrap inside the rail, keyboard focus on sentences, thumb targets, a shorter popup. */
 .rail, .rail-block, .row, .row > span, .doc-wrap, .verdict, .question, .answer, .why { min-width: 0; overflow-wrap: anywhere; }

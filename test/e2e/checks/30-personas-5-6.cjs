@@ -456,10 +456,11 @@ module.exports = [
   {
     name: `${R5}auditor · a dated register keeps the frozen Must read rows`,
     path: 'demo&settings', viewports: ['1280'],
-    run: async ({ page, download, expect }) => {
-      await setRange(page, '2026-10-01', '2026-10-31');
+    run: async ({ page, download, expect, demoIso }) => {
+      const [from, to] = [demoIso('2026-10-01'), demoIso('2026-10-31')]; // demo dates shift with today
+      await setRange(page, from, to);
       const { name, body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
-      expect.equal(name, 'Service-fee-schedule-audit-register-2026-10-01-to-2026-10-31.csv', 'file name');
+      expect.equal(name, `Service-fee-schedule-audit-register-${from}-to-${to}.csv`, 'file name');
       expect.equal(rowsOf(body, 'must read at due date').length, 5, 'must read at due date rows in October');
       expect.equal(rowsOf(body, 'version').length, 1, 'version in force row');
     },

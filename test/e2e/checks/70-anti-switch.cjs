@@ -29,11 +29,12 @@ module.exports = [
     expect.includes(row, 'missing required Legal', 'verdict names only the required');
     expect.excludes(row, 'missing required Legal and CFO', 'verdict');
   } },
-  { name: 'anti-switch · Rashid · a dated period keeps Must read at each due date and says what it leaves out', path: 'demo&settings', run: async ({ page, download, expect }) => {
-    await page.locator('.rail input[title="From"]').fill('2026-10-01'); await page.locator('.rail input[title="To"]').fill('2026-10-31');
+  { name: 'anti-switch · Rashid · a dated period keeps Must read at each due date and says what it leaves out', path: 'demo&settings', run: async ({ page, download, expect, demoIso }) => {
+    const [from, to] = [demoIso('2026-10-01'), demoIso('2026-10-31')]; // demo dates shift with today
+    await page.locator('.rail input[title="From"]').fill(from); await page.locator('.rail input[title="To"]').fill(to);
     const { name, body } = await download('.rail button:has-text("Download evidence pack")');
     const lines = body.split('\n');
-    expect.equal(name, 'evidence-pack-2026-10-01-to-2026-10-31.csv', 'file');
+    expect.equal(name, `evidence-pack-${from}-to-${to}.csv`, 'file');
     expect.includes(lines[0], 'excluded: rows dated outside the period; undated current state, including today’s live Must read (Must read at each due date in the period is kept)', 'cover');
     expect.equal(lines.filter((l) => l.startsWith('"must read at due date"')).length, 5, 'snapshot rows');
     expect.equal(lines.filter((l) => l.startsWith('"must read",')).length, 0, 'live must read rows');
