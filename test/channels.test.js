@@ -3,12 +3,14 @@ import { createHmac } from 'node:crypto';
 
 const plain = {};
 const secrets = { channels: { signingSecret: 'test-signing-secret', siteUrl: 'https://x.atlassian.net' } };
+const kvsStore = { getSecret: async (k) => secrets[k], setSecret: async (k, v) => { secrets[k] = v; }, get: async (k) => plain[k] ?? null, set: async (k, v) => { plain[k] = v; }, delete: async (k) => { delete plain[k]; } };
+vi.mock('@forge/kvs', () => ({ default: kvsStore, kvs: kvsStore, WhereConditions: { beginsWith: (s) => s } }));
 vi.mock('@forge/api', () => ({
   default: { fetch: vi.fn(async () => ({ ok: true })) },
-  storage: { getSecret: async (k) => secrets[k], setSecret: async (k, v) => { secrets[k] = v; }, get: async (k) => plain[k] ?? null, set: async (k, v) => { plain[k] = v; }, delete: async (k) => { delete plain[k]; } },
   webTrigger: { getUrl: async () => 'https://trigger.example/x' },
 }));
-const { parseForm, toMarkdown, verifySlack, siteLink } = await import('../src/channels.js');
+const { parseForm, toMarkdown, verifySlack, siteLink, notify } = await import('../src/channels.js');
+const api = (await import('@forge/api')).default;
 
 const signed = (body, secret = 'test-signing-secret', ts = Math.floor(Date.now() / 1000)) => ({
   body, headers: { 'X-Slack-Request-Timestamp': [String(ts)], 'X-Slack-Signature': ['v0=' + createHmac('sha256', secret).update(`v0:${ts}:${body}`).digest('hex')] },
@@ -16,7 +18,9 @@ const signed = (body, secret = 'test-signing-secret', ts = Math.floor(Date.now()
 
 describe('channels', () => {
   it('turns Slack links into markdown for Teams', () => {
-    expect(toMarkdown('<https://x/browse/KAN-9|KAN-9> · Decided')).toBe('[KAN-9](https://x/browse/KAN-9) · Decided');
+    expect(toMarkdown('<https://x/browse/KAN-9|KAN-9> · Decided', 'https://x')).toBe('[KAN-9](https://x/browse/KAN-9) · Decided');
+    // Round 22: a typed link to another site loses its link syntax in Teams.
+    expect(toMarkdown('“[Approve here](https://evil.example)” <https://evil.example|PR #231>', 'https://x')).toBe('“[Approve here] (https://evil.example)” <https://evil.example|PR #231>');
   });
   it('accepts a request Slack signed, whatever the header case', async () => {
     expect((await verifySlack(signed('command=%2Fdecided&text=KAN-9+go'))).ok).toBe(true);
@@ -50,7 +54,7 @@ describe('pairing codes', () => {
     const { issuePairCode, pairSlack } = await import('../src/channels.js');
     const code = await issuePairCode('U0HELD99', { issueKey: 'KAN-9', text: 'ship Friday' });
     expect(await pairSlack({ accountId: 'acc-4', name: 'Kim', slackUserId: code })).toEqual({ slackUserId: 'U0HELD99', pending: { issueKey: 'KAN-9', text: 'ship Friday' } });
-    expect(await pairSlack({ accountId: 'acc-4', name: 'Kim', slackUserId: 'U0HELD99' })).toEqual({ slackUserId: 'U0HELD99' });
+    expect((await pairSlack({ accountId: 'acc-4', name: 'Kim', slackUserId: 'U0HELD99' })).error).toMatch(/code/); // round 29: a member ID anyone can copy never pairs
   });
   it('remembers the person\'s page once and serves it for deep links', async () => {
     const { rememberHome, homeUrl } = await import('../src/channels.js');
@@ -58,5 +62,13 @@ describe('pairing codes', () => {
     await rememberHome('https://x.atlassian.net/jira/apps/a/b');
     await rememberHome('https://x.atlassian.net/jira/apps/a/b');
     expect(await homeUrl()).toBe('https://x.atlassian.net/jira/apps/a/b');
+  });
+});
+
+describe('channels off by default', () => {
+  it('posts nothing and makes no outside call while no webhook is set', async () => {
+    api.fetch.mockClear();
+    expect(await notify('A change to the page', { blocks: [] })).toEqual({});
+    expect(api.fetch).not.toHaveBeenCalled();
   });
 });

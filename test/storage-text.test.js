@@ -61,3 +61,39 @@ describe('issueKeysOn', () => {
     expect(issueKeysOn(page)).toEqual(['KAN-9', 'PAY-431']);
   });
 });
+
+describe('publishing keeps inline markup', () => {
+  it('replaces only the changed words inside a paragraph with a link and a bold word', () => {
+    const page = '<p>The <strong>allowance</strong> is RM 40 per day, claimed in <a href="https://exp.example/tool">the expenses tool</a>.</p>';
+    expect(blocksOf(page)[0].text).toBe('The allowance is RM 40 per day, claimed in the expenses tool .');
+    const { storage, conflicts } = applyChanges(page, [{ oldText: 'The allowance is RM 40 per day, claimed in the expenses tool .', newText: 'The allowance is RM 60 per day, claimed in the expenses tool .' }]);
+    expect(conflicts).toEqual([]);
+    expect(storage).toBe('<p>The <strong>allowance</strong> is RM 60 per day, claimed in <a href="https://exp.example/tool">the expenses tool</a>.</p>');
+  });
+  it('keeps an inline macro and entities when the words around them change', () => {
+    const page = '<p>See <ac:structured-macro ac:name="jira"><ac:parameter ac:name="key">PAY-1</ac:parameter></ac:structured-macro> &amp; claim within 30 days.</p>';
+    const text = blocksOf(page)[0].text;
+    const { storage } = applyChanges(page, [{ oldText: text, newText: text.replace('30', '10') }]);
+    expect(storage).toBe(page.replace('30', '10'));
+  });
+  it('keeps tags inside a rewritten run and removes a deleted paragraph', () => {
+    const page = '<p>Pay <strong>within</strong> five days.</p><p>Gone.</p>';
+    const { storage } = applyChanges(page, [{ oldText: 'Pay within five days.', newText: 'Pay by Friday.' }, { oldText: 'Gone.', newText: '' }]);
+    expect(storage).toBe('<p>Pay <strong></strong>by Friday.</p>');
+    expect(blocksOf(storage).map((b) => b.text)).toEqual(['Pay by Friday.']);
+  });
+});
+
+describe('identical paragraphs', () => {
+  const page = '<h2>Gold</h2><p>RM 50 per month.</p><h2>Silver</h2><p>RM 50 per month.</p>';
+  it('a draft edit to the second copy records which one, and publishing changes that one only', () => {
+    const changes = diffBlocks(blocksOf(page), blocksOf(page.replace(/RM 50 per month\.<\/p>$/, 'RM 40 per month.</p>')));
+    expect(changes).toEqual([{ oldText: 'RM 50 per month.', newText: 'RM 40 per month.', occurrence: 1 }]);
+    expect(applyChanges(page, changes).storage).toBe('<h2>Gold</h2><p>RM 50 per month.</p><h2>Silver</h2><p>RM 40 per month.</p>');
+  });
+  it('a change that does not say which copy is refused, not guessed', () => {
+    const { conflicts, storage } = applyChanges(page, [{ oldText: 'RM 50 per month.', newText: 'RM 40 per month.' }]);
+    expect(conflicts[0].reason).toBe('ambiguous');
+    expect(storage).toBe(page);
+  });
+});

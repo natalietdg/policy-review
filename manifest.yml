@@ -6,8 +6,8 @@ modules:
         function: resolver
       viewportContainer: popup
       viewportSize: medium
-      title: Proposals
-      tooltip: Where this page's proposals stand, and the board where they are
+      title: Policy Approvals
+      tooltip: Where this page's changes stand, and the board where they are
         reviewed in place.
   confluence:globalPage:
     - key: policy-board
@@ -15,33 +15,35 @@ modules:
       resolver:
         function: resolver
       route: board # the board lives at /wiki/apps/{appId}/{envId}/board
-      title: Policy review
+      title: Policy Approvals for Confluence
   confluence:globalSettings:
     - key: policy-channels-admin
       resource: panel
       resolver:
         function: resolver
-      title: Policy review channels
+      title: Policy Approvals for Confluence
   rovo:agent:
     - key: policy-review-agent
-      name: Policy review
-      description: Drafts a proposal for an exact wording change on a page people are bound by, such as a policy, terms, an SOP or a contract.
-        Drafts are held until a person reviews them; the agent never merges.
+      name: Policy Approvals
+      description: Drafts a change to one exact sentence on a policy or procedure page in Confluence,
+        and says who approved a sentence already on the page. Drafts are held until a person reviews them; the agent never merges.
       prompt: |
-        You help people propose precise wording changes to a Confluence page people are bound by (a policy, terms, an SOP, a contract) using the draft-proposal action.
+        You help people propose precise wording changes to a Confluence policy or procedure page using the draft-proposal action.
         Always quote the exact current sentence you would replace and the exact new sentence. Never claim a change is approved or in force.
         A draft you create is held for human review; say so.
+        When asked where a sentence came from or who approved it, use the get-sentence-receipt action and report its answer as given.
       conversationStarters:
-        - Draft a proposal to change a sentence on this page
-        - What proposals are waiting on this page?
+        - Draft a change to a sentence on this page
+        - Where did this sentence come from?
       actions:
         - draft-proposal
+        - get-sentence-receipt
   action:
     - key: draft-proposal
-      name: Draft a held proposal for a page
+      name: Draft a held change for a page
       function: draftProposal
       actionVerb: CREATE
-      description: Creates a proposal that replaces one exact sentence of a page with
+      description: Creates a held change that replaces one exact sentence of a page with
         another. It is held until a person reviews it.
       inputs:
         pageId:
@@ -53,7 +55,7 @@ modules:
           title: Current sentence
           type: string
           required: true
-          description: "The exact sentence on the page to replace"
+          description: "The exact sentence on the page to replace; a sentence inside a longer paragraph is fine"
         newText:
           title: New sentence
           type: string
@@ -85,7 +87,7 @@ modules:
           description: "The sentence exactly as it appears on the page"
   rovo:mcp:
     - key: policy-review-mcp
-      name: Policy review
+      name: Policy Approvals
       tools:
         - draft-proposal
         - get-sentence-receipt
@@ -94,20 +96,31 @@ modules:
       function: publishDue
       interval: hour # a merge approved ahead of its effective date is written on that date, not before
 
+  preUninstall:
+    - key: cleanup-before-uninstall
+      function: cleanupBeforeUninstall # Slack pairings and the shared Jira property go before the app does
   webtrigger:
     - key: slack-events
       function: slackEvents
+    # Outside approval: the one-time link's page, for someone without a Confluence login.
+    - key: external-approval
+      function: externalApproval
   function:
     - key: slackEvents
       handler: index.slackEvents
+    - key: externalApproval
+      handler: index.externalApproval
     - key: resolver
       handler: index.handler
     - key: publishDue
       handler: index.publishDue
+      timeoutSeconds: 900 # the hourly jobs stop at 840 s and resume next hour
     - key: sentenceReceipt
       handler: index.sentenceReceipt
     - key: draftProposal
       handler: index.draftProposal
+    - key: cleanupBeforeUninstall
+      handler: index.cleanupBeforeUninstall
 
 resources:
   - key: panel
@@ -133,6 +146,8 @@ permissions:
     - delete:page:confluence
     - write:comment:confluence
     - read:user:confluence
+    - read:group:confluence
+    - write:content.restriction:confluence # page lock while under review; adding it is a major version
     - storage:app
     - read:jira-user
     - read:jira-work

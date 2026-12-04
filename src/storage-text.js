@@ -28,6 +28,70 @@ export function blocksOf(storage) {
   return blocks;
 }
 
+// The block's inner storage read as the text a reader sees, character by character, each character knowing the
+// source span it came from. Tags, placeholders and hidden macro settings are kept apart so a write can leave them alone.
+function textMap(inner) {
+  const SKIP = new RegExp(`${PLACEHOLDER.source}|${HIDDEN_PARAMETER.source}|<[^>]+>|&#x[0-9a-f]+;|&#\\d+;|&(?:amp|lt|gt|quot|nbsp|rsquo|lsquo|rdquo|ldquo|hellip|ndash|mdash);`, 'gi');
+  const raw = []; // { ch, from, to, tag }
+  let at = 0;
+  for (const m of inner.matchAll(SKIP)) {
+    for (let k = at; k < m.index; k++) raw.push({ ch: inner[k], from: k, to: k + 1, tag: false });
+    const tok = m[0];
+    if (tok.startsWith('<ac:placeholder') || tok.startsWith('<ac:parameter')) raw.push({ ch: '', from: m.index, to: m.index + tok.length, tag: true });
+    else if (tok.startsWith('<')) raw.push({ ch: ' ', from: m.index, to: m.index + tok.length, tag: true });
+    else raw.push({ ch: decode(tok) || ' ', from: m.index, to: m.index + tok.length, tag: false });
+    at = m.index + tok.length;
+  }
+  for (let k = at; k < inner.length; k++) raw.push({ ch: inner[k], from: k, to: k + 1, tag: false });
+  // Whitespace runs collapse to one character and the ends are trimmed, as decode does; each kept character spans its run.
+  const out = [];
+  for (const r of raw) {
+    if (r.ch === '') continue;
+    const space = /\s/.test(r.ch);
+    const last = out[out.length - 1];
+    if (space && last?.space) { last.to = r.to; continue; }
+    out.push({ ch: space ? ' ' : r.ch, from: r.from, to: r.to, space });
+  }
+  while (out[0]?.space) out.shift();
+  while (out[out.length - 1]?.space) out.pop();
+  return out;
+}
+// The new inner storage with only the changed run of text replaced: links, bold and inline macros around it stay.
+// Null when the text cannot be mapped back exactly; the caller then writes the plain text.
+export function replaceRun(inner, oldText, newText) {
+  const map = textMap(inner);
+  if (map.map((c) => c.ch).join('') !== oldText) return null;
+  let p = 0;
+  while (p < oldText.length && p < newText.length && oldText[p] === newText[p]) p++;
+  let q = 0;
+  while (q < oldText.length - p && q < newText.length - p && oldText[oldText.length - 1 - q] === newText[newText.length - 1 - q]) q++;
+  const middle = encode(newText.slice(p, newText.length - q));
+  const end = oldText.length - q;
+  if (p === end) { const at = p > 0 ? map[p - 1].to : map[0]?.from ?? 0; const candidate = inner.slice(0, at) + middle + inner.slice(at); return decode(candidate) === newText ? candidate : null; }
+  const a = map[p].from, b = map[end - 1].to;
+  // Inside the replaced run, tags stay where they are and only the words go.
+  const kept = [...inner.slice(a, b).matchAll(/<[^>]+>/g)].map((m) => m[0]).join('');
+  // The page must read exactly the approved words, so the tags go after the run, or before it, whichever reads true.
+  for (const candidate of [inner.slice(0, a) + middle + kept + inner.slice(b), inner.slice(0, a) + kept + middle + inner.slice(b)]) if (decode(candidate) === newText) return candidate;
+  return null;
+}
+
+const cellsIn = (html) => (html.match(/<t[dh]\b/g) ?? []).length;
+// An added block shaped like the one it follows: a bullet after a bullet, a cell after a cell, and after the last cell
+// of a full row a new row. Anything else is a paragraph after the anchor.
+function addedBlock(storage, anchor, close, text) {
+  if (anchor.tag === 'li') return { at: close, block: `<li>${text}</li>` };
+  if (anchor.tag !== 'td' && anchor.tag !== 'th') return { at: close, block: `<p>${text}</p>` };
+  const rowStart = storage.lastIndexOf('<tr', anchor.index);
+  const rowEnd = storage.indexOf('</tr>', close);
+  const tableStart = storage.lastIndexOf('<table', anchor.index);
+  const firstRow = storage.slice(storage.indexOf('<tr', tableStart), storage.indexOf('</tr>', tableStart));
+  const lastInRow = storage.slice(close, rowEnd).trim() === '';
+  const rowFull = cellsIn(storage.slice(rowStart, rowEnd)) >= cellsIn(firstRow);
+  const cell = `<td><p>${text}</p></td>`;
+  return lastInRow && rowFull ? { at: rowEnd + '</tr>'.length, block: `<tr>${cell}</tr>` } : { at: close, block: cell };
+}
+
 // Apply changes to the storage body. A change names the exact current text; if that text is no longer on the page,
 // the change conflicts and nothing is written. The caller shows the conflict instead of merging.
 export function applyChanges(storage, changes) {
@@ -35,20 +99,36 @@ export function applyChanges(storage, changes) {
   const conflicts = [];
   for (const change of changes) {
     const blocks = blocksOf(out);
-    const hit = change.oldText ? blocks.find((b) => b.text === change.oldText) : null;
+    // Two identical paragraphs: the change says which one by its place among them; without that, it is refused.
+    const same = change.oldText ? blocks.filter((b) => b.text === change.oldText) : [];
+    if (same.length > 1 && change.occurrence === undefined) { conflicts.push({ ...change, reason: 'ambiguous' }); continue; }
+    const hit = change.oldText ? same[change.occurrence ?? 0] : null;
     if (change.oldText && !hit) { conflicts.push(change); continue; }
     if (hit) {
       const open = out.indexOf('>', hit.index) + 1;
       const close = out.indexOf(`</${hit.tag}>`, open);
+      const cell = hit.tag === 'td' || hit.tag === 'th';
+      if (!change.newText) {
+        // A removed paragraph goes; a removed cell keeps its place in the table, empty.
+        out = cell ? out.slice(0, open) + '<p></p>' + out.slice(close) : out.slice(0, hit.index) + out.slice(close + hit.tag.length + 3);
+        continue;
+      }
+      const kept = replaceRun(out.slice(open, close), change.oldText, change.newText);
       // A cell keeps a paragraph inside it, as Confluence writes cells.
-      const inner = hit.tag === 'td' || hit.tag === 'th' ? `<p>${encode(change.newText)}</p>` : encode(change.newText);
+      const inner = kept ?? (cell ? `<p>${encode(change.newText)}</p>` : encode(change.newText));
       out = out.slice(0, open) + inner + out.slice(close);
     } else if (change.after) {
       // An added sentence goes in a new paragraph after the block it follows.
       const anchor = blocks.find((b) => b.text === change.after);
       if (!anchor) { conflicts.push(change); continue; }
       const close = out.indexOf(`</${anchor.tag}>`, anchor.index) + anchor.tag.length + 3;
-      out = out.slice(0, close) + `<p>${encode(change.newText)}</p>` + out.slice(close);
+      const { at, block } = addedBlock(out, anchor, close, encode(change.newText));
+      out = out.slice(0, at) + block + out.slice(at);
+    } else if (change.atStart) {
+      // Above the first block, inside the first layout cell when the page uses Confluence page layouts.
+      const cell = /<ac:layout-cell[^>]*>/.exec(out);
+      const at = cell && out.slice(0, cell.index).replace(/<[^>]+>/g, '').trim() === '' ? cell.index + cell[0].length : 0;
+      out = out.slice(0, at) + `<p>${encode(change.newText)}</p>` + out.slice(at);
     } else {
       out += `<p>${encode(change.newText)}</p>`;
     }
@@ -72,17 +152,19 @@ export function diffBlocks(before, after) {
   let anchor = null;
   let removed = [];
   let added = [];
+  // Where a paragraph's text appears more than once on the page, a change records which one it is (0 = first).
+  const occurrence = (k) => { const t = a[k]; let n = 0; for (let x = 0; x < k; x++) if (a[x] === t) n++; return a.filter((y) => y === t).length > 1 ? { occurrence: n } : {}; };
   const flush = () => {
-    while (removed.length && added.length) changes.push({ oldText: removed.shift(), newText: added.shift() });
-    for (const text of removed) changes.push({ oldText: text, newText: '' });
-    for (const text of added) { changes.push({ oldText: null, newText: text, after: anchor ?? undefined }); anchor = text; }
+    while (removed.length && added.length) { const k = removed.shift(); changes.push({ oldText: a[k], newText: added.shift(), ...occurrence(k) }); }
+    for (const k of removed) changes.push({ oldText: a[k], newText: '', ...occurrence(k) });
+    for (const text of added) { changes.push({ oldText: null, newText: text, ...(anchor === null ? { atStart: true } : { after: anchor }) }); anchor = text; }
     removed = [];
     added = [];
   };
   while (i < n || j < m) {
     if (i < n && j < m && a[i] === b[j]) { flush(); anchor = a[i]; i++; j++; }
     else if (j < m && (i >= n || lcs[i][j + 1] >= lcs[i + 1][j])) { added.push(b[j]); j++; }
-    else { removed.push(a[i]); i++; }
+    else { removed.push(i); i++; }
   }
   flush();
   return changes;
@@ -90,4 +172,6 @@ export function diffBlocks(before, after) {
 
 // Jira issues the page names through Jira macros: the page's own evidence of which work it governs.
 const JIRA_MACRO = /<ac:structured-macro[^>]*ac:name="jira"[\s\S]*?<ac:parameter ac:name="key">([A-Z][A-Z0-9]+-\d+)<\/ac:parameter>/g;
+// The page with each Jira issue macro replaced by its key, so a printed copy reads "tracked in KAN-12", not "tracked in ."
+export const withJiraKeys = (storageFormat) => storageFormat.replace(/<ac:structured-macro[^>]*ac:name="jira"[\s\S]*?<\/ac:structured-macro>/g, (m) => /<ac:parameter ac:name="key">([^<]+)</.exec(m)?.[1] ?? '');
 export const issueKeysOn = (storageFormat) => [...new Set([...storageFormat.matchAll(JIRA_MACRO)].map((m) => m[1]))];

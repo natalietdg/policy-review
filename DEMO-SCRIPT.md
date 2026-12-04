@@ -4,7 +4,14 @@ Verify the 2026 limit on the Devpost rules page before cutting.
 
 Record on the dev site, on the sample Expense policy page the app creates. Three people would be ideal; one person with two roles is fine if you say so. Admin setup (webhooks, signing secret, Slack pairing) is done off camera before recording. The Slack Approve beat at 0:10 is pre-recorded from a proposal that already has every other sign-off, so the press completes the approvals and the merge follows on screen.
 
-## 0:00 The pain (10 s)
+## 0:00 Catch the wrong detail (20 s)
+
+An auditor's question on screen: "Who approved RM 60 a day, and when?"
+Open the Expense policy. Click the sentence: its receipt says who approved that exact wording, on which date, in which version.
+Press Download this version · Word. Scroll to the last page: the approval record and the wording's SHA-256.
+"Answered in two clicks, in the file the auditor wanted. No pop-ups, no chasing."
+
+## 0:20 The pain (10 s)
 
 Open the Expense policy page. Hover Edit.
 "This is the policy in force. If I change RM 40 to RM 60 here and press publish, it is in force for everyone, with no sign-off, and the history says 'edited'."
