@@ -551,7 +551,23 @@ resolver.define('controlId', async ({ payload }) => {
   return { controlId: id || null };
 });
 
-resolver.define('propose', async ({ payload }) => {
+// Free tier: one space. Forge sends `license` only for paid production installs, so dev, staging and free listings never hit this.
+const LICENSED_SPACE_KEY = 'licence:firstSpace'; // { spaceId, page }: the first space that proposed or approved, named by its page (no space scope needed)
+// Null when the write may go ahead; { error } when an inactive licence meets a second space. Reads are never checked.
+async function licenceRefusal(pageId, context) {
+  if (context?.license?.active !== false) return null;
+  const { spaceId, title } = await readPage(pageId);
+  if (!spaceId) return null;
+  const first = await kvs.get(LICENSED_SPACE_KEY);
+  if (!first) { await kvs.set(LICENSED_SPACE_KEY, { spaceId, page: title ?? null }); return null; }
+  if (first.spaceId === spaceId) return null;
+  const where = first.page ? `the space of “${first.page}”` : 'the first space it was used in';
+  return { error: `Policy Approvals is free on one space. This site's licence covers ${where}; ask your admin to subscribe for more.` };
+}
+
+resolver.define('propose', async ({ payload, context }) => {
+  const refused = await licenceRefusal(payload.pageId, context);
+  if (refused) return refused;
   const { pageId, reviewers, effectiveDate, reason, message } = payload;
   let { title, changes } = payload;
   // Who else is told, never asked to approve: Jira issues by key, people by account id. Anything else is dropped.
@@ -771,7 +787,7 @@ resolver.define('withdrawObjection', async ({ payload }) => update(payload.pageI
   await notify(`${await slackPage(p, (await readPage(p.pageId)).title)} · “${p.title}” · objection withdrawn by ${me.displayName}`);
   return { proposal: next };
 }));
-resolver.define('approve', async ({ payload }) => update(payload.pageId, payload.proposalId, async (p) => {
+resolver.define('approve', async ({ payload, context }) => (await licenceRefusal(payload.pageId, context)) ?? update(payload.pageId, payload.proposalId, async (p) => {
   const me = await currentUser();
   const found = reviewerFor(p, me.accountId, await standingFor(p.reviewers));
   if (!found) return { error: 'Only a named approver can approve this change.' };
@@ -1603,13 +1619,12 @@ resolver.define('seedSample', async ({ payload }) => {
   await writeProposals(pageId, [], [first]);
   const merged = await writeMerge(first, await readPage(pageId), me, api.asUser());
   if (merged.error) return { error: merged.error };
-  // 2. Waiting for review, and 3. approved and scheduled a month out.
+  // 2. Waiting for review, and 3. approved, effective on publish: pressing Publish writes version 3 now.
   const open = newProposal({ id: newProposalId(pageId, 1), pageId, baseVersion: 2, title: 'Raise the support fee to RM 60', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 60 per seat a month, or RM 90 for premium seats.' }], reviewers: meReviewer('Finance'), effectiveDate: later(14), reason: 'Support costs rose; RM 40 no longer covers a seat, and premium seats need their own rate.', at });
-  let scheduled = newProposal({ id: newProposalId(pageId, 2), pageId, baseVersion: 2, title: 'Premium tickets within two hours', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'Urgent tickets are answered within six hours.', newText: 'Urgent tickets are answered within six hours, and premium tickets within two.' }], reviewers: meReviewer('Finance'), effectiveDate: later(30), reason: 'Premium seats pay for a faster answer.', at });
-  scheduled = approve(review(scheduled, scheduled.reviewers[0], 0, { verdict: 'ok' }, at), scheduled.reviewers[0], at);
-  scheduled = { ...scheduled, scheduled: { at: scheduled.effectiveDate, since: at, by: me.displayName, byId: me.accountId, tzOffsetMinutes: 0 } };
-  await writeProposals(pageId, [first], [merged.proposal, open, scheduled]);
-  await kvs.set(SCHEDULED, [...(await readList(SCHEDULED)), { pageId, proposalId: scheduled.id }]);
+  // No date, not today's: a server date can be tomorrow in the viewer's timezone, which would schedule it instead.
+  let ready = newProposal({ id: newProposalId(pageId, 2), pageId, baseVersion: 2, title: 'Premium tickets within two hours', author: me.displayName, authorId: me.accountId, changes: [{ oldText: 'Urgent tickets are answered within six hours.', newText: 'Urgent tickets are answered within six hours, and premium tickets within two.' }], reviewers: meReviewer('Finance'), effectiveDate: null, reason: 'Premium seats pay for a faster answer.', at });
+  ready = approve(review(ready, ready.reviewers[0], 0, { verdict: 'ok' }, at), ready.reviewers[0], at);
+  await writeProposals(pageId, [first], [merged.proposal, open, ready]);
   // 4. Must read: the person seeding, due in two weeks.
   await kvs.set(audienceKey(pageId), [{ accountId: me.accountId, name: me.displayName }]);
   await rememberAudiencePage(pageId);

@@ -40,3 +40,17 @@ describe('Policy 7 · a second press reuses the sample', () => {
     expect((await handler.samplePage({ payload: {} })).sample.pageId).toBe(second.pageId);
   });
 });
+
+describe('the sample\'s approved change publishes on the first press', () => {
+  it('has no date and no schedule, and Publish writes version 3 now', async () => {
+    const seeded = await handler.seedSample({ payload: { spaceId: 'S1' } });
+    const ready = state.plain[`proposals:${seeded.pageId}`].find((p) => p.title === 'Premium tickets within two hours');
+    expect(ready).toMatchObject({ effectiveDate: null, scheduled: null, merged: null });
+    expect(state.plain['scheduled:merges'] ?? []).toEqual([]);
+    const result = await handler.merge({ payload: { pageId: seeded.pageId, proposalId: ready.id, tzOffsetMinutes: -480 } });
+    expect(result.error).toBeUndefined();
+    expect(result.proposal.merged.version).toBe(3);
+    expect(state.pages[seeded.pageId].version).toBe(3);
+    expect(state.versions[seeded.pageId][0].message).toMatch(/Premium tickets within two hours.*effective on publish/);
+  });
+});
