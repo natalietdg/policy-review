@@ -206,6 +206,7 @@ export function review(proposal, reviewer, index, { verdict, reason, wording }, 
   const next = { ...proposal, verdicts: { ...(proposal.verdicts ?? {}), [reviewer.accountId]: { revision: proposal.revision, sentences } } };
   if (next.approvals[reviewer.accountId]?.revision === proposal.revision && !allOk(next, reviewer.accountId)) {
     const approvals = { ...next.approvals }; delete approvals[reviewer.accountId]; next.approvals = approvals;
+    next.pastApprovals = retireApproval(proposal, reviewer.accountId, 'unticked', at);
   }
   return next;
 }
@@ -236,18 +237,24 @@ export const objectionNotes = (proposal, accountId) => Object.entries(reviewProg
 // Each note quotes the sentence it is about, so the objection reads on its own in a comment or the register.
 export const objectionText = (proposal, accountId) => objectionNotes(proposal, accountId).map((n) => `“${proposal.changes[n.index]?.newText ?? `sentence ${n.index + 1}`}”: ${n.text}`).join('; ');
 
+// An approval that is replaced or dropped moves to pastApprovals with how it ended, so History still shows it.
+const retireApproval = (proposal, accountId, ended, endedAt) => [...(proposal.pastApprovals ?? []), { accountId, ...proposal.approvals[accountId], ended, endedAt }];
+
 // Approving withdraws your own objection: the two are answers to the same question about this wording.
 // A delegate's press is recorded under the reviewer's slot, in the delegate's name, "for" the reviewer.
 export function approve(proposal, reviewer, at, by = null, signature = null) {
   const { objections, pastObjections } = withdrawObjection(proposal, reviewer.accountId, at, 'approved');
   const acting = by && by.accountId !== reviewer.accountId ? { name: by.name, byId: by.accountId, for: reviewer.name } : { name: reviewer.name, byId: reviewer.accountId };
-  return { ...proposal, objections, pastObjections, approvals: { ...proposal.approvals, [reviewer.accountId]: { ...acting, revision: proposal.revision, at, ...(signature?.intent ? { signature: { method: signature.method ?? 'signing code', intent: signature.intent } } : {}) } } };
+  const earlier = proposal.approvals?.[reviewer.accountId];
+  const pastApprovals = earlier && earlier.revision !== proposal.revision ? { pastApprovals: retireApproval(proposal, reviewer.accountId, 'approved again', at) } : {};
+  return { ...proposal, objections, pastObjections, ...pastApprovals, approvals: { ...proposal.approvals, [reviewer.accountId]: { ...acting, revision: proposal.revision, at, ...(signature?.intent ? { signature: { method: signature.method ?? 'signing code', intent: signature.intent } } : {}) } } };
 }
 
 export function object(proposal, reviewer, reason, at) {
   const approvals = { ...proposal.approvals };
   delete approvals[reviewer.accountId];
-  return { ...proposal, approvals, objections: { ...(proposal.objections ?? {}), [reviewer.accountId]: { name: reviewer.name, role: reviewer.role, reason, at, revision: proposal.revision } } };
+  const pastApprovals = proposal.approvals?.[reviewer.accountId] ? { pastApprovals: retireApproval(proposal, reviewer.accountId, 'objected', at) } : {};
+  return { ...proposal, approvals, ...pastApprovals, objections: { ...(proposal.objections ?? {}), [reviewer.accountId]: { name: reviewer.name, role: reviewer.role, reason, at, revision: proposal.revision } } };
 }
 
 // The objection leaves the live list and stays in pastObjections with how it ended.
@@ -268,11 +275,87 @@ export function changeEvents(p) {
     const to = h.revision + 1;
     events.push({ type: 'reworded', at: (p.history.find((x) => x.revision === to)?.at ?? p.revisedAt) || '', revision: to, by: p.author, byId: p.authorId, detail: `wording ${h.revision} → ${to}`, state: '' });
   }
-  for (const o of p.pastObjections ?? []) events.push({ type: 'objection', at: o.at, revision: o.revision, by: o.name, byId: o.accountId, role: o.role, detail: o.reason, state: `${ENDED[o.ended] ?? o.ended} ${String(o.endedAt ?? '').slice(0, 10)}`.trim() });
+  for (const o of p.pastObjections ?? []) events.push({ type: 'objection', at: o.at, revision: o.revision, by: o.name, byId: o.accountId, role: o.role, detail: o.reason, state: `${ENDED[o.ended] ?? o.ended} ${String(o.endedAt ?? '').slice(0, 10)}`.trim(), ended: o.ended, endedAt: o.endedAt ?? '' });
   for (const [id, o] of Object.entries(p.objections ?? {})) events.push({ type: 'objection', at: o.at, revision: o.revision ?? p.revision, by: o.name, byId: id, role: o.role, detail: o.reason, state: 'stands' });
-  if (p.scheduled) events.push({ type: 'scheduled', at: p.scheduled.since ?? '', revision: p.revision, by: p.scheduled.by, byId: p.scheduled.byId, detail: `to publish ${p.scheduled.at}`, state: p.scheduled.error ? `publish stopped: ${p.scheduled.error}` : 'scheduled' });
+  if (p.scheduled) events.push({ type: 'scheduled', at: p.scheduled.since ?? '', revision: p.revision, by: p.scheduled.by, byId: p.scheduled.byId, detail: `to publish ${p.scheduled.at}`, state: p.scheduled.error ? `publish stopped: ${p.scheduled.error}` : 'scheduled', publishAt: p.scheduled.at });
   for (const x of p.externalApprovals ?? []) events.push({ type: 'outside approval', at: x.at, revision: x.revision, by: outsideWho(x), byId: '', detail: `through a one-time link ${x.sentBy} sent · SHA-256 of the wording ${x.sha256}`, state: x.revision === p.revision ? 'approved' : 'earlier wording' });
   return events;
+}
+
+// History for the card: every step oldest first, dates read like the rest of the card, and a last open step for what happens next.
+const PAST_APPROVAL_ENDED = { 'approved again': 'approved again later', objected: 'replaced by an objection', unticked: 'withdrawn when a sentence was unticked' };
+const asCalendarDay = (iso) => fullDate(String(iso).slice(0, 10));
+export function historySteps(p, { now = new Date().toISOString(), dayOf = asCalendarDay } = {}) {
+  const approvalDetail = (a, ended) => (a.revision !== p.revision ? `wording ${a.revision} · earlier wording, no longer counts` : `wording ${a.revision}${ended ? ` · ${PAST_APPROVAL_ENDED[ended] ?? ended}` : ''}`);
+  const approver = (a) => `${a.name}${a.for ? ` for ${a.for}` : ''}`;
+  const eventDetail = (e) => {
+    if (e.type === 'scheduled') return [`to publish ${dayOf(e.publishAt)}`, e.state].join(' · ');
+    if (e.type === 'objection' && e.ended) return [e.detail, `${ENDED[e.ended] ?? e.ended}${e.endedAt ? ` ${dayOf(e.endedAt)}` : ''}`].filter(Boolean).join(' · ');
+    return [e.detail, e.state].filter(Boolean).join(' · ');
+  };
+  const steps = [
+    ...changeEvents(p).map((e) => ({ type: e.type, at: e.at, by: e.by, detail: eventDetail(e) })),
+    ...(p.pastApprovals ?? []).map((a) => ({ type: 'approved', at: a.at, by: approver(a), detail: approvalDetail(a, a.ended) })),
+    ...Object.values(p.approvals ?? {}).map((a) => ({ type: 'approved', at: a.at, by: approver(a), detail: approvalDetail(a) })),
+    ...(p.merged ? [{ type: 'published', at: p.merged.at, by: p.merged.by, detail: `version ${p.merged.version}` }] : []),
+  ].filter((e) => e.at).sort((a, b) => a.at.localeCompare(b.at)).map((e) => ({ ...e, when: dayOf(e.at) }));
+  const openStep = nowStep(p, now, dayOf);
+  return openStep ? [...steps, openStep] : steps;
+}
+// The step still open on a change: who it waits on, or when it publishes. None once published or withdrawn.
+function nowStep(p, now, dayOf) {
+  if (p.merged || p.withdrawn || p.held) return null;
+  const open = (detail) => ({ type: 'now', at: now, by: '', when: '', detail, open: true });
+  if (p.scheduled) return open(p.scheduled.error ? `waiting on ${p.author} to reword · publish stopped` : `publishes ${dayOf(p.scheduled.at)}`);
+  const { pending, objected, ready } = reviewState(p);
+  const who = (r) => (r.role ? `${r.role} (${r.name})` : r.name);
+  if (objected.length) return open(`waiting on ${p.author} to answer the objection from ${andWords(objected.map(who))}`);
+  if (ready) return open(p.effectiveDate && p.effectiveDate > now.slice(0, 10) ? `ready to publish on ${dayOf(p.effectiveDate)}` : 'ready to publish');
+  const days = sentDays(p, now); // counted from sending, as the Approvals card's "waiting N days"
+  return open(`waiting on ${andWords(pending.map(who))}${days >= 1 ? ` · ${days} day${days === 1 ? '' : 's'}` : ''}`);
+}
+
+// The page draft against the approved wording, per sentence: what differs, what the draft adds, what it leaves out.
+// Sentences match on the text they replace, or for an added sentence on the one it follows. No draft: nothing differs.
+const changeKey = (c) => (c.oldText == null ? `after:${c.after ?? (c.atStart ? '^' : '')}` : `replaces:${c.oldText}#${c.occurrence ?? 0}`);
+export function draftDrift(approvedChanges, draftChanges) {
+  if (!draftChanges?.length) return [];
+  const draftByKey = new Map(draftChanges.map((c) => [changeKey(c), c]));
+  const approvedKeys = new Set(approvedChanges.map(changeKey));
+  const drift = [];
+  for (const a of approvedChanges) {
+    const d = draftByKey.get(changeKey(a));
+    if (!d) drift.push({ kind: 'missing', oldText: a.oldText ?? null, approved: a.newText });
+    else if (d.newText !== a.newText) drift.push({ kind: 'differs', oldText: a.oldText ?? null, approved: a.newText, draft: d.newText });
+  }
+  for (const d of draftChanges) if (!approvedKeys.has(changeKey(d))) drift.push({ kind: 'extra', oldText: d.oldText ?? null, draft: d.newText });
+  return drift;
+}
+// The words two sentences do not share once the common start and end are cut: "within 60 days." / "within 45 days." → ["60", "45"].
+export function differingWords(a, b) {
+  const x = diffTokens(a);
+  const y = diffTokens(b);
+  let start = 0;
+  while (start < x.length && start < y.length && x[start] === y[start]) start++;
+  let end = 0;
+  while (end < x.length - start && end < y.length - start && x[x.length - 1 - end] === y[y.length - 1 - end]) end++;
+  return [x.slice(start, x.length - end).join('').trim(), y.slice(start, y.length - end).join('').trim()];
+}
+// The drift in one warning that names each difference and the two ways on.
+const quoted = (t) => `“${t.length > 70 ? `${t.slice(0, 69)}…` : t}”`;
+export function driftLine(drift) {
+  if (!drift.length) return '';
+  const said = drift.map((d) => {
+    if (d.kind === 'differs') {
+      if (!d.draft) return `Your draft removes ${quoted(d.approved)}, which was approved.`;
+      const [draftWords, approvedWords] = differingWords(d.draft, d.approved);
+      return draftWords && approvedWords && draftWords.length <= 40 && approvedWords.length <= 40 ? `Your draft says ${draftWords}; the approved wording says ${approvedWords}.` : `Your draft says ${quoted(d.draft)}; the approved wording says ${quoted(d.approved)}.`;
+    }
+    if (d.kind === 'extra') return d.oldText == null ? `Your draft also adds ${quoted(d.draft)}, which nobody approved.` : d.draft ? `Your draft also changes ${quoted(d.oldText)}, which nobody approved.` : `Your draft also removes ${quoted(d.oldText)}, which nobody approved.`;
+    if (d.oldText != null && !d.approved) return `Your draft still says ${quoted(d.oldText)}; the approved wording removes it.`;
+    return d.oldText == null ? `Your draft leaves out ${quoted(d.approved)}, which was approved.` : `Your draft still says ${quoted(d.oldText)}; the approved wording is ${quoted(d.approved)}.`; // draft first, as the other lines read
+  });
+  return `${said.join(' ')} Publish the approved wording, or propose your edits.`;
 }
 
 // The proposer may approve their own change only when nobody else is named: a one-person team, not a shortcut past others.

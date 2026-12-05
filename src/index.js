@@ -10,7 +10,7 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, fullDate, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, delegateSelfApproval, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes, receiptOnPage, sentenceChange, withoutEmail } from './proposals.js';
+import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, fullDate, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, delegateSelfApproval, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes, receiptOnPage, sentenceChange, withoutEmail, draftDrift, driftLine } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
@@ -49,6 +49,7 @@ const signingSecretKey = (accountId) => `signing:${accountId}`; // secret storag
 const signingPendingKey = (accountId) => `signingPending:${accountId}`; // secret storage: a secret shown once, until validated
 const hmacSha1 = (key, msg) => new Uint8Array(createHmac('sha1', Buffer.from(key)).update(Buffer.from(msg)).digest());
 const SCHEDULED = 'scheduled:merges'; // [{ pageId, proposalId }] waiting for their effective date
+const SAMPLE_PAGE_KEY = 'sample:site'; // { pageId, title, url, at, by }: the one sample page the site's Create button made
 const readList = async (key) => (await kvs.get(key)) ?? [];
 // One record on a page's audit chain. Best effort: a failed append never blocks the action it records.
 async function record(pageId, entry) {
@@ -140,9 +141,9 @@ async function readDraft(pageId) {
 // Draft-then-diff: the sentences of the draft that differ from the published page, the one diff every proposal is built from.
 async function draftChanges(pageId) {
   const [page, draft] = await Promise.all([readPage(pageId), readDraft(pageId)]);
-  const changes = draft === null || draft.storage === page.storage ? [] : diffBlocks(blocksOf(page.storage), blocksOf(draft.storage));
-  return { page, draft, changes };
+  return { page, draft, changes: changesInDraft(page, draft) };
 }
+const changesInDraft = (page, draft) => (draft === null || draft.storage === page.storage ? [] : diffBlocks(blocksOf(page.storage), blocksOf(draft.storage)));
 
 // Every version in the page history, through the v2 versions API and its cursor; the caller orders them.
 async function pageVersions(pageId, client = api.asUser()) {
@@ -382,7 +383,7 @@ resolver.define('draft', async ({ payload }) => ({ changes: (await draftChanges(
 // A draft that survived a merge (older app versions, or a failed discard) would republish the old wording; the board warns.
 resolver.define('draftStatus', async ({ payload }) => {
   const { page, draft, changes } = await draftChanges(payload.pageId);
-  return { stale: changes.length > 0, changes: changes.length, basedOnVersion: draft?.version ?? null, version: page.version };
+  return { stale: changes.length > 0, changes: changes.length, sentences: changes, basedOnVersion: draft?.version ?? null, version: page.version };
 });
 
 // Jira issues already named on the page, so the proposal form can show what is covered before adding more.
@@ -963,8 +964,11 @@ resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.p
   const { ready } = reviewState(stored);
   if (!ready) return { error: 'Not every approver has approved this wording.' };
   if (!(await canEditPage(stored.pageId))) return { error: 'Only someone who can edit this page publishes a change to it.' };
-  const [page, me] = await Promise.all([readPage(stored.pageId), currentUser()]);
+  const [page, me, pageDraft] = await Promise.all([readPage(stored.pageId), currentUser(), readDraft(stored.pageId)]);
   if (await writtenVersion(stored, page, api.asUser())) return writeMerge(stored, page, me, api.asUser()); // written before, record lost: record it now
+  // A draft that says something else is named before Publish writes over it; the panel resends once the person has seen it.
+  const drift = payload.publishApprovedWording ? [] : draftDrift(stored.changes, changesInDraft(page, pageDraft));
+  if (drift.length) return { error: driftLine(drift), drift };
   const { proposal: p, conflicts } = rebaseClean(stored, page);
   if (conflicts.length) return { error: movedError(stored, page, conflicts), conflicts };
   const tz = clampTz(payload.tzOffsetMinutes);
@@ -1563,9 +1567,22 @@ resolver.define('rebase', async ({ payload }) => update(payload.pageId, payload.
 // The judges' path: one click makes a real sample page and walks it through the app for real, so every screen has
 // something on it. A first change is approved by the person seeding (the sole approver) and published, which writes a
 // genuine receipt; then one change waits for review, one is approved and scheduled, and a Must read list is set.
+// The stored sample while its page still exists; a deleted or trashed page clears it so the next press makes a new one.
+async function existingSamplePage() {
+  const stored = await kvs.get(SAMPLE_PAGE_KEY);
+  if (!stored?.pageId) return null;
+  const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${stored.pageId}`);
+  const page = res.ok ? await res.json() : null;
+  if (res.status === 404 || page?.status === 'trashed') { await kvs.delete(SAMPLE_PAGE_KEY); return null; }
+  return page?.title ? { ...stored, title: page.title } : stored; // 403 or a busy Confluence: still there, keep it
+}
+resolver.define('samplePage', async () => ({ sample: await existingSamplePage() }));
 resolver.define('seedSample', async ({ payload }) => {
+  const existing = await existingSamplePage();
+  if (existing) return { ...existing, id: existing.pageId, existing: true };
   const me = await currentUser();
-  const create = async (spaceId) => api.asUser().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId, status: 'current', title: `${SAMPLE_PAGE.title} (sample ${new Date().toISOString().slice(0, 10)})`, body: { representation: 'storage', value: SAMPLE_PAGE.storage.replace('on working days, 9am to 6pm', 'on weekdays, 9am to 5pm') } }) });
+  const sampleTitle = `${SAMPLE_PAGE.title} (sample ${new Date().toISOString().slice(0, 16).replace('T', ' ')})`; // minutes too: Confluence refuses a second page with the same title in a space
+  const create = async (spaceId) => api.asUser().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId, status: 'current', title: sampleTitle, body: { representation: 'storage', value: SAMPLE_PAGE.storage.replace('on working days, 9am to 6pm', 'on weekdays, 9am to 5pm') } }) });
   let res = payload?.spaceId ? await create(payload.spaceId) : null;
   if (!res?.ok) {
     // No space named: the spaces of pages this person recently changed, first one they can add a page to (no space scope needed).
@@ -1599,7 +1616,9 @@ resolver.define('seedSample', async ({ payload }) => {
   await kvs.set(reviewKey(pageId), { dueDate: later(14), by: me.displayName, byId: me.accountId });
   await logAudience(pageId, { at, by: me.displayName, byId: me.accountId, added: [me.displayName], removed: [], dueDate: later(14) });
   await kvs.set(`lastPage:${me.accountId}`, pageId);
-  return { id: pageId, url: created._links?.webui ?? null };
+  const sample = { pageId, title: created.title ?? `${SAMPLE_PAGE.title} (sample ${at.slice(0, 10)})`, url: created._links?.webui ?? null, at, by: me.displayName };
+  await kvs.set(SAMPLE_PAGE_KEY, sample);
+  return { ...sample, id: pageId };
 });
 
 // Outside approval: the proposer or a page editor makes a one-time link for someone without a Confluence login.
