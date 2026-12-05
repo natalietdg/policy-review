@@ -1147,7 +1147,7 @@ function boardView(): HTMLElement[] {
   if (strip) wrap.append(strip);
   const summary = current ? approverSummary(current) : null;
   if (summary) wrap.append(summary);
-  if (current && !current.merged) wrap.append(el('p', 'doc-note', current.withdrawn ? `Withdrawn · not in force${current.withdrawn.reason ? ` · ${current.withdrawn.reason}` : ''}` : current.scheduled ? (current.scheduled.error ? 'Publish stopped · not in force' : `Approved · in force from ${longDate(current.scheduled.at)}`) : `Proposed · not in force${current.effectiveDate ? ` · effective ${longDate(current.effectiveDate)} if approved` : ''}`));
+  if (current && !current.merged) wrap.append(el('p', 'doc-note', current.withdrawn ? `Withdrawn · not in force${current.withdrawn.reason ? ` · ${current.withdrawn.reason}` : ''}` : current.scheduled ? (current.scheduled.error ? 'Publish stopped · not in force' : `Approved · in force from ${longDate(current.scheduled.at)}`) : reviewState(current).ready ? `Approved · not in force until published${current.effectiveDate ? ` · effective ${longDate(current.effectiveDate)}` : ''}` : `Proposed · not in force${current.effectiveDate ? ` · effective ${longDate(current.effectiveDate)} if approved` : ''}`));
   wrap.append(docView(page, changesFor(), ticks));
   board.append(wrap);
   const rail = el('div', 'rail');
