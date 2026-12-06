@@ -554,9 +554,12 @@ export function reviewState(proposal) {
 }
 
 // An outside approver by name and email; once a page owner removes the email, the name, date and wording hash stay.
-export const outsideWho = (x) => (x.email ? `${x.name} (${x.email})` : `${x.name} (email removed)`);
+export const OUTSIDE_ERASED = 'Outside approver (name erased)';
+export const outsideWho = (x) => (x.nameRemoved ? OUTSIDE_ERASED : x.email ? `${x.name} (${x.email})` : `${x.name} (email removed)`);
 // One outside approver's email blanked on a list of stamps; `removed` says who removed it and when.
 export const withoutEmail = (stamps, email, removed) => (stamps ?? []).map((x) => (x.email && x.email === email ? { ...x, email: '', emailRemoved: removed } : x));
+// One outside approver's name erased on the stamps `isTheirs` picks. The date and the wording's SHA-256 stay.
+export const withoutName = (stamps, isTheirs, removed) => (stamps ?? []).map((x) => (isTheirs(x) && !x.nameRemoved ? { ...x, name: OUTSIDE_ERASED, nameRemoved: removed } : x));
 
 // The receipt written at merge: one per change, so a sentence on the page can be traced to who proposed it,
 // who approved that exact wording, when it merged, and from when it applies.
@@ -868,6 +871,11 @@ export async function chainAppend(chain, entry, sha256) {
   const last = chain[chain.length - 1];
   const record = { v: CHAIN_FORMAT, n: (last?.n ?? 0) + 1, prev: last?.hash ?? null, entry };
   return [...chain, { ...record, hash: await sha256(chainBody(record)) }];
+}
+// The same record with a rewritten entry, hashed onto `prev`. Personal data erasure uses it; n is kept, so a gap stays a gap.
+export async function chainReseal(record, entry, prev, sha256) {
+  const next = { v: CHAIN_FORMAT, n: record.n, prev, entry };
+  return { ...next, hash: await sha256(chainBody(next)) };
 }
 // `earlierEntries(entry)` lists the key orders an earlier-format entry may have been written in; one must match.
 // `earlier` counts the records verified that way.

@@ -10,13 +10,14 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { base32Encode, intentLine, otpauthUri, signingState, verifyCode, SIGN_ERRORS } from './signing.js';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
-import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, fullDate, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, delegateSelfApproval, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes, receiptOnPage, sentenceChange, withoutEmail, draftDrift, driftLine } from './proposals.js';
+import { canonicalJson, carriedOverLine, carriedOverReceipts, carryOverError, moneyLine, answer, approve, delegateActive, object, withdrawObjection, blame, inForce, fullDate, isOpen, isQueued, isStale, newProposal, outsideVersions, publishCalendar, queueFor, rebaseClean, receiptsFor, replaceReviewer, resolveClash, review, reviewerFor, delegateSelfApproval, allOk, objectionText, reviewProgress, reviewState, revise, selfApprovalBlocked, reminderDue, sentDays, waitingReport, withClashes, withdraw, sentBy, replaceEverywhere, mustReadSnapshot, dueDateResults, versionInForceAt, swapInList, mergeLists, newProposalId, receiptsPropertyState, cancelSchedule, revertOf, effectiveAudience, lockPlan, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, signedHashes, receiptOnPage, sentenceChange, withoutEmail, withoutName, OUTSIDE_ERASED, draftDrift, driftLine } from './proposals.js';
 import { headline, names, who } from './delivery.js';
 import { evidencePack, packStorage, previousQuarter, quarterSoFar } from './evidence.js';
 import { SAMPLE_PAGE } from './sample.js';
-import { appendChain, chainState } from './chain.js';
+import { appendChain, chainState, rewriteChain } from './chain.js';
+import { FORMER_USER, isFormerUser, reportPersonalData as reportPeople } from './privacy.js';
 import { approvalPage, EMAIL, linkProblem, newLink, newToken, stampOf, tokenHash } from './external.js';
-import { channelSettings, commentAll, forgetSlackPairings, tellReadersAtPublish, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
+import { channelSettings, commentAll, forgetSlackPairings, jira, tellReadersAtPublish, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
 const APP_NAME = 'Policy Approvals for Confluence';
@@ -205,7 +206,7 @@ async function postComment(pageId, value, client = api.asUser()) {
 // A comment for an event nobody has to act on: posted only when the site asks for every event on the page.
 // Otherwise the event stays on the change's own record on the board.
 async function postEvent(pageId, value, client = api.asUser()) { return (await commentAll()) ? postComment(pageId, value, client) : false; }
-const mention = (accountId) => `<ac:link><ri:user ri:account-id="${accountId}" /></ac:link>`;
+const mention = (accountId) => (isFormerUser(accountId) ? FORMER_USER : `<ac:link><ri:user ri:account-id="${accountId}" /></ac:link>`); // a closed account has no profile to mention
 // True for the one caller that claims `key` first; everyone after gets false.
 async function claimOnce(key) {
   try { await kvs.set(`delivered:${key}`, new Date().toISOString(), { keyPolicy: 'FAIL_IF_EXISTS' }); return true; } catch { return false; }
@@ -249,35 +250,12 @@ async function readDecisions(pageId) {
   } catch { return []; }
 }
 
-// Jira issues the page names (Jira macros) plus the ones the proposer listed. Each is told when the publish is
-// scheduled, when it lands, and when it is cancelled: one comment, and one flag per proposal in a property Petal reads.
-// The flag keeps the field names Flora matches on (pageId, version, title = the page title).
-const POLICY_FLAGS = 'policy-review-flags';
+// Jira issues the page names (Jira macros) plus the ones the proposer listed. The Marketplace copy is Confluence-only
+// and tells no issue: it has no Jira scopes, and a Confluence install cannot call Jira.
 const notifiedIssues = (p, page) => [...new Set([...issueKeysOn(page.storage), ...(p.notify ?? []).filter((n) => n.type === 'issue').map((n) => n.key)])];
 const notifiedUsers = (p) => (p.notify ?? []).filter((n) => n.type === 'user');
 // Every issue this page has told or will tell: the set Flora lists under "Changed under you" for the page.
 const pageJiraIssues = (page, proposals) => [...new Set([...issueKeysOn(page.storage), ...proposals.flatMap((p) => notifiedIssues(p, page))])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-async function tellJira(p, page, { state, version, at, by }, client) {
-  const when = p.effectiveDate ? `, effective ${p.effectiveDate}` : '';
-  const approved = names(reviewState(p).approved) || 'nobody';
-  const text = {
-    scheduled: `Page “${page.title}” will change to version ${version}${when}: “${p.title}”. Approved by ${approved}. Confirm this issue still complies by then, or say what changes.`,
-    published: `Page “${page.title}” changed to version ${version}${when}: “${p.title}”. Approved by ${approved}. Confirm this issue still complies, or say what changes.`,
-    cancelled: `The scheduled change to page “${page.title}” (“${p.title}”, version ${version}) was cancelled by ${by}. Version ${page.version} stays in force.`,
-  }[state];
-  for (const key of notifiedIssues(p, page)) {
-    try {
-      await client.requestJira(route`/rest/api/3/issue/${key}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] } }) });
-      const res = await client.requestJira(route`/rest/api/3/issue/${key}/properties/${POLICY_FLAGS}`);
-      const flags = res.ok ? ((await res.json()).value?.flags ?? []) : [];
-      const first = p.changes[0];
-      // The flag for this proposal is replaced, not appended, so a publish supersedes its schedule; what Petal wrote on it stays.
-      const previous = flags.find((f) => f.proposalId === p.id) ?? {};
-      const flag = { ...previous, pageId: p.pageId, title: page.title, version, effectiveDate: p.effectiveDate ?? null, proposal: p.title, reason: p.reason ?? '', proposalId: p.id, state, change: first ? { newText: first.newText, oldText: first.oldText ?? null, more: p.changes.length - 1 } : null, at, by };
-      await client.requestJira(route`/rest/api/3/issue/${key}/properties/${POLICY_FLAGS}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flags: [...flags.filter((f) => f.proposalId !== p.id), flag] }) });
-    } catch { /* the proposal moved on; telling Jira is best effort */ }
-  }
-}
 
 async function currentUser() {
   const res = await api.asUser().requestConfluence(route`/wiki/rest/api/user/current`);
@@ -374,7 +352,7 @@ resolver.define('page', async ({ payload, context }) => {
     homeUrl(),
   ]);
   const { usual, usualFrom } = usualApproversFor({ pageUsual, pageAt, spaceUsual, spaceAt, siteUsual });
-  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, jiraIssues: pageJiraIssues(page, proposals), inForce: inForce(proposals), board, sentenceAcks: sentenceAcks ?? {}, canEdit, usual, usualFrom, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots, required: requiredOn ? spaceUsual : [], cycle: cycle ?? null, periodic: periodic ?? null, reviews, decisionCheck: decisionCheck ?? null, controlId: controlId ?? null, audienceGroups, lock: { on: Boolean(lockOn), locked: Boolean(lock && !lock.error), error: lock?.error ?? null }, signing: { required: Boolean(signingOn), state: signingState(mySetup, today()), expires: mySetup?.expires ?? null } };
+  return { page: { ...page, blocks: blocksOf(page.storage) }, proposals: proposals.map((p) => ({ ...p, stale: isStale(p, page.version) })), queue: queueFor(proposals), receipts, me, acks: acks ?? {}, audience, review: review ?? null, decisions, jiraIssues: jira.calls ? pageJiraIssues(page, proposals) : [], jira: jira.calls, inForce: inForce(proposals), board, sentenceAcks: sentenceAcks ?? {}, canEdit, usual, usualFrom, audienceLog, standing, myDelegate: mine ?? null, mustReadSnapshots: snapshots, required: requiredOn ? spaceUsual : [], cycle: cycle ?? null, periodic: periodic ?? null, reviews, decisionCheck: decisionCheck ?? null, controlId: controlId ?? null, audienceGroups, lock: { on: Boolean(lockOn), locked: Boolean(lock && !lock.error), error: lock?.error ?? null }, signing: { required: Boolean(signingOn), state: signingState(mySetup, today()), expires: mySetup?.expires ?? null } };
 });
 
 // Draft-then-diff: the proposer edits the page as usual and saves a draft; the proposal is the sentences that differ.
@@ -387,7 +365,7 @@ resolver.define('draftStatus', async ({ payload }) => {
 });
 
 // Jira issues already named on the page, so the proposal form can show what is covered before adding more.
-resolver.define('pageIssues', async ({ payload }) => ({ keys: issueKeysOn((await readPage(payload.pageId)).storage) }));
+resolver.define('pageIssues', async ({ payload }) => (jira.calls ? { keys: issueKeysOn((await readPage(payload.pageId)).storage), jira: true } : { keys: [], jira: false }));
 
 // Versions in the page history that no merge produced: edited around the app, so the register can show them.
 // The receipts property on the page against the app's own copy: a page editor can rewrite the property through the
@@ -750,7 +728,6 @@ resolver.define('withdraw', async ({ payload }) => update(payload.pageId, payloa
   if (p.scheduled) {
     const queue = await readList(SCHEDULED);
     await kvs.set(SCHEDULED, queue.filter((q) => q.proposalId !== p.id));
-    await tellJira(p, page, { state: 'cancelled', version: page.version + 1, at, by: me.displayName }, api.asUser());
   }
   await postEvent(p.pageId, `<p>${mention(me.accountId)} withdrew “${encode(p.title)}”: ${encode(next.withdrawn.reason)}</p>`);
   await record(p.pageId, { type: 'withdrawn', proposalId: p.id, revision: p.revision, reason: next.withdrawn.reason, by: me.displayName, byId: me.accountId, at });
@@ -906,7 +883,6 @@ async function afterWrite(p, page, version, by, client) {
   const firstTime = await claimOnce(`${p.pageId}:${p.id}:published:v${version}`);
   if (firstTime) await step('audit record', () => record(p.pageId, { type: 'published', proposalId: p.id, revision: p.revision, version: merged.version, receipts: receiptsFor(p, merged).map((r) => r.id), by: merged.by, byId: merged.byId, at: merged.at }));
   if (receipts) await step('receipts property', () => writeReceiptsProperty(p.pageId, receipts, client));
-  if (firstTime) await step('Jira comments', () => tellJira(p, page, { state: 'published', version: merged.version, at: merged.at, by: merged.by }, client));
   const audience = (await step('must read', () => tellAudience(p, page, merged, client))) ?? [];
   if (firstTime) await step('page comment and channels', async () => {
     const head = headline('published', p, { version: merged.version, audience: audience.length, dueDate: (await kvs.get(reviewKey(p.pageId)))?.dueDate ?? null });
@@ -992,8 +968,6 @@ resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.p
     const at = new Date().toISOString();
     const queue = await readList(SCHEDULED);
     await kvs.set(SCHEDULED, [...queue.filter((q) => q.proposalId !== p.id), { pageId: p.pageId, proposalId: p.id }]);
-    // Jira hears now, not on the date: the version it will become is the next one, unless the page moves first.
-    await tellJira(p, page, { state: 'scheduled', version: page.version + 1, at, by: me.displayName }, api.asUser());
     const head = headline('scheduled', p);
     await postEvent(p.pageId, `<p>“${encode(p.title)}” · ${encode(head)}${linkTo(await boardLink(p.pageId, p.id), 'Open the change')}</p>`); // nothing needed: quiet path
     await notify(withHead(head, `${await slackPage(p, page.title)} · “${p.title}” approved by everyone · publishes ${p.effectiveDate}`));
@@ -1014,8 +988,7 @@ resolver.define('unschedule', async ({ payload }) => update(payload.pageId, payl
   try { next = cancelSchedule(p, { at, by: me.displayName, byId: me.accountId, reason: payload.reason }); } catch (e) { return { error: e.message }; }
   const queue = await readList(SCHEDULED);
   await kvs.set(SCHEDULED, queue.filter((q) => q.proposalId !== p.id));
-  const page = await readPage(p.pageId);
-  await tellJira(p, page, { state: 'cancelled', version: page.version + 1, at, by: me.displayName }, api.asUser());
+  await readPage(p.pageId); // the caller must still be able to read the page
   await record(p.pageId, { type: 'publish cancelled', proposalId: p.id, was: p.scheduled.at, reason: next.cancelled.at(-1).reason, by: me.displayName, byId: me.accountId, at });
   return { proposal: next };
 }));
@@ -1657,26 +1630,38 @@ resolver.define('externalLink', async ({ payload }) => {
 });
 
 // A page owner removes an outside approver's email from this page's receipts, change records, unused links and the
-// receipts property. The name, date and wording hash stay: the approval itself is the audit record.
+// receipts property. With `eraseName` the name goes too, from those places and the audit chain (re-sealed);
+// the date and the wording's SHA-256 stay. An approver whose email is already gone is picked by `name`.
 resolver.define('removeOutsideEmail', async ({ payload }) => {
-  const { pageId } = payload;
+  const { pageId, eraseName = false } = payload;
   const email = String(payload.email ?? '').trim().toLowerCase();
-  if (!email) return { error: 'Which email? Pick an outside approver.' };
+  const name = String(payload.name ?? '').trim();
+  if (!email && !(eraseName && name)) return { error: 'Which email? Pick an outside approver.' };
   if (!(await canEditPage(pageId))) return { error: 'Only someone who can edit this page removes an outside approver’s email.' };
   const [me, receipts, proposals, links] = await Promise.all([currentUser(), readList(receiptsKey(pageId)), readList(proposalsKey(pageId)), queryAll('ext-link:')]);
   const removed = { at: new Date().toISOString(), by: me.displayName, byId: me.accountId };
-  const nextReceipts = receipts.map((r) => (r.external ? { ...r, external: withoutEmail(r.external, email, removed) } : r));
-  const nextProposals = proposals.map((p) => (p.externalApprovals ? { ...p, externalApprovals: withoutEmail(p.externalApprovals, email, removed) } : p));
+  // Their stamps: by email while it is on record, by name once only the name is left.
+  const isTheirs = (x) => (email ? x.email === email : !x.email && x.name === name);
+  const erase = (stamps) => { const named = eraseName ? withoutName(stamps, isTheirs, removed) : stamps; return email ? withoutEmail(named, email, removed) : named; };
+  const nextReceipts = receipts.map((r) => (r.external ? { ...r, external: erase(r.external) } : r));
+  const nextProposals = proposals.map((p) => (p.externalApprovals ? { ...p, externalApprovals: erase(p.externalApprovals) } : p));
   const found = canonicalJson(nextReceipts) !== canonicalJson(receipts) || canonicalJson(nextProposals) !== canonicalJson(proposals);
-  const ourLinks = links.filter(({ value }) => value.pageId === pageId && value.email === email);
-  if (!found && !ourLinks.length) return { error: 'That email is not on this page’s records.' };
+  const ourLinks = links.filter(({ value }) => value.pageId === pageId && isTheirs(value));
+  if (!found && !ourLinks.length) return { error: email ? 'That email is not on this page’s records.' : 'That name is not on this page’s records.' };
   await kvs.set(receiptsKey(pageId), nextReceipts);
   await writeProposals(pageId, proposals, nextProposals);
-  for (const { key, value } of ourLinks) await kvs.set(key, { ...value, email: '', emailRemoved: removed });
+  for (const { key, value } of ourLinks) await kvs.set(key, { ...value, ...(email ? { email: '', emailRemoved: removed } : {}), ...(eraseName ? { name: OUTSIDE_ERASED, nameRemoved: removed } : {}) });
   const property = await writeReceiptsProperty(pageId, nextReceipts);
-  await record(pageId, { type: 'outside email removed', emailSha256: sha256Hex(email), by: me.displayName, byId: me.accountId, at: removed.at });
+  let chainRecords = 0;
+  if (eraseName) {
+    const emailHash = email ? sha256Hex(email) : null;
+    const theirRecord = (entry) => (emailHash ? entry.toSha256 === emailHash || entry.emailSha256 === emailHash : entry.name === name);
+    chainRecords = await rewriteChain(pageId, (entry) => (OUTSIDE_RECORD_TYPES.has(entry?.type) && entry.name !== OUTSIDE_ERASED && theirRecord(entry) ? { ...entry, name: OUTSIDE_ERASED } : entry));
+  }
+  await record(pageId, { type: eraseName ? 'outside name and email removed' : 'outside email removed', ...(email ? { emailSha256: sha256Hex(email) } : {}), ...(eraseName ? { chainRecords } : {}), by: me.displayName, byId: me.accountId, at: removed.at });
   return { removed, property };
 });
+const OUTSIDE_RECORD_TYPES = new Set(['external-link', 'external-approval']); // the chain records that carry an outside approver's name
 
 export const handler = resolver.getDefinitions();
 
@@ -1714,6 +1699,18 @@ export async function cleanupBeforeUninstall() {
   const counts = await forgetSlackPairings(APP_NAME);
   console.log(`uninstall clean-up: ${JSON.stringify(counts)}`);
   return counts;
+}
+
+// Personal data reporting, once a week (src/privacy.js): closed accounts are erased, changed names refreshed.
+export async function reportPersonalData() {
+  const result = await reportPeople({
+    displayNameOf: async (accountId) => { const name = await displayName(accountId, api.asApp()); return name === accountId ? null : name; },
+    rewriteChain,
+    receiptsChanged: (pageId, receipts) => writeReceiptsProperty(pageId, receipts, api.asApp()),
+    recordOnChain: record,
+  });
+  console.log(`personal data report: ${result.reported} reported, ${result.closed} closed, ${result.updated} updated, ${result.failed} failed`);
+  return result;
 }
 
 // Slack → Confluence. The Approve button on a proposal post. The press is signed by Slack, the presser must be

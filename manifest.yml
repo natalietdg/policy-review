@@ -95,6 +95,10 @@ modules:
     - key: publish-due
       function: publishDue
       interval: hour # a merge approved ahead of its effective date is written on that date, not before
+    # Personal data reporting: weekly, stored accounts are reported; closed ones are erased (src/privacy.js).
+    - key: personal-data-report
+      function: reportPersonalData
+      interval: week
 
   preUninstall:
     - key: cleanup-before-uninstall
@@ -121,6 +125,9 @@ modules:
       handler: index.draftProposal
     - key: cleanupBeforeUninstall
       handler: index.cleanupBeforeUninstall
+    - key: reportPersonalData
+      handler: index.reportPersonalData
+      timeoutSeconds: 900
 
 resources:
   - key: panel
@@ -130,6 +137,8 @@ app:
   id: ari:cloud:ecosystem::app/03d8c463-ecf3-4653-a460-343157c75f5d
   runtime:
     name: nodejs22.x
+  licensing:
+    enabled: true # paid listing; context.license is only present for paid production installs
 
 permissions:
   external:
@@ -149,6 +158,4 @@ permissions:
     - read:group:confluence
     - write:content.restriction:confluence # page lock while under review; adding it is a major version
     - storage:app
-    - read:jira-user
-    - read:jira-work
-    - write:jira-work
+    - report:personal-data

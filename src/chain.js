@@ -2,7 +2,7 @@
 // FAIL_IF_EXISTS: two events at once never share a slot, the later one chains onto the earlier and moves on.
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { createHash } from 'node:crypto';
-import { chainAppend, verifyChain } from './proposals.js';
+import { chainAppend, chainReseal, verifyChain } from './proposals.js';
 
 const MAX_CLAIMS = 50; // an append that loses this many races in a row gives up loudly
 const legacyKey = (pageId) => `chain:${pageId}`; // records[] written before each record had its own key
@@ -88,6 +88,31 @@ export async function chainState(pageId) {
   const counted = (await kvs.get(headKey(pageId)))?.count ?? 0;
   if (check.ok && counted > records.length) return { ok: false, count: records.length, brokenAt: records.length + 1, earlier: check.earlier, records };
   return { ...check, records };
+}
+
+// Personal data erasure: `rewriteEntry` returns the same entry when it has nothing to change. Each changed record, and
+// every record after it, is re-hashed; a link that was already broken stays broken. Returns how many entries changed.
+export async function rewriteChain(pageId, rewriteEntry) {
+  const legacy = (await kvs.get(legacyKey(pageId))) ?? [];
+  const keyed = (await queryAll(recordPrefix(pageId))).sort((a, b) => a.key.localeCompare(b.key)).map(({ value }) => value);
+  let changed = 0;
+  let resealedHash = null; // the previous record's new hash, once a record has been re-sealed
+  let previousHash = null; // the previous record's stored hash, to tell an intact link from a broken one
+  const out = [];
+  for (const record of [...legacy, ...keyed]) {
+    const entry = rewriteEntry(record.entry);
+    if (entry !== record.entry) changed += 1;
+    const linked = record.prev === previousHash;
+    previousHash = record.hash;
+    if (entry === record.entry && resealedHash === null) { out.push(record); continue; }
+    const next = await chainReseal(record, entry, resealedHash !== null && linked ? resealedHash : record.prev, sha256);
+    out.push(next);
+    resealedHash = next.hash;
+  }
+  if (!changed) return 0;
+  if (legacy.length) await kvs.set(legacyKey(pageId), out.slice(0, legacy.length));
+  for (const record of out.slice(legacy.length)) await kvs.set(recordKey(pageId, record.n), record);
+  return changed;
 }
 
 async function queryAll(prefix) {

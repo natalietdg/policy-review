@@ -42,7 +42,6 @@ const CLAIMS = [
   { claim: 'Still correct', code: 'src/index.js', has: /resolver\.define\('confirmReview'/ },
   { claim: 'Lock the page while a change is under review', code: 'manifest.yml', has: /write:content\.restriction:confluence/ },
   { claim: 'Rovo MCP', code: 'manifest.yml', has: /rovo:mcp:/ },
-  { claim: 'still complies', code: 'src/index.js', has: /Confirm this issue still complies/ },
   { claim: 'Required on every change', code: 'src/index.js', has: /missingRequired\(required, reviewers, me\.accountId\)/ },
 ];
 

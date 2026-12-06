@@ -6,7 +6,7 @@ export function reset() {
   state.plain = {}; state.secrets = { channels: { slackUrl: 'https://hooks.slack.com/services/T/B/x', siteUrl: 'https://x.atlassian.net', homeUrl: 'https://x.atlassian.net/wiki/apps/a/b/board' } }; // a board link puts ?page=…&change= in comments
   state.pages = {}; state.versions = {}; state.commentsFail = false; state.comments = []; state.properties = {}; state.created = []; state.posts = [];
   state.me = { accountId: 'priya', displayName: 'Priya' };
-  state.userProperties = {}; state.readOnly = false; state.cannotEdit = []; state.readRestricted = []; state.groupReads = 0; state.groups = {}; state.names = {};
+  state.userProperties = {}; state.privacyStatus = {}; state.privacyCalls = []; state.readOnly = false; state.cannotEdit = []; state.readRestricted = []; state.groupReads = 0; state.groups = {}; state.names = {};
 }
 
 const clone = (v) => (v === undefined ? undefined : structuredClone(v));
@@ -84,6 +84,8 @@ export const apiModule = {
   default: { asUser: () => client, asApp: () => client, fetch: async (url, init) => { state.posts.push({ url, body: JSON.parse(init.body) }); return { ok: true }; } },
   route,
   webTrigger: { getUrl: async () => 'https://trigger.example/x' },
+  // Personal data reporting: answers from state.privacyStatus (accountId → 'closed' | 'updated'); every call is kept.
+  privacy: { reportPersonalData: async (accounts) => { state.privacyCalls.push(accounts); return accounts.filter((a) => state.privacyStatus[a.accountId]).map((a) => ({ accountId: a.accountId, status: state.privacyStatus[a.accountId] })); } },
 };
 
 // The resolver keeps each definition so a test calls it by name, the way the panel's invoke does.

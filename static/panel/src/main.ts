@@ -155,6 +155,7 @@ async function buildDemoChain(breakIt: boolean): Promise<void> {
 }
 let draftStatus: { stale: boolean; basedOnVersion: number; changes: number; sentences: Change[] } | null = null; // null: unknown, nothing shown
 let pageIssues: string[] = []; // Jira keys already on the page; the propose form shows them as covered
+let jiraOn = true; // false when the install cannot post to Jira: the form takes names only
 const discarded = new Set<string>(); // proposal ids whose merge also discarded the old draft
 let focusAt = 0; // the sentence the keyboard is on, by change index
 let openForm: { index: number; kind: 'no' | 'wording' | 'ask' | 'answer' } | null = null; // the one sentence form open on the page
@@ -346,7 +347,7 @@ async function loadDraft(): Promise<void> {
   if (demo()) { draft = { changes: demoDraftChanges() }; pageIssues = DEMO_ISSUES; render(); return; }
   [draft, pageIssues] = await Promise.all([
     invoke('draft', { pageId }) as Promise<{ changes: Change[]; error?: string }>,
-    invoke('pageIssues', { pageId }).then((r) => (r as { keys?: string[] }).keys ?? [], () => [] as string[]),
+    invoke('pageIssues', { pageId }).then((r) => { jiraOn = (r as { jira?: boolean }).jira !== false; return (r as { keys?: string[] }).keys ?? []; }, () => [] as string[]),
   ]);
   render();
 }
@@ -1696,22 +1697,26 @@ function exportBlock(): HTMLElement {
   if (data!.canEdit !== false) block.append(...outsideEmails());
   return block;
 }
-// Outside approvers' emails on this page's records: an editor removes one; the name, date and wording hash stay.
+// Outside approvers on this page's records: an editor removes an email, or erases the name and email together.
+// The date and the wording's SHA-256 stay. Someone whose email is already gone is picked by name.
 function outsideEmails(): HTMLElement[] {
-  const stamps = [...data!.receipts.flatMap((r) => r.external ?? []), ...data!.proposals.flatMap((p) => p.externalApprovals ?? [])];
-  const people = [...new Map(stamps.filter((x) => x.email).map((x) => [x.email, x.name])).entries()];
+  const stamps = [...data!.receipts.flatMap((r) => r.external ?? []), ...data!.proposals.flatMap((p) => p.externalApprovals ?? [])].filter((x) => !x.nameRemoved);
+  const people = [...new Map(stamps.map((x) => [x.email || `name:${x.name}`, x])).values()];
   if (!people.length) return [];
   const note = el('p', 'small');
-  const rows = people.map(([email, name]) => {
+  const remove = async (x: OutsideStamp, eraseName: boolean, done: string): Promise<void> => {
+    const res = demo() ? {} : (await invoke('removeOutsideEmail', { pageId, ...(x.email ? { email: x.email } : { name: x.name }), eraseName })) as { error?: string };
+    if (res.error) { note.textContent = res.error; return; }
+    say(done); await reload();
+  };
+  const rows = people.map((x) => {
     const row = el('div', 'compose-actions');
-    row.append(el('span', 'small', `${name} (${email})`), button('Remove email', async () => {
-      const res = demo() ? {} : (await invoke('removeOutsideEmail', { pageId, email })) as { error?: string };
-      if (res.error) { note.textContent = res.error; return; }
-      say(`${name}’s email removed from this page’s receipts · their name and approval stay`); await reload();
-    }, 'link'));
+    row.append(el('span', 'small', x.email ? `${x.name} (${x.email})` : `${x.name} (email removed)`));
+    if (x.email) row.append(button('Remove email', () => remove(x, false, `${x.name}’s email removed from this page’s receipts · their name and approval stay`), 'link'));
+    row.append(button('Erase name and email', () => remove(x, true, 'Outside approver’s name and email erased · the approval date and wording hash stay'), 'link'));
     return row;
   });
-  return [el('p', 'label', 'Outside approvers’ emails'), el('p', 'small muted', 'Receipts keep each outside approval. Remove an email to keep only the name, date and wording.'), ...rows, note];
+  return [el('p', 'label', 'Outside approvers'), el('p', 'small muted', 'Receipts keep each outside approval. Remove an email to keep the name, or erase both to keep only the date and wording.'), ...rows, note];
 }
 // Channels, two halves. Site half (admin page only): the Slack and Teams webhooks and the Slack signing secret.
 // Person half (board / My focus): link my Slack with the code Slack gave me. Nothing about who-is-who is inferred.
@@ -2416,14 +2421,14 @@ function proposeRail(): HTMLElement[] {
       if (!pageIssues.length && !s.extra.length) hearChips.append(el('span', 'small', 'Nobody beyond the approvers yet'));
     };
     drawHear();
-    const hearInput = el('input'); hearInput.placeholder = 'An issue key like PAY-512, or a name';
+    const hearInput = el('input'); hearInput.placeholder = jiraOn ? 'An issue key like PAY-512, or a name' : 'A name';
     const hearResults = el('div', 'results');
     const hearNote = el('p', 'small');
     const addIssue = (key: string): void => { if (!pageIssues.includes(key) && !s.extra.some((n) => n.type === 'issue' && n.key === key)) s.extra.push({ type: 'issue', key }); drawHear(); hearResults.replaceChildren(); hearInput.value = ''; hearNote.textContent = ''; };
     hearInput.addEventListener('input', async () => {
       const q = hearInput.value.trim(); hearResults.replaceChildren(); hearNote.textContent = ''; if (q.length < 2) return;
       const key = q.toUpperCase();
-      if (ISSUE_KEY.test(key)) { hearResults.append(button(`Notify ${key}`, () => addIssue(key), 'link')); return; }
+      if (ISSUE_KEY.test(key) && jiraOn) { hearResults.append(button(`Notify ${key}`, () => addIssue(key), 'link')); return; }
       const seq = ++searchSeq;
       const found = demo() ? REVIEWERS.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => ({ accountId: r.accountId, displayName: r.name })) : ((await invoke('users', { query: q })) as { users: { accountId: string; displayName: string }[] }).users;
       if (seq !== searchSeq) return; hearResults.replaceChildren();
@@ -2431,7 +2436,7 @@ function proposeRail(): HTMLElement[] {
       for (const u of found) { if (shown.has(u.accountId)) continue; shown.add(u.accountId); hearResults.append(button(u.displayName, () => { if (!s.extra.some((n) => n.type === 'user' && n.accountId === u.accountId)) s.extra.push({ type: 'user', accountId: u.accountId, name: u.displayName }); drawHear(); hearResults.replaceChildren(); hearInput.value = ''; }, 'link')); }
       if (!shown.size) hearResults.append(el('span', 'small', 'Nobody found by that name'));
     });
-    hearInput.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const key = hearInput.value.trim().toUpperCase(); if (ISSUE_KEY.test(key)) addIssue(key); else hearNote.textContent = 'Not an issue key like PAY-512'; });
+    hearInput.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const key = hearInput.value.trim().toUpperCase(); if (ISSUE_KEY.test(key) && jiraOn) addIssue(key); else hearNote.textContent = jiraOn ? 'Not an issue key like PAY-512' : 'Pick a person from the list'; });
     const hear = el('div', 'who-reviews'); hear.append(hearChips, hearInput, hearResults, hearNote);
     return [wrap('Effective from', dateField), wrap('Approvers', who), wrap('Also notify', hear), wrap('Message to approvers', message)];
   };
@@ -2744,7 +2749,7 @@ const popupMustReadLine = (): string => (!data?.review ? 'Must read' : mustReadO
 // Revert: a reverse proposal back to the wording before this version, sent to the page's usual approvers with a reason.
 // Outside approvals: who approved this wording through a one-time link, and, for the proposer or an editor, a way to
 // ask someone without a Confluence login. The link is shown to copy and send; the app sends nothing itself.
-interface OutsideStamp { name: string; email: string; at: string; revision: number; sha256: string; sentBy: string; emailRemoved?: { at: string; by: string } }
+interface OutsideStamp { name: string; email: string; at: string; revision: number; sha256: string; sentBy: string; emailRemoved?: { at: string; by: string }; nameRemoved?: { at: string; by: string } }
 // The next sentence to read: focus ring on it and scrolled into view.
 function showSentence(index: number): void {
   focusAt = Math.max(0, index); render();

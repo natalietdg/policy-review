@@ -1,5 +1,5 @@
 // Round 31 privacy review: PB1, Slack pairings go on uninstall; PB2, a page owner removes an outside approver's email.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addPage, reset, state } from './forge-fake.js';
 
 vi.mock('@forge/api', async () => (await import('./forge-fake.js')).apiModule);
@@ -7,6 +7,8 @@ vi.mock('@forge/kvs', async () => (await import('./forge-fake.js')).kvsModule);
 vi.mock('@forge/resolver', async () => (await import('./forge-fake.js')).resolverModule);
 const index = await import('../src/index.js');
 const { handler, externalApproval } = index;
+const { jira } = await import('../src/channels.js');
+const { chainState } = await import('../src/chain.js');
 
 const as = (accountId, displayName) => { state.me = { accountId, displayName }; };
 const pairingCode = (code, slackUserId) => { state.plain[`slack:code:${code}`] = { slackUserId, expires: Date.now() + 60_000, pending: null }; };
@@ -14,6 +16,8 @@ const pairingCode = (code, slackUserId) => { state.plain[`slack:code:${code}`] =
 beforeEach(() => { reset(); addPage(); });
 
 describe('PB1 · Slack pairings on uninstall', () => {
+  beforeEach(() => { jira.calls = true; }); // the listing copy has Jira off; this covers the shared Jira pairing
+  afterEach(() => { jira.calls = false; });
   it('uninstall clears the Slack pairing it wrote', async () => {
     as('priya', 'Priya');
     pairingCode('ABCD23', 'U0PRIYA01');
@@ -66,5 +70,38 @@ describe('PB2 · an outside approver\'s email', () => {
     expect(pack.error).toBeUndefined();
     expect(JSON.stringify(state.created)).toContain('Jo Tan (email removed)');
     expect(JSON.stringify(state.created)).not.toContain('jo@firm.com');
+  });
+
+  it('erasing the name too leaves only the date and wording hash, and the audit chain still verifies', async () => {
+    as('priya', 'Priya');
+    const change = { oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 60 per seat a month.' };
+    const { proposal: p } = await handler.propose({ payload: { pageId: '1', title: 'Raise the support fee', changes: [change], reviewers: [{ accountId: 'lim', name: 'Lim Wei', role: 'Legal' }], effectiveDate: null } });
+    const { url } = await handler.externalLink({ payload: { pageId: '1', proposalId: p.id, name: 'Jo Tan', email: 'jo@firm.com' } });
+    await externalApproval({ method: 'POST', queryParameters: { t: [new URL(url).searchParams.get('t')] }, body: 'confirm=yes' });
+    const [stamp] = state.plain['proposals:1'][0].externalApprovals;
+
+    expect((await handler.removeOutsideEmail({ payload: { pageId: '1', email: 'jo@firm.com', eraseName: true } })).error).toBeUndefined();
+
+    const everywhere = JSON.stringify([state.plain, state.properties]);
+    expect(everywhere).not.toContain('jo@firm.com');
+    expect(everywhere).not.toContain('Jo Tan');
+    expect(state.plain['proposals:1'][0].externalApprovals[0]).toMatchObject({ name: 'Outside approver (name erased)', email: '', at: stamp.at, sha256: stamp.sha256 });
+    const chain = await chainState('1');
+    expect(chain.ok).toBe(true);
+    expect(chain.records.at(-1).entry).toMatchObject({ type: 'outside name and email removed', chainRecords: 2 });
+  });
+
+  it('a name whose email was already removed is erased by name', async () => {
+    as('priya', 'Priya');
+    const change = { oldText: 'The support fee is RM 40 per seat a month.', newText: 'The support fee is RM 60 per seat a month.' };
+    const { proposal: p } = await handler.propose({ payload: { pageId: '1', title: 'Raise the support fee', changes: [change], reviewers: [{ accountId: 'lim', name: 'Lim Wei', role: 'Legal' }], effectiveDate: null } });
+    const { url } = await handler.externalLink({ payload: { pageId: '1', proposalId: p.id, name: 'Jo Tan', email: 'jo@firm.com' } });
+    await externalApproval({ method: 'POST', queryParameters: { t: [new URL(url).searchParams.get('t')] }, body: 'confirm=yes' });
+    await handler.removeOutsideEmail({ payload: { pageId: '1', email: 'jo@firm.com' } });
+    expect(JSON.stringify(state.plain)).toContain('Jo Tan');
+
+    expect((await handler.removeOutsideEmail({ payload: { pageId: '1', name: 'Jo Tan', eraseName: true } })).error).toBeUndefined();
+    expect(JSON.stringify(state.plain)).not.toContain('Jo Tan');
+    expect((await chainState('1')).ok).toBe(true);
   });
 });

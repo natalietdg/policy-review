@@ -61,9 +61,19 @@ From `manifest.yml`, every scope the consent screen asks for, and why:
 | `write:content.restriction:confluence` | Page lock while a change is under review: only the app and the proposers can edit the page. Off unless a space turns it on |
 | `read:group:confluence` | Adding a group to Must read (expanded to its people when added) |
 | `storage:app` | Changes, receipts, reads and settings in Forge storage |
-| `read:jira-user`, `read:jira-work`, `write:jira-work` | Telling the Jira issues a page names when it changes: one comment and one issue property per issue |
+| `report:personal-data` | The weekly personal data report: closed Atlassian accounts are erased, changed names refreshed |
 
-The page itself is written only at merge, as the user, with a version message that says what changed, why, who approved it and from when. Jira is written at merge too: one comment and one issue property per issue the page names.
+The page itself is written only at merge, as the user, with a version message that says what changed, why, who approved it and from when. The app is Confluence-only and writes nothing to Jira.
+
+## Personal data
+
+Once a week the app reports every Atlassian account it stores to Atlassian's personal data reporting API. A closed account is erased everywhere the app wrote it: its name becomes "Former user", its account ID a stand-in, and its delegate, signing code and Slack pairing are deleted. The receipts property on each page is rewritten and the page's audit chain is re-sealed, with a record saying how many entries changed. A changed display name replaces the stored one.
+
+People outside Confluence who approve through a one-time link are not Atlassian accounts. Someone who can edit the page removes their email, or erases their name and email together, under the page's settings on the board; the approval date and the SHA-256 of the wording stay.
+
+## Licensing
+
+Paid listing (`app.licensing.enabled`). With an inactive licence the app keeps working on the first space that used it and refuses changes in a second one; reading never stops. Development, staging and sharing-link installs have no licence and are never limited.
 
 ## Storage
 
@@ -120,11 +130,11 @@ Approving from the Slack post counts as having read the changes, the same as scr
 
 One Slack app serves this app and Flora: this app's URL goes under Interactivity, Flora's under Slash Commands, and the same signing secret is pasted on both admin pages.
 
-## Jira
+## Queue
 
 Several proposals on one page form a queue, in effective-date order. Each is written onto the version the one before it produced; sign-offs stand across that re-base, and only a sentence that is no longer on the page stops a publish. Two proposals that change the same sentence are told so when the second is opened.
 
-When a merge lands, every Jira issue the page names through a Jira macro gets one comment (the change title, the new version, the effective date, who approved it, "confirm this issue still complies") and an issue property that Flora shows as "Page changed". Telling Jira is best effort; the page is merged either way. The reverse direction, a Jira decision pinned to this page, shows on the board as "Decisions touching this page".
+A Jira decision that Flora pinned to this page (a page property Flora writes) shows on the board as "Decisions touching this page".
 
 ## Links
 

@@ -1,17 +1,20 @@
 // Round 11 · live findings on the development site, 2026-11-21. Each test failed before its fix.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addPage, reset, state } from './forge-fake.js';
 
 vi.mock('@forge/api', async () => (await import('./forge-fake.js')).apiModule);
 vi.mock('@forge/kvs', async () => (await import('./forge-fake.js')).kvsModule);
 vi.mock('@forge/resolver', async () => (await import('./forge-fake.js')).resolverModule);
 const { handler } = await import('../src/index.js');
+const { jira: jiraSwitch } = await import('../src/channels.js');
 
 const jira = (key) => `<ac:structured-macro ac:name="jira" ac:schema-version="1"><ac:parameter ac:name="server">System Jira</ac:parameter><ac:parameter ac:name="key">${key}</ac:parameter></ac:structured-macro>`;
 
 beforeEach(() => { reset(); });
 
 describe('item 5 · the Jira count agrees with Flora', () => {
+  beforeEach(() => { jiraSwitch.calls = true; }); // the listing copy has Jira off; this covers the Jira path
+  afterEach(() => { jiraSwitch.calls = false; });
   // Runtime Fee policy names KAN-11, KAN-12 and KAN-13 in Jira macros; Flora lists all three under "Changed under you"
   // because Policy told them at each publish. The board said "Jira decisions · 0": decisions are a different list.
   it('the page sends the issues it names and the ones a change told, beside the decisions', async () => {

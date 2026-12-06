@@ -24,14 +24,19 @@ const read = async () => (await kvs.getSecret(CHANNELS)) ?? {};
 // The pairing is also kept on the person's Jira user property, so the sister app can offer it back with one click
 // instead of asking for the member ID a second time. Forge storage is per app; the user property is per person.
 const SHARED_PAIR = 'petal-slack-member';
+// Off in the Marketplace copy: it is a Confluence-only app without Jira scopes, and a Confluence install cannot call Jira.
+// Tests switch it on to keep covering the Jira paths.
+export const jira = { calls: false };
 const sharedPairRoute = (accountId) => route`/rest/api/3/user/properties/${SHARED_PAIR}?accountId=${accountId}`;
 async function readSharedPair(accountId) {
+  if (!jira.calls) return null;
   try {
     const res = await api.asUser().requestJira(sharedPairRoute(accountId));
     return res.ok ? (await res.json()).value ?? null : null;
   } catch { return null; }
 }
 async function writeSharedPair(accountId, value) {
+  if (!jira.calls) return;
   try {
     const res = await api.asUser().requestJira(sharedPairRoute(accountId), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
     if (!res.ok) console.warn(`shared pairing not written: Jira ${res.status} ${(await res.text()).slice(0, 200)}`);
@@ -55,6 +60,7 @@ export async function forgetSlackPairings(appName, deadline = Date.now() + 45_00
   return counts;
 }
 async function removeSharedPairIfOurs(accountId, slackUserId, appName) {
+  if (!jira.calls) return false;
   try {
     const res = await api.asApp().requestJira(sharedPairRoute(accountId));
     const shared = res.ok ? (await res.json()).value : null;
