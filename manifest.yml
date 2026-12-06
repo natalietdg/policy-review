@@ -134,7 +134,7 @@ resources:
     path: static/panel/dist
 
 app:
-  id: ari:cloud:ecosystem::app/03d8c463-ecf3-4653-a460-343157c75f5d
+  id: ari:cloud:ecosystem::app/b62a9305-500f-4db0-82c1-ebb86d410f39
   runtime:
     name: nodejs22.x
   licensing:
