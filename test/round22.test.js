@@ -1,12 +1,13 @@
 // Round 22 (Policy) · what a reword, a stopped publish, an outside link and a delegate leave on the record.
 import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { addPage, commentsOn, reset, slackTexts, state } from './forge-fake.js';
+import { addPage, commentsOn, deliver, reset, slackTexts, state, editChanges } from './forge-fake.js';
 
 vi.mock('@forge/api', async () => (await import('./forge-fake.js')).apiModule);
 vi.mock('@forge/kvs', async () => (await import('./forge-fake.js')).kvsModule);
 vi.mock('@forge/resolver', async () => (await import('./forge-fake.js')).resolverModule);
-const { handler, slackEvents } = await import('../src/index.js');
+vi.mock('@forge/events', async () => (await import('./forge-fake.js')).eventsModule);
+const { handler, slackApproveConsumer, slackEvents } = await import('../src/index.js');
 const { changeEvents, carriedOverLine } = await import('../src/proposals.js');
 const { evidencePack } = await import('../src/evidence.js');
 const { approvedVersionRecord } = await import('../src/export.js');
@@ -55,7 +56,7 @@ describe('2 · a reword keeps every objection, and the proposed and reworded row
 });
 
 describe('5 · a stopped publish can be reworded or withdrawn', () => {
-  const stop = (id) => { const list = state.plain['proposals:1']; const i = list.findIndex((x) => x.id === id); list[i] = { ...list[i], scheduled: { at: '2026-11-10', since: '2026-11-01T00:00:00.000Z', by: 'Priya', byId: 'priya', error: 'The page moved to version 8 before the effective date and 1 sentence this change edits is no longer on it; reword it and approve again.' } }; };
+  const stop = (id) => editChanges('1', (x) => (x.id !== id ? x : { ...x, scheduled: { at: '2026-11-10', since: '2026-11-01T00:00:00.000Z', by: 'Priya', byId: 'priya', error: 'The page moved to version 8 before the effective date and 1 sentence this change edits is no longer on it; reword it and approve again.' } }));
   it('reword clears the stopped publish and keeps it on the record as cancelled', async () => {
     const p = await propose(); stop(p.id);
     const res = await handler.revise({ payload: { pageId: '1', proposalId: p.id, changes: [reworded] } });
@@ -68,7 +69,7 @@ describe('5 · a stopped publish can be reworded or withdrawn', () => {
   });
   it('a publish still queued is not reworded', async () => {
     const p = await propose();
-    const list = state.plain['proposals:1']; list[0] = { ...list[0], scheduled: { at: '2099-01-01', since: '2026-11-01T00:00:00.000Z', by: 'Priya', byId: 'priya' } };
+    editChanges('1', (x) => ({ ...x, scheduled: { at: '2099-01-01', since: '2026-11-01T00:00:00.000Z', by: 'Priya', byId: 'priya' } }));
     expect((await handler.revise({ payload: { pageId: '1', proposalId: p.id, changes: [reworded] } })).error).toMatch(/already published, scheduled or withdrawn/);
   });
   it('13 · withdrawing it says the stopped publish is dropped, with a day-month-year date', async () => {
@@ -100,6 +101,7 @@ describe('8 · Slack Approve honours a standing delegation', () => {
     const ts = String(Math.floor(Date.now() / 1000));
     const sig = `v0=${createHmac('sha256', 'shh').update(`v0:${ts}:${body}`).digest('hex')}`;
     await slackEvents({ method: 'POST', body, headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': sig } });
+    await deliver(slackApproveConsumer); // the queued press, as Forge runs it after the 200
     const after = stored(p.id);
     expect(after.approvals.lim).toMatchObject({ name: 'Farah Lim', byId: 'farah', for: 'Lim Wei', via: 'slack', revision: 1 });
   });

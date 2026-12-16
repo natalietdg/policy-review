@@ -105,9 +105,15 @@ modules:
     # Outside approval: the one-time link's page, for someone without a Confluence login.
     - key: external-approval
       function: externalApproval
+  consumer:
+    - key: slack-approve-consumer
+      queue: slack-approve # slackEvents queues each Approve press here and answers Slack at once
+      function: slackApproveConsumer
   function:
     - key: slackEvents
       handler: index.slackEvents
+    - key: slackApproveConsumer
+      handler: index.slackApproveConsumer
     - key: externalApproval
       handler: index.externalApproval
     - key: resolver
@@ -148,6 +154,8 @@ permissions:
     - read:user:confluence
     - read:group:confluence
     - write:content.restriction:confluence # page lock while under review; adding it is a major version
+    - read:confluence-content.permission # asks whether an approver can still see, or a proposer still edit, a page the app acts on
+    - read:space:confluence # asks whether the person may add pages to the space before Save pack so far creates one
     - storage:app
     - read:jira-user
     - read:jira-work

@@ -19,7 +19,7 @@ const failed = (status) => ({ ok: false, status, json: async () => ({}), text: a
 const OLD = 'The support fee is RM 40 per seat a month.';
 const ADDED = 'Purchase orders are required above RM 5,000.';
 const realSet = kvs.set;
-const failOnce = (key) => { let once = true; kvs.set = async (k, v, o) => { if (k === key && once) { once = false; throw new Error('kvs 500'); } return realSet(k, v, o); }; };
+const failOnce = (key) => { let once = true; kvs.set = async (k, v, o) => { if (k.startsWith(key) && once) { once = false; throw new Error('kvs 500'); } return realSet(k, v, o); }; };
 const count = (s, sub) => s.split(sub).length - 1;
 
 async function approvedOn(pageId, effectiveDate, changes = [{ oldText: OLD, newText: 'The support fee is RM 60 per seat a month.' }]) {
@@ -41,7 +41,7 @@ describe('the change list fails to save after the page is written', () => {
     const p = await approvedOn('1', '2026-11-10');
     await handler.merge({ payload: { pageId: '1', proposalId: p.id } });
     vi.setSystemTime(new Date('2026-11-10T09:00:00.000Z'));
-    failOnce('proposals:1');
+    failOnce('proposal:1:');
     await publishDue();
     vi.setSystemTime(new Date('2026-11-10T10:00:00.000Z'));
     await publishDue();
@@ -52,7 +52,7 @@ describe('the change list fails to save after the page is written', () => {
   it('Publish pressed again: an added sentence is on the page once, with one receipt', async () => {
     addPage({ id: '1' });
     const p = await approvedOn('1', null, [{ oldText: '', newText: ADDED, after: OLD }]);
-    failOnce('proposals:1');
+    failOnce('proposal:1:');
     await handler.merge({ payload: { pageId: '1', proposalId: p.id } }).catch(() => {});
     await handler.merge({ payload: { pageId: '1', proposalId: p.id } });
     expect(state.pages['1'].version).toBe(8);
@@ -115,7 +115,7 @@ describe('round 29: the published marker', () => {
   it('a lost record found after someone else edited the page is not written again', async () => {
     addPage({ id: '1' });
     const p = await approvedOn('1', null, [{ oldText: '', newText: ADDED, after: OLD }]);
-    failOnce('proposals:1');
+    failOnce('proposal:1:');
     await handler.merge({ payload: { pageId: '1', proposalId: p.id } }).catch(() => {});
     const page = state.pages['1'];
     page.version += 1; page.message = 'typo fix'; page.storage += '<p>Footnote.</p>'; page.bodies[page.version] = page.storage;

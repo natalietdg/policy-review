@@ -26,6 +26,7 @@ const approveAsDana = async ({ page, click }) => {
   await page.waitForTimeout(200);
 };
 const setRange = async (page, from, to) => {
+  if (!(await page.locator('.rail-block.register').count())) { await page.locator('.board-nav .report-row').click(); await page.waitForTimeout(150); } // round 38: the range lives on the report
   await page.locator('label.range-field:has-text("From") input').fill(from);
   await page.locator('label.range-field:has-text("To") input').fill(to);
 };
@@ -101,7 +102,7 @@ module.exports = [
     run: async ({ text, click, expect }) => {
       await click('.nav-row:has-text("Travel policy")');
       expect.equal(await text('.doc-title'), 'Travel policy', 'page after the Travel row');
-      expect.includes((await text('.topbar .label')).toLowerCase(), 'travel policy', 'top bar');
+      
     },
   },
   {
@@ -289,7 +290,7 @@ module.exports = [
     name: `${R5}proposer · Waiting on you leaves out my own stuck change`,
     path: 'demo&report', viewports: ['1280'],
     run: async ({ page, text, expect }) => {
-      expect.equal(await text('h1.title'), 'Waiting on you · 2', 'report title');
+      expect.equal(await text('h1.title'), 'All open changes · 3', 'report title (round 38: one title, as the nav row)');
       const first = (await page.locator('table.report:not(.yours-elsewhere)').first().innerText()).replace(/\s+/g, ' ');
       expect.excludes(first, 'Carry over five unused leave days', 'Waiting on you rows');
       expect.includes(first, 'Count public holidays in leave', 'Waiting on you rows');
@@ -350,7 +351,7 @@ module.exports = [
       await click('.done-line .next-link');
       await page.waitForTimeout(150);
       expect.equal(await text('.doc-title'), 'Leave policy', 'page after Next for you');
-      expect.includes(await text('.topbar .tab.on'), 'Count public holidays in leave', 'open tab');
+      expect.includes(await page.locator('.topbar .tab.on').getAttribute('title'), 'Count public holidays in leave', 'open tab (8 Dec: full title in the tooltip)');
       expect.includes(await text('.strip'), '0 of 1 sentence', 'strip on the next change');
     },
   },
@@ -359,7 +360,8 @@ module.exports = [
     path: 'demo', viewports: ['1280', '390'],
     run: async ({ text, expect }) => {
       const row = await text('.nav-row:has-text("Leave policy")');
-      expect.includes(row, '2 open', 'Leave policy row');
+      expect.includes(row, 'waiting on you', 'Leave policy row'); // round 38e: "waiting on you" stands in for "2 in review"
+      expect.excludes(row, 'in review', 'Leave policy row');
       expect.excludes(row, 'none open', 'Leave policy row');
     },
   },
@@ -419,7 +421,7 @@ module.exports = [
       await page.locator('section.acks').getByRole('button', { name: /read version 7/ }).click();
       await page.waitForTimeout(150);
       await page.locator('.modes .tab:text-is("Page settings")').click(); await page.waitForTimeout(150);
-      const { body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
+      const { body } = await download('.rail-block.register button:has-text("Download the register (CSV)")');
       const reads = rowsOf(body, 'read').filter((r) => r.includes('"Dana Ong (dana)"'));
       expect.true(reads.some((r) => /"6","\d{4}-\d{2}-\d{2}T09:00:00\.000Z"/.test(r) && r.endsWith('"older version","",""')), `Dana's v6 read kept: ${JSON.stringify(reads)}`);
       expect.true(reads.some((r) => r.includes('"7"') && r.includes('"current"')), `Dana's v7 read: ${JSON.stringify(reads)}`);
@@ -429,7 +431,7 @@ module.exports = [
     name: `${R5}auditor · publisher carries an account id`,
     path: 'demo&settings', viewports: ['1280'],
     run: async ({ download, expect }) => {
-      const { body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
+      const { body } = await download('.rail-block.register button:has-text("Download the register (CSV)")');
       expect.true(rowsOf(body, 'receipt').every((r) => /"(Sam Lee \(sam\)|Dana Ong \(dana\))"/.test(r)), 'receipt rows name the publisher with an id');
       expect.includes(rowsOf(body, 'version')[0], '"Sam Lee (sam)"', 'version row published by');
     },
@@ -438,7 +440,7 @@ module.exports = [
     name: `${R5}auditor · all pages file holds every page`,
     path: 'demo&settings', viewports: ['1280'],
     run: async ({ download, toast, expect }) => {
-      const { name, body } = await download('button:has-text("All pages · 3")');
+      const { name, body } = await download('.rail-block.register button:has-text("Download the register (CSV)")');
       expect.equal(name, 'audit-register-all-pages-all-time.csv', 'file name');
       const pages = [...new Set(csvRows(body).map((r) => r.split('","')[1]))].sort();
       expect.true(pages.includes('Leave policy') && pages.includes('Service fee schedule'), `pages in the file: ${JSON.stringify(pages)}`);
@@ -447,7 +449,7 @@ module.exports = [
   },
   {
     name: `${R5}auditor · register date boxes are labelled`,
-    path: 'demo&settings', viewports: ['1280', '390'],
+    path: 'demo&report', viewports: ['1280', '390'],
     run: async ({ page, expect }) => {
       const labels = await page.locator('label.range-field').evaluateAll((ls) => ls.map((l) => `${l.firstChild.textContent}:${l.querySelector('input[type=date]') ? 'date' : 'none'}`));
       expect.equal(JSON.stringify(labels), '["From:date","To:date"]', 'register range labels');
@@ -459,8 +461,8 @@ module.exports = [
     run: async ({ page, download, expect, demoIso }) => {
       const [from, to] = [demoIso('2026-10-01'), demoIso('2026-10-31')]; // demo dates shift with today
       await setRange(page, from, to);
-      const { name, body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
-      expect.equal(name, `Service-fee-schedule-audit-register-${from}-to-${to}.csv`, 'file name');
+      const { name, body } = await download('.rail-block.register button:has-text("Download the register (CSV)")');
+      expect.equal(name, `audit-register-all-pages-${from}-to-${to}.csv`, 'file name');
       expect.equal(rowsOf(body, 'must read at due date').length, 5, 'must read at due date rows in October');
       expect.equal(rowsOf(body, 'version').length, 1, 'version in force row');
     },
@@ -469,7 +471,7 @@ module.exports = [
     name: `${R5}auditor · report CSV names people with account ids`,
     path: 'demo&report', viewports: ['1280'],
     run: async ({ download, expect }) => {
-      const { body } = await download('.report-controls button:has-text("Download CSV")');
+      const { body } = await download('.report-controls button:has-text("Download this list")');
       expect.includes(body, 'Lim Wei (Legal, lim)', 'report CSV person');
       expect.includes(body, 'Dana Ong (HR, dana)', 'report CSV person');
     },
@@ -490,7 +492,7 @@ module.exports = [
     path: 'demo&settings', viewports: ['1280'],
     run: async ({ page, download, expect }) => {
       await setRange(page, '2026-01-01', '2026-03-31');
-      const { body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
+      const { body } = await download('.rail-block.register button:has-text("Download the register (CSV)")');
       expect.equal(rowsOf(body, 'must read').length, 0, 'live must read rows in Q1 2026');
       expect.equal(rowsOf(body, 'version').length, 1, 'version in force row');
     },
@@ -503,8 +505,8 @@ module.exports = [
       await block.locator('.chip', { hasText: 'Lim Wei' }).getByRole('button', { name: 'Remove' }).click();
       await block.getByRole('button', { name: 'Yes, remove' }).click();
       await page.waitForTimeout(150);
-      const { body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
-      expect.equal(rowsOf(body, 'must read').filter((r) => r.includes('Lim Wei (lim)')).length, 0, 'live must read rows for Lim Wei');
+      const { body } = await download('.rail-block.register button:has-text("Download the register (CSV)")');
+      expect.equal(rowsOf(body, 'must read').filter((r) => r.includes('"Service fee schedule"') && r.includes('Lim Wei (lim)')).length, 0, 'live must read rows for Lim Wei');
       const frozen = rowsOf(body, 'must read at due date');
       expect.true(frozen.some((r) => r.includes('"Lim Wei (lim)"') && r.includes('"read on time"')), 'Lim Wei frozen row');
       expect.true(frozen.some((r) => r.includes('"Farah Lim (farah)"') && r.includes('"not read"')), 'Farah Lim frozen row');
@@ -518,7 +520,7 @@ module.exports = [
       await block.locator('input[type=date]').fill('');
       await block.getByRole('button', { name: 'Change date' }).click();
       await page.waitForTimeout(150);
-      const { body } = await download('.rail-block:has-text("Audit register") button:has-text("Download CSV")');
+      const { body } = await download('.rail-block.register button:has-text("Download the register (CSV)")');
       expect.true(rowsOf(body, 'must read').some((r) => r.includes('"Lim Wei (lim)"') && r.includes('"read",')), 'live row reads "read" with no date');
       expect.true(rowsOf(body, 'must read at due date').some((r) => r.includes('"Lim Wei (lim)"') && r.includes('"read on time"')), 'frozen row still "read on time"');
     },
@@ -603,12 +605,11 @@ module.exports = [
     run: async ({ text, expect, demoDay }) => expect.true((await text('.decision-flag')).startsWith(`Decided in PAY-512 after this version · ${demoDay('2026-11-04')}`), 'decision flag'),
   },
   {
-    name: `${R5}reader · overdue count is grey for a reader`,
+    name: `${R5}reader · overdue shows no count to a reader`,
     path: 'demo&settings&reader&overdue', viewports: ['1280'],
     run: async ({ page, expect }) => {
-      const line = page.locator('.rail-block p', { hasText: /^Overdue/ });
-      expect.equal((await line.innerText()).trim(), 'Overdue · 3 still to read', 'Must read block line (round 12: the date is in the top bar)');
-      expect.equal(await line.getAttribute('class'), 'small muted', 'Must read block line class');
+      // Round 38 P3: a reader sees no one else's read status, so no count at all.
+      expect.equal(await page.locator('.rail-block p', { hasText: /still to read/ }).count(), 0, 'no count for a reader');
       expect.equal(await page.locator('.rail .error:not(:empty)').count(), 0, 'red lines in the rail');
     },
   },

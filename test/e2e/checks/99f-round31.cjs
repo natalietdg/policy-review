@@ -19,12 +19,12 @@ module.exports = [
     expect.true(await page.locator('.rail button.primary', { hasText: /^Publish on / }).isVisible(), 'a Publish button');
     expect.includes(await text('.summary-line'), '3 of 3 approved', 'the count stays after approving');
   } },
-  { name: 'round 31 · P5 · Current keeps the version, the read and Jira; six owner blocks are in Page settings', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, click, expect }) => {
+  { name: 'round 31 · P5 · Current keeps the version, the read and Jira; the owner blocks are in Page settings', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, click, expect }) => {
     for (const sel of ['.rail-block.register', '.rail-block.usual', '.rail-block.signing']) expect.equal(await page.locator(`.rail ${sel}`).count(), 0, `${sel} off Current`);
     const railHeight = await page.locator('.rail').evaluate((n) => n.getBoundingClientRect().height);
     expect.atMost(railHeight, 1100, 'Current rail height (2156px before)');
     await click('.modes .tab:text-is("Page settings")');
-    for (const sel of ['.rail-block.register', '.rail-block.usual', '.rail-block.signing']) expect.equal(await page.locator(`.rail ${sel}`).count(), 1, `${sel} in Page settings`);
+    for (const sel of ['.rail-block.audit', '.rail-block.usual', '.rail-block.signing']) expect.equal(await page.locator(`.rail ${sel}`).count(), 1, `${sel} in Page settings`); // round 38: the register's downloads moved to the report
     expect.true(await page.locator('.rail summary', { hasText: 'Slack pairing' }).count() === 1, 'Slack pairing in Page settings');
   } },
   { name: 'round 31 · P6 · one primary on Current: “I’ve read version 7” while it is owed', path: 'demo&current', run: async ({ page, expect }) => {
@@ -37,12 +37,13 @@ module.exports = [
     expect.true(!(await b.getAttribute('class')).includes('primary'), 'not primary');
     expect.atMost(await b.evaluate((n) => n.getBoundingClientRect().width), 200, 'natural width');
   } },
-  { name: 'round 31 · P6 · the status line is one clause plus “· N more”, on one line', path: 'demo', viewports: ['1280', '390'], run: async ({ page, text, click, expect }) => {
-    const line = page.locator('.status-line');
-    expect.atMost(await line.evaluate((n) => n.getBoundingClientRect().height), 32, 'one line tall');
-    expect.match(await text('.status-line'), /· \d+ more$/, 'N more');
-    await click('.status-line .status-more');
-    expect.match(await text('h1.title'), /^Waiting on (you|anyone) · \d+$/, 'N more opens the report');
+  // Round 38 · P4: the to-do line is on the report only, one clause with one count; no "· N more".
+  { name: 'round 31 · P6 · the status line is one clause with one count, on the report only', path: 'demo', viewports: ['1280', '390'], run: async ({ page, text, click, vp, expect }) => {
+    expect.equal(await page.locator('.status-line').count(), 0, 'no to-do line on a change');
+    await click('.board-nav .report-row');
+    if (vp === '1280') expect.atMost(await page.locator('.status-line').evaluate((n) => n.getBoundingClientRect().height), 32, 'one line tall');
+    expect.match(await text('.status-line .status-main'), /^\d+ polic(y|ies) to read/, 'one clause');
+    expect.equal(await page.locator('.status-line .status-more').count(), 0, 'no second count');
   } },
   { name: 'round 31 · P6 · “Try a reword” puts the stale approvals on the sentence and the count drops', path: 'demo', viewports: ['1280', '390'], run: async ({ page, text, click, toast, expect }) => {
     expect.includes(await text('.summary-line'), 'you are the last approver', 'before');
@@ -65,7 +66,7 @@ module.exports = [
   } },
   { name: 'round 31 · P6 · still reading: “Tick 1 more sentence · Show it”, not a disabled button', path: 'demo', viewports: ['1280', '390'], run: async ({ page, text, expect }) => {
     expect.equal(await page.locator('.rail button:disabled', { hasText: 'to go' }).count(), 0, 'no disabled Approve');
-    expect.includes(await text('.to-go'), 'Tick 1 more sentence', 'what is left');
+    expect.includes(await text('.to-go'), 'Review the next sentence · 1 left', 'what is left');
     expect.includes(await text('.open-question'), 'CFO asked Priya: “Does RM 60 include GST?” · not answered yet', 'whose question');
   } },
   { name: 'round 31 · P6 · phone: the next step is docked from the first look', path: 'demo', viewports: ['390'], run: async ({ page, expect }) => {
@@ -103,7 +104,7 @@ module.exports = [
     expect.equal(await page.locator('button:text-is("I’ve read this sentence")').count(), 0, 'button');
   } },
   { name: 'round 31 · design · report: heading follows the toggle, Your changes is a table, a reader gets no Remind', path: 'demo&report&reader', run: async ({ page, text, expect }) => {
-    expect.match(await text('h1.title'), /^Waiting on (you|anyone) · \d+$/, 'heading');
+    expect.match(await text('h1.title'), /^(Waiting on you|All open changes) · \d+$/, 'heading');
     expect.equal(await page.locator('ul.yours-elsewhere').count(), 0, 'no bullet');
     expect.equal(await page.locator('button:text-is("Remind")').count(), 0, 'no Remind for a reader who cannot edit');
   } },

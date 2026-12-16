@@ -20,13 +20,13 @@ Built on Forge for Codegeist 2026 (Business Teams). Judges: [JUDGES.md](JUDGES.m
 
 ## What is in the app
 
-- **A status line by role** above the board: "2 policies to read, first due Tue", "2 changes to approve, oldest 3 days", "“Training fee” needs CFO · effective 1 Dec 2026", or "“Training fee” needs your approval".
+- **A status line by role** at the top of All open changes: "2 policies to read, first due 22 Dec 2026", "2 changes to approve, oldest 3 days", "“Training fee” needs CFO · effective 1 Dec 2026", or "“Training fee” needs your approval".
 - **Proposals**, a byline item on every page: which version is in force, "I've read version N" for readers, who last read an older version, and each proposal with where it stands.
-- **A proposal page** opens with its status: Waiting on HR, Ready to publish, Approved · publishes December 1, Published as version 8. Then the reviewer's own sign-off box, the changes as before/after diffs, the sign-offs, and the merge.
+- **A proposal page** opens with its status: Waiting on HR, Ready to publish, Approved · live from 1 Dec 2026, Published as version 8. Then the reviewer's own sign-off box, the changes as before/after diffs, the sign-offs, and the merge.
 - **Propose from a draft.** Tickable changes from your unpublished draft, or one sentence by hand. Reviewers are real accounts found by name. One page comment mentions them, in your words. A Why line goes into the page history at merge.
-- **Effective date.** A merge approved before its date is held and written by the app on that date, in the approver's timezone, with the same checks; it can be cancelled until then.
+- **Effective date.** A merge approved before its date is held and written by the app on that date, in the timezone of whoever pressed Publish, with the same checks; it can be cancelled until then.
 - **Where did this sentence come from?** Pick a live sentence and read its receipt. Receipts also sit on the page as a content property, so they stay if the app goes.
-- **Print** for approvers outside Confluence.
+- **Ask outside** for approvers outside Confluence.
 - **Rovo.** Agent "Policy Approvals" drafts a proposal from an exact sentence; drafts are held until a person edits them, and the agent never merges. `get-sentence-receipt` answers provenance. Both over Rovo MCP too.
 
 - **Required approvers.** On the Usual approvers block an editor can mark the space's list "Required on every change": step 3 adds them, their chips read "Required for this space", and a change without them is refused at send. The register and the evidence pack show required, named and actual approvers per change.
@@ -59,7 +59,7 @@ From `manifest.yml`, every scope the consent screen asks for, and why:
 | `delete:page:confluence` | Discarding the editor's stale draft after a publish, so it cannot put the old wording back. Nothing else is deleted; without it the board shows "Old draft still open · discard it" instead |
 | `write:comment:confluence` | Page comments that tell approvers, proposers and Must read readers |
 | `write:content.restriction:confluence` | Page lock while a change is under review: only the app and the proposers can edit the page. Off unless a space turns it on |
-| `read:group:confluence` | Adding a group to Must read (expanded to its people when added) |
+| `read:group:confluence` | Adding a group to Must read (it stays a group; its members are read live at each due date) |
 | `storage:app` | Changes, receipts, reads and settings in Forge storage |
 | `read:jira-user`, `read:jira-work`, `write:jira-work` | Telling the Jira issues a page names when it changes: one comment and one issue property per issue |
 
@@ -83,7 +83,7 @@ permissions:
         - address: '*.logic.azure.com'
 ```
 
-Every proposal, approval, rewording, merge and scheduled publish posts one line to the Slack and Teams webhooks you pasted, headed by the money line: what changed, what is needed and by when. Inbound is one Slack-signed web trigger (`slack-events`) for the Approve button; a request that fails the signature is not read.
+Every proposal, approval, rewording, merge and scheduled publish posts one line to the Slack and Teams webhooks you pasted, headed by the money line: what changed, what is needed and by when. Inbound is one Slack-signed web trigger (`slack-events`) for the Approve button; a request that fails the signature is not read. A press that passes is handed to a Forge queue consumer inside the app, so the work stays on Forge.
 
 ## Page comments
 
@@ -100,7 +100,9 @@ Out: one line per event to both channels. The Slack post for a proposal carries 
 
 In, Slack only: the Approve button. Slack signs the press, the presser must have paired their own Slack identity, and must be a named reviewer. The approval binds to the revision like on the board. Teams is outbound only.
 
-Pairing, once per person, on the board under Channels: press Approve in Slack once and it answers with a 6-character code; type the code on the board and that approval is recorded. The code lasts 15 minutes. Or paste your member ID (profile → ⋯ → Copy member ID). Already linked in Flora? Paste the same member ID. Nothing is matched by name or email.
+Slack wants an answer within 3 seconds, and an approval can wait for another action on the same change. So the `slack-events` trigger checks the signature, puts the press on the `slack-approve` Forge queue and answers at once. The `slack-approve-consumer` function then pairs or approves and replies through Slack's response URL: the approved line in the channel, a refusal or a pair code only to the presser. A press Forge delivers twice is answered once.
+
+Pairing, once per person, in Page settings › Slack pairing: press Approve on a Slack post and it answers with a 6-character code; paste the code there and that approval is recorded. The code lasts 15 minutes. A member ID alone is refused, since anyone can copy one; already linked in Flora, you still pair with a code. Nothing is matched by name or email.
 
 ## Slack app setup
 
@@ -108,23 +110,19 @@ Once per site, by an admin, under Settings → Policy Approvals for Confluence: 
 
 One Slack app serves both apps:
 
-- This app's "Slack request URL", shown on that settings page, goes under **Interactivity** in the Slack app.
+- This app's "Interactivity request URL", shown on that settings page, goes under **Interactivity** in the Slack app.
 - Flora's URL goes under **Slash Commands** (the `/decided` command belongs to Flora).
 - The same signing secret is saved on both admin pages.
 
 ## How publishing works
 
-Approved proposals on one page form a queue in effective-date order. Each is written onto the version the one before it produced; sign-offs stand across that re-base, and only a sentence that is no longer on the page stops a publish. Rewording a proposal clears every sign-off.
+Approved proposals on one page form a queue in effective-date order. Each is written onto the version the one before it produced; sign-offs stand across that re-base, and only a sentence that is no longer on the page stops a publish. Rewording a proposal clears every sign-off. Two proposals that change the same sentence are told so when the second is opened.
 
-Approving from the Slack post counts as having read the changes, the same as scrolling past them on the board. Receipts are also kept on the page as a content property, so they stay if the app is removed.
-
-One Slack app serves this app and Flora: this app's URL goes under Interactivity, Flora's under Slash Commands, and the same signing secret is pasted on both admin pages.
+Approving from the Slack post ticks every sentence “Looks right” for that approver, as if they had ticked each one on the board. Receipts are also kept on the page as a content property, so they stay if the app is removed.
 
 ## Jira
 
-Several proposals on one page form a queue, in effective-date order. Each is written onto the version the one before it produced; sign-offs stand across that re-base, and only a sentence that is no longer on the page stops a publish. Two proposals that change the same sentence are told so when the second is opened.
-
-When a merge lands, every Jira issue the page names through a Jira macro gets one comment (the change title, the new version, the effective date, who approved it, "confirm this issue still complies") and an issue property that Flora shows as "Page changed". Telling Jira is best effort; the page is merged either way. The reverse direction, a Jira decision pinned to this page, shows on the board as "Decisions touching this page".
+When a merge lands, every Jira issue the page names through a Jira macro gets one comment (the change title, the new version, the effective date, who approved it, "confirm this issue still complies") and an issue property that Flora shows as "Page changed". Telling Jira is best effort; the page is merged either way. The reverse direction, a Jira decision pinned to this page, shows on the board in the "Jira · N issues · N decisions" block.
 
 ## Links
 

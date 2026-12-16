@@ -66,14 +66,14 @@ describe('B: two people press “I have read” at the same moment', () => {
     addPage({ id: '1' });
     // Both read the map before either writes: each read is held open 50 ms.
     const realGet = kvs.get;
-    kvs.get = async (k) => { const v = await realGet(k); if (k === 'acks:1') await new Promise((r) => setTimeout(r, 50)); return v; };
+    kvs.get = async (k) => { const v = await realGet(k); if (k.startsWith('ackShard:1:')) await new Promise((r) => setTimeout(r, 50)); return v; };
     try {
       as('dana'); const a = handler.ack({ payload: { pageId: '1', version: 7 } });
       await new Promise((r) => setTimeout(r, 10)); // dana is signed in for her call before grace's starts
       as('grace'); const b = handler.ack({ payload: { pageId: '1', version: 7 } });
       await Promise.all([a, b]);
     } finally { kvs.get = realGet; }
-    expect(Object.keys(state.plain['acks:1'] ?? {}).sort()).toEqual(['dana', 'grace']);
+    expect(Object.keys((await handler.page({ payload: { pageId: '1' } })).acks).sort()).toEqual(['dana', 'grace']);
   });
   it('two pages given a Must read list at once both stay on the reminder list', async () => {
     addPage({ id: '1' }); addPage({ id: '2', title: 'Leave' });
@@ -139,7 +139,7 @@ describe('F: an outside approval when storage fails mid-write', () => {
     const { url } = await handler.externalLink({ payload: { pageId: '1', proposalId: p.id, name: 'Jo', email: 'jo@firm.com' } });
     const t = new URL(url).searchParams.get('t');
     let once = true;
-    kvs.set = async (k, v, o) => { if (k === 'proposals:1' && once) { once = false; throw new Error('kvs 500'); } return realSet(k, v, o); };
+    kvs.set = async (k, v, o) => { if (k.startsWith('proposal:1:') && once) { once = false; throw new Error('kvs 500'); } return realSet(k, v, o); };
     const req = { method: 'POST', queryParameters: { t: [t] }, body: 'confirm=yes' };
     await externalApproval(req).catch(() => {});
     const again = await externalApproval(req);
@@ -216,7 +216,7 @@ describe('L: the receipts write fails after the page is written', () => {
     const p = await propose('1');
     await approveAll('1', p);
     let once = true;
-    kvs.set = async (k, v, o) => { if (k === 'receipts:1' && once) { once = false; throw new Error('kvs 500'); } return realSet(k, v, o); };
+    kvs.set = async (k, v, o) => { if (k.startsWith('receipt:1:') && once) { once = false; throw new Error('kvs 500'); } return realSet(k, v, o); };
     as('priya');
     const r = await handler.merge({ payload: { pageId: '1', proposalId: p.id } });
     expect(r.proposal?.merged?.version).toBe(8);

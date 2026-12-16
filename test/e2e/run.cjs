@@ -41,8 +41,10 @@ function helpers(page) {
   const texts = async (sel) => (await page.locator(sel).allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   const toast = () => text('.done-line');
   const click = async (sel) => { await page.locator(sel).first().click({ timeout: 3000 }); await page.waitForTimeout(150); };
-  const download = async (sel) => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.locator(sel).first().click()]); return { name: d.suggestedFilename(), body: fs.readFileSync(await d.path(), 'utf8') }; };
-  return { page, text, texts, toast, click, download, expect, demoDay, demoIso };
+  // Round 38: the evidence pack and the register CSV live on the report; a register selector opens it first.
+  const toRegister = async () => { if (!(await page.locator('.rail-block.register').count())) { await page.locator('.board-nav .report-row').click(); await page.waitForTimeout(150); } };
+  const download = async (sel) => { if (sel.includes('.rail-block.register')) await toRegister(); const [d] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.locator(sel).first().click()]); return { name: d.suggestedFilename(), body: fs.readFileSync(await d.path(), 'utf8') }; };
+  return { page, text, texts, toast, click, download, toRegister, expect, demoDay, demoIso };
 }
 
 async function main() {

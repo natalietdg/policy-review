@@ -78,6 +78,11 @@ export async function appendChain(pageId, entry) {
   await kvs.set(headKey(pageId), { count: last.n }); // a stale hint only costs a few extra reads
 }
 
+// Whether the page has any audit record yet, in either format.
+export async function hasChain(pageId) {
+  return Boolean((await kvs.get(headKey(pageId))) || (await kvs.get(legacyKey(pageId))) || (await kvs.get(recordKey(pageId, 1))));
+}
+
 // Every record in order, re-hashed. A missing record breaks the chain where it was; a missing newest one shows as
 // fewer records than the head counted.
 export async function chainState(pageId) {
@@ -94,7 +99,7 @@ async function queryAll(prefix) {
   const out = [];
   let cursor;
   do {
-    const q = kvs.query().where('key', WhereConditions.beginsWith(prefix)).limit(50);
+    const q = kvs.query().where('key', WhereConditions.beginsWith(prefix)).limit(100);
     const { results = [], nextCursor } = await (cursor ? q.cursor(cursor) : q).getMany();
     out.push(...results);
     cursor = nextCursor;

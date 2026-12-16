@@ -27,6 +27,12 @@ export const newProposal = ({ id, pageId, baseVersion, title, author, authorId, 
 // The proposer takes it back. Nothing else changes, so the record shows what was asked and who dropped it.
 // A withdrawal and a cancelled publish each carry one line of why: the register and the pack quote it.
 const reasonOf = (reason) => { const r = String(reason ?? '').trim(); if (!r) throw new Error('Say why, in one line.'); return r; };
+// A YYYY-MM-DD that names a real calendar day: 2026-02-30 and 2026-1-5 are refused.
+export const isCalendarDate = (day) => {
+  if (!/^\d{4}-\d\d-\d\d$/.test(String(day ?? ''))) return false;
+  const at = Date.parse(`${day}T00:00:00Z`);
+  return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 10) === day;
+};
 export const withdraw = (proposal, { at, by, byId, reason }) => ({ ...proposal, scheduled: null, withdrawn: { at, by, byId, reason: reasonOf(reason) } });
 // Cancel a scheduled publish: the approvals stand, the cancel and its reason are kept.
 export const cancelSchedule = (proposal, { at, by, byId, reason }) => ({ ...proposal, scheduled: null, cancelled: [...(proposal.cancelled ?? []), { at, by, byId, was: proposal.scheduled?.at ?? null, reason: reasonOf(reason) }] });
@@ -40,9 +46,13 @@ export function revise(proposal, changes, at, { title = proposal.title, reason =
   const revision = proposal.revision + 1;
   const history = [...(proposal.history ?? []), { revision: proposal.revision, changes: proposal.changes, title: proposal.title, reason: proposal.reason ?? '', at: proposal.revisedAt ?? proposal.createdAt }];
   const pastObjections = [...(proposal.pastObjections ?? []), ...Object.entries(proposal.objections ?? {}).map(([id, o]) => endedObjection(proposal, id, o, 'reworded', at))];
-  const stopped = proposal.scheduled?.error ? [{ at, by: proposal.author, byId: proposal.authorId, was: proposal.scheduled.at, reason: `publish stopped: ${proposal.scheduled.error} · reworded` }] : [];
-  return { ...proposal, title, reason, changes, revision, history, objections: {}, pastObjections, scheduled: null, cancelled: [...(proposal.cancelled ?? []), ...stopped], held: false, revisedAt: at, verdicts: creditUsedWordings(proposal, changes, carryVerdicts(proposal, changes, revision), at) };
+  const { cancelled } = clearStopped(proposal, { at, by: proposal.author, byId: proposal.authorId }, 'reworded');
+  return { ...proposal, title, reason, changes, revision, history, objections: {}, pastObjections, scheduled: null, cancelled: cancelled ?? [], held: false, revisedAt: at, verdicts: creditUsedWordings(proposal, changes, carryVerdicts(proposal, changes, revision), at) };
 }
+// A stopped publish set aside (reworded, published by hand, scheduled again) moves to cancelled, so the register keeps it.
+export const clearStopped = (proposal, { at, by, byId }, how) => (proposal.scheduled?.error
+  ? { ...proposal, scheduled: null, cancelled: [...(proposal.cancelled ?? []), { at, by, byId, was: proposal.scheduled.at, reason: `publish stopped: ${proposal.scheduled.error} · ${how}` }] }
+  : proposal);
 const endedObjection = (proposal, accountId, o, ended, endedAt) => ({ accountId, name: o.name, role: o.role ?? '', reason: o.reason, at: o.at, revision: o.revision ?? proposal.revision, ended, endedAt });
 // A suggested wording taken verbatim is that reviewer's tick: the sentence now reads exactly what they asked for.
 function creditUsedWordings(proposal, changes, verdicts, at) {
@@ -60,8 +70,6 @@ function creditUsedWordings(proposal, changes, verdicts, at) {
 }
 // The sentences as they read at one revision; null when that wording was not kept (changes made before history existed).
 export const wordingAt = (proposal, revision) => (revision === proposal.revision ? proposal.changes : ((proposal.history ?? []).find((h) => h.revision === revision)?.changes ?? null));
-// Whole days since it was sent or last reworded: the reminder cadence.
-export const waitingDays = (proposal, now) => Math.floor((Date.parse(now) - Date.parse(proposal.revisedAt ?? proposal.createdAt)) / 86400000);
 // Whole days since it was first sent: the report's Days and its late mark.
 export const sentDays = (proposal, now) => Math.floor((Date.parse(now) - Date.parse(proposal.createdAt)) / 86400000);
 // Late approvers are chased on the report's clock (days since first sent), then once a week after each reminder.
@@ -77,10 +85,10 @@ const sentenceKey = (c) => `${c.oldText ?? ''}\u0000${c.newText ?? ''}`;
 export function carryVerdicts(proposal, changes, revision) {
   const indexOf = new Map(changes.map((c, i) => [sentenceKey(c), i]));
   const out = {};
-  for (const [accountId, v] of Object.entries(proposal.verdicts ?? {})) {
-    if (v.revision !== proposal.revision) continue;
+  // An approval with no ticks on record (an older Slack press) carries as every sentence ticked.
+  for (const accountId of new Set([...Object.keys(proposal.verdicts ?? {}), ...Object.keys(proposal.approvals ?? {})])) {
     const sentences = {};
-    for (const [i, verdict] of Object.entries(v.sentences)) {
+    for (const [i, verdict] of Object.entries(verdictsAt(proposal, accountId))) {
       const was = proposal.changes[Number(i)] ?? {};
       const j = indexOf.get(sentenceKey(was));
       if (j !== undefined) sentences[j] = verdict;
@@ -111,16 +119,19 @@ export function questions(proposal) {
   }
   return out;
 }
-export const openQuestions = (proposal) => questions(proposal).filter((q) => !q.answer).length;
 
 // A named reviewer, or the person standing in for them. Delegation is per person, not per change: `standing` maps a
 // reviewer's account id to { accountId, name, until } and holds for every change until the date. The record stays under
 // the reviewer's name.
-export const delegateActive = (d, today) => Boolean(d && d.accountId && (!d.until || d.until >= today));
-export function reviewerFor(proposal, accountId, standing = {}, today = new Date().toISOString().slice(0, 10)) {
+// A delegation runs to the end of its last day where the person who set it is: their offset is stored with it, so
+// server, panel and the waiting report agree. `now` is an instant (ms or ISO); a bare date reads as that UTC midnight.
+export const clampTz = (minutes) => Math.min(720, Math.max(-840, Number(minutes) || 0)); // UTC+14 to UTC-12
+export const dateAt = (now, tzOffsetMinutes = 0) => new Date((typeof now === 'number' ? now : Date.parse(now)) - clampTz(tzOffsetMinutes) * 60000).toISOString().slice(0, 10);
+export const delegateActive = (d, now = Date.now()) => Boolean(d && d.accountId && (!d.until || d.until >= dateAt(now, d.tzOffsetMinutes)));
+export function reviewerFor(proposal, accountId, standing = {}, now = Date.now()) {
   const own = proposal.reviewers.find((r) => r.accountId === accountId);
   if (own) return { reviewer: own, delegate: null };
-  const r = proposal.reviewers.find((x) => delegateActive(standing[x.accountId], today) && standing[x.accountId].accountId === accountId);
+  const r = proposal.reviewers.find((x) => delegateActive(standing[x.accountId], now) && standing[x.accountId].accountId === accountId);
   return r ? { reviewer: r, delegate: standing[r.accountId] } : null;
 }
 // A space's required approver leaves a change only for someone else on that required list.
@@ -195,8 +206,7 @@ export function largestMoneyChange(changes) {
 export function review(proposal, reviewer, index, { verdict, reason, wording }, at) {
   if (!['ok', 'no', 'wording', 'ask', 'clear'].includes(verdict)) throw new Error('unknown verdict');
   if (index < 0 || index >= proposal.changes.length) throw new Error('no such sentence');
-  const mine = proposal.verdicts?.[reviewer.accountId];
-  const sentences = mine && mine.revision === proposal.revision ? { ...mine.sentences } : {};
+  const sentences = { ...verdictsAt(proposal, reviewer.accountId) };
   const before = sentences[index];
   if (verdict === 'clear') delete sentences[index];
   else {
@@ -211,10 +221,18 @@ export function review(proposal, reviewer, index, { verdict, reason, wording }, 
   return next;
 }
 
+// One approver's verdicts at this revision. An approval here with no ticks (an older Slack press) counts as every sentence ticked.
+export function verdictsAt(proposal, accountId) {
+  const mine = proposal.verdicts?.[accountId];
+  if (mine && mine.revision === proposal.revision) return mine.sentences;
+  const approval = proposal.approvals?.[accountId];
+  if (approval?.revision === proposal.revision) return Object.fromEntries(proposal.changes.map((_, i) => [i, { verdict: 'ok', at: approval.at }]));
+  return {};
+}
+
 // Reviewed, unreviewed and total for one approver; a question is not a verdict, so it does not count.
 export function reviewProgress(proposal, accountId) {
-  const mine = proposal.verdicts?.[accountId];
-  const sentences = mine && mine.revision === proposal.revision ? mine.sentences : {};
+  const sentences = verdictsAt(proposal, accountId);
   const entries = Object.values(sentences);
   const counted = entries.filter((v) => v.verdict !== 'ask');
   return {
@@ -248,6 +266,12 @@ export function approve(proposal, reviewer, at, by = null, signature = null) {
   const earlier = proposal.approvals?.[reviewer.accountId];
   const pastApprovals = earlier && earlier.revision !== proposal.revision ? { pastApprovals: retireApproval(proposal, reviewer.accountId, 'approved again', at) } : {};
   return { ...proposal, objections, pastObjections, ...pastApprovals, approvals: { ...proposal.approvals, [reviewer.accountId]: { ...acting, revision: proposal.revision, at, ...(signature?.intent ? { signature: { method: signature.method ?? 'signing code', intent: signature.intent } } : {}) } } };
+}
+
+// One press that approves the whole change (Slack): every sentence is ticked "Looks right" first, so a later tick keeps the approval.
+export function approveAllSentences(proposal, reviewer, at, by = null) {
+  const ticked = proposal.changes.reduce((p, _, i) => review(p, reviewer, i, { verdict: 'ok' }, at), proposal);
+  return approve(ticked, reviewer, at, by);
 }
 
 export function object(proposal, reviewer, reason, at) {
@@ -380,7 +404,6 @@ export function resolveClash(proposal, otherId, action, at) {
 // An objection moves the ball to the proposer: the row then waits on them, not on the approver who said no.
 export function waitingReport(pages, now, days = 7, standing = {}) {
   const rows = [];
-  const today = now.slice(0, 10);
   for (const { pageId, title, proposals } of pages) {
     for (const p of proposals) {
       if (!isOpen(p) || p.held || p.scheduled) continue;
@@ -390,7 +413,7 @@ export function waitingReport(pages, now, days = 7, standing = {}) {
       const waited = sentDays(p, now);
       const waitingOn = objected.length
         ? [{ name: p.author, role: 'proposer', accountId: p.authorId, delegate: null }]
-        : pending.map((r) => ({ name: r.name, role: r.role, accountId: r.accountId, delegate: delegateActive(standing[r.accountId], today) ? standing[r.accountId].accountId : null }));
+        : pending.map((r) => ({ name: r.name, role: r.role, accountId: r.accountId, delegate: delegateActive(standing[r.accountId], now) ? standing[r.accountId].accountId : null }));
       rows.push({ pageId, pageTitle: title, proposalId: p.id, title: p.title, author: p.author, authorId: p.authorId, pending: waitingOn, objectedBy: objected.map((r) => r.role || r.name), since, days: waited, late: waited >= days, remindedAt: p.remindedAt ?? null, remindedCommentId: p.remindedCommentId ?? null, reminderFailedAt: p.reminderFailedAt ?? null, amount: largestMoneyChange(p.changes), what: whatChanged(p.changes), authorMayApprove: !selfApprovalBlocked(p, p.authorId) });
     }
   }
@@ -525,18 +548,57 @@ export function swapInList(list, fromId, to) {
 }
 // Must read as of the due date: the list on that day and each person's verdict, written once and never rewritten.
 // Groups are kept with the members they had that day; a group that could not be read is marked, never shown as empty.
-export function mustReadSnapshot({ audience, acks, version, dueDate, takenAt, groups = [] }) {
+// A person's reads, latest first: { version, at, history } as the panel gets them, flattened.
+export const readsIn = (ack) => (ack ? [{ version: ack.version, at: ack.at }, ...(ack.history ?? [])] : []);
+// Must read as of a due date, one row per person. `readOf(accountId)` lists that person's reads, latest first;
+// `acks` (the panel's map) is the short way to give it.
+export function mustReadSnapshot({ audience, acks, readOf = (accountId) => readsIn(acks?.[accountId]), version, dueDate, takenAt, groups = [] }) {
   return {
     dueDate, version, takenAt,
     groups: groups.map((g) => ({ id: g.id, name: g.name, members: (g.members ?? []).map((m) => m.accountId), read: Array.isArray(g.members) })),
     people: audience.map((p) => {
-      const ack = acks?.[p.accountId];
+      const reads = readOf(p.accountId);
       // A later read of a newer version keeps the earlier one in history; any read of this version by the date counts.
-      const reads = ack ? [{ version: ack.version, at: ack.at }, ...(ack.history ?? [])] : [];
       const hit = reads.find((r) => r.version === version && r.at.slice(0, 10) <= dueDate);
-      return { accountId: p.accountId, name: p.name, state: hit ? 'read on time' : 'not read', readVersion: hit ? version : ack?.version ?? null, readAt: hit ? hit.at : null };
+      return { accountId: p.accountId, name: p.name, state: hit ? 'read on time' : 'not read', readVersion: hit ? version : reads[0]?.version ?? null, readAt: hit ? hit.at : null };
     }),
   };
+}
+const NOT_READ_NAMED = 100; // the header names this many people not read; the rows hold everyone
+const readOnTime = (row) => row.state === 'read on time';
+const byAccountId = (a, b) => (a.accountId < b.accountId ? -1 : a.accountId > b.accountId ? 1 : 0);
+// Members of each group as the rows record them (`g`: the groups a person was in that day), sorted.
+const membersFromRows = (rows, groupId) => rows.filter((r) => r.g?.includes(groupId)).map((r) => r.accountId).sort();
+const membersSha256 = (members, sha256) => sha256(canonicalJson([...members].sort()));
+// A due-date result split for storage: rows sorted by account id, each with the groups the person was in, and a header
+// with the counts, the first 100 not read, and the SHA-256s its audit chain record carries. `sha256` is synchronous.
+export function snapshotForStorage(snap, sha256) {
+  const groupsOf = new Map();
+  for (const g of snap.groups) for (const id of g.members) groupsOf.set(id, [...(groupsOf.get(id) ?? []), g.id]);
+  const rows = [...snap.people].sort(byAccountId).map((p) => ({ ...p, g: groupsOf.get(p.accountId) ?? [] }));
+  const notRead = rows.filter((r) => !readOnTime(r));
+  const header = {
+    dueDate: snap.dueDate, version: snap.version, takenAt: snap.takenAt,
+    total: rows.length, onTime: rows.length - notRead.length, notRead: notRead.slice(0, NOT_READ_NAMED).map((r) => r.name), notReadCount: notRead.length,
+    groups: snap.groups.map((g) => ({ id: g.id, name: g.name, read: g.read, count: g.members.length, membersSha256: membersSha256(g.members, sha256) })),
+    peopleSha256: sha256(canonicalJson(rows)),
+  };
+  return { header, rows };
+}
+// The audit chain record for a stored result: counts and hashes, not the list, so it fits however many people.
+export function snapshotChainEntry(header) {
+  return { type: 'must read at due date', dueDate: header.dueDate, version: header.version, total: header.total, onTime: header.onTime, people: { count: header.total, sha256: header.peopleSha256, parts: header.parts ?? 0 }, groups: header.groups.map(({ id, name, read, count, membersSha256: sha }) => ({ id, name, read, count, membersSha256: sha })) };
+}
+// Whether a stored result still says what its audit record says. A record from before parts lists [accountId, state]
+// per person in order; a newer one carries the SHA-256 of the sorted rows, the counts and each group's members.
+export function snapshotMatchesChain(header, rows, record, sha256) {
+  const e = record?.entry;
+  if (!e || e.type !== 'must read at due date' || e.dueDate !== header.dueDate || e.version !== header.version) return false;
+  if (Array.isArray(e.people)) return canonicalJson(e.people) === canonicalJson(rows.map((r) => [r.accountId, r.state]));
+  const sorted = [...rows].sort(byAccountId);
+  if (e.total !== sorted.length || e.people?.count !== sorted.length || e.onTime !== sorted.filter(readOnTime).length) return false;
+  if (e.people.sha256 !== sha256(canonicalJson(sorted))) return false;
+  return (e.groups ?? []).every((g) => !g.read || (g.count === membersFromRows(sorted, g.id).length && g.membersSha256 === membersSha256(membersFromRows(sorted, g.id), sha256)));
 }
 // Approved changes waiting for their date, across pages, soonest first: the month's publish calendar.
 export function publishCalendar(pages) {
@@ -550,7 +612,8 @@ export function reviewState(proposal) {
   const approved = proposal.reviewers.filter((r) => proposal.approvals[r.accountId]?.revision === proposal.revision);
   const pending = proposal.reviewers.filter((r) => proposal.approvals[r.accountId]?.revision !== proposal.revision);
   const objected = proposal.reviewers.filter((r) => proposal.objections?.[r.accountId]);
-  return { approved, pending, objected, ready: proposal.reviewers.length > 0 && pending.length === 0 && objected.length === 0 && !proposal.held && !proposal.merged && !proposal.scheduled && !proposal.withdrawn };
+  // A stopped publish is out of the queue, so it is ready again: publish it by hand or schedule it again.
+  return { approved, pending, objected, ready: proposal.reviewers.length > 0 && pending.length === 0 && objected.length === 0 && !proposal.held && !proposal.merged && !(proposal.scheduled && !proposal.scheduled.error) && !proposal.withdrawn };
 }
 
 // An outside approver by name and email; once a page owner removes the email, the name, date and wording hash stay.
@@ -576,7 +639,7 @@ export function receiptsFor(proposal, { version, at, by, byId }) {
     // Outside approvals of this exact wording, through one-time links.
     ...(proposal.externalApprovals?.some((x) => x.revision === proposal.revision) ? { external: proposal.externalApprovals.filter((x) => x.revision === proposal.revision) } : {}),
     approvedBy: approved.map((r) => signoff(proposal, r)),
-    reviewedBy: proposal.reviewers.filter((r) => proposal.verdicts?.[r.accountId]?.revision === proposal.revision && proposal.verdicts[r.accountId].sentences[i]?.verdict === 'ok').map((r) => ({ name: r.name, role: r.role, at: proposal.verdicts[r.accountId].sentences[i].at })),
+    reviewedBy: proposal.reviewers.map((r) => ({ r, v: verdictsAt(proposal, r.accountId)[i] })).filter(({ v }) => v?.verdict === 'ok').map(({ r, v }) => ({ name: r.name, role: r.role, at: v.at })),
     mergedBy: by,
     mergedById: byId,
     mergedAt: at,
@@ -672,10 +735,10 @@ export function clashesFor(proposal, others) {
 }
 
 // After one proposal is created or reworded: its clash list from scratch, and its entry on every other proposal
-// replaced, so both sides of a clash say so.
+// replaced, so both sides of a clash say so. A published or withdrawn change clashes with nothing, on either side.
 export function withClashes(proposals, id) {
   const p = proposals.find((x) => x.id === id);
-  const clashes = clashesFor(p, proposals);
+  const clashes = isOpen(p) ? clashesFor(p, proposals) : [];
   return proposals.map((o) => {
     if (o.id === id) return { ...o, clashes };
     const theirs = (o.clashes ?? []).filter((c) => c.proposalId !== id);
@@ -724,11 +787,32 @@ export function outsideVersions(versions, receipts, proposals) {
 // what it left alone comes from the fresh list; inside approvals, verdicts, objections and answers, per person.
 const same = (a, b) => canonicalJson(a) === canonicalJson(b); // key order differs between storage and fresh objects
 const PER_PERSON = ['approvals', 'verdicts', 'objections', 'answers'];
+export const REMINDERS_KEPT = 20; // newest reminders kept on a change
+// History lists only ever grow, so both writers' new entries are kept, each entry once by its identity.
+const APPEND_ONLY = {
+  pastObjections: (e) => `${e.accountId}|${e.at}|${e.endedAt}`,
+  pastApprovals: (e) => `${e.accountId}|${e.at}|${e.endedAt}`,
+  cancelled: (e) => `${e.at}|${e.byId}`,
+  retitles: (e) => `${e.at}|${e.byId}`,
+  history: (e) => `${e.revision}`,
+  externalApprovals: (e) => `${e.at}|${e.email}|${e.sha256}`,
+  reminders: (e) => `${e.at}`,
+};
+function unionHistory(key, base, ours, theirs) {
+  const id = APPEND_ONLY[key];
+  const seen = new Set((theirs ?? []).map(id));
+  const before = new Set((base ?? []).map(id));
+  const added = (ours ?? []).filter((e) => !before.has(id(e)) && !seen.has(id(e)));
+  if (key !== 'reminders') return [...(theirs ?? []), ...added];
+  // Reminders are kept newest first and capped, as remembered() writes them.
+  return [...(theirs ?? []), ...added].sort((a, b) => b.at.localeCompare(a.at)).slice(0, REMINDERS_KEPT);
+}
 export function mergeProposal(base, ours, theirs) {
   const out = { ...theirs };
   for (const key of new Set([...Object.keys(ours), ...Object.keys(base)])) {
     if (same(ours[key], base[key])) continue;
-    if (PER_PERSON.includes(key) && ours[key] && typeof ours[key] === 'object') {
+    if (APPEND_ONLY[key] && Array.isArray(ours[key])) out[key] = unionHistory(key, base[key], ours[key], theirs[key]);
+    else if (PER_PERSON.includes(key) && ours[key] && typeof ours[key] === 'object') {
       const merged = { ...(theirs[key] ?? {}) };
       for (const k of new Set([...Object.keys(ours[key]), ...Object.keys(base[key] ?? {})])) {
         if (same(ours[key][k], base[key]?.[k])) continue;
@@ -754,6 +838,13 @@ export function mergeLists(base, ours, theirs) {
 }
 // A change id no two writers can share: the page, a running number for people, and a random tail.
 export const newProposalId = (pageId, count, random = Math.random().toString(36).slice(2, 8)) => `${pageId}-${count + 1}-${random}`;
+// Changes read one key at a time come back in key order; the board lists them as the old one-list layout did:
+// oldest first, by when each was proposed, then by its running number.
+const runningNumber = (id) => Number(String(id).split('-').at(-2)) || 0;
+export const inCreationOrder = (proposals) => [...proposals].sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')) || runningNumber(a.id) - runningNumber(b.id) || String(a.id).localeCompare(String(b.id)));
+// Receipts in the order they were written: by version, then by sentence within the change.
+const sentenceNumber = (id) => Number(String(id).split(':').at(-1)) || 0;
+export const inReceiptOrder = (receipts) => [...receipts].sort((a, b) => (a.version ?? 0) - (b.version ?? 0) || sentenceNumber(a.id) - sentenceNumber(b.id));
 
 // Required approvers for a space: the people every new change must name. The proposer is never required on their own change.
 export const missingRequired = (required, reviewers, authorId) => (required ?? []).filter((r) => r.accountId !== authorId && !reviewers.some((x) => x.accountId === r.accountId));
@@ -844,9 +935,15 @@ export function keepInPeriod({ type, at }, { from, to }, today) {
   return (!from || day >= from) && (!to || day <= to);
 }
 // Must read at each due date across pages, newest first: on time, and who had not read by then.
+// Whether a due-date result still matches the audit record taken with it, as the evidence pack and the register say it.
+export const AUDIT_RECORD_LINE = { matches: 'matches its audit record', differs: 'does NOT match its audit record', missing: 'no audit record found' };
+// A result stored before parts carries its full list; a newer header carries the counts and the first 100 not read.
 export function dueDateResults(items) {
-  return (items ?? []).map(({ pageId, pageTitle, snapshot: s }) => ({ pageId, pageTitle, dueDate: s.dueDate, version: s.version, total: s.people.length, onTime: s.people.filter((p) => p.state === 'read on time').length, notRead: s.people.filter((p) => p.state !== 'read on time').map((p) => p.name), groups: s.groups ?? [] }))
-    .sort((a, b) => (a.dueDate < b.dueDate ? 1 : a.dueDate > b.dueDate ? -1 : 0));
+  return (items ?? []).map(({ pageId, pageTitle, snapshot: s }) => {
+    const people = s.people ?? [];
+    const notRead = s.notRead ?? people.filter((p) => !readOnTime(p)).map((p) => p.name);
+    return { pageId, pageTitle, dueDate: s.dueDate, version: s.version, total: s.total ?? people.length, onTime: s.onTime ?? people.filter(readOnTime).length, notRead, notReadCount: s.notReadCount ?? notRead.length, groups: (s.groups ?? []).map((g) => ({ ...g, count: g.count ?? g.members?.length ?? 0 })) };
+  }).sort((a, b) => (a.dueDate < b.dueDate ? 1 : a.dueDate > b.dueDate ? -1 : 0));
 }
 // Named people plus the members of each group, once each; a group read that failed adds nobody.
 export function effectiveAudience(named, groups) {

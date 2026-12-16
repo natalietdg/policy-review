@@ -89,7 +89,18 @@ const client = {
   requestJira: async () => ({ ok: true, status: 200, json: async () => ({ value: { flags: [] } }) }),
 };
 vi.mock('@forge/resolver', () => ({ default: class { define() {} getDefinitions() { return {}; } } }));
-const kvsStore = { query: () => ({ where: () => ({ limit: () => ({ getMany: async () => ({ results: [...store.entries()].filter(([k]) => k.startsWith('proposals:')).map(([key, value]) => ({ key, value })) }) }) }) }), get: async (k) => store.get(k) ?? null, set: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); }, getSecret: async (k) => store.get(`secret:${k}`) ?? null, setSecret: async (k, v) => { store.set(`secret:${k}`, v); } };
+// A small store with the calls the app makes: one-key reads and writes, batches, prefix queries and first-write-wins.
+const kvsStore = {
+  query: () => { let prefix = ''; const q = { where: (_f, p) => { prefix = p; return q; }, limit: () => q, cursor: () => q, getMany: async () => ({ results: [...store.entries()].filter(([k]) => k.startsWith(prefix)).map(([key, value]) => ({ key, value })) }) }; return q; },
+  get: async (k) => store.get(k) ?? null,
+  set: async (k, v, o) => { if (o?.keyPolicy === 'FAIL_IF_EXISTS' && store.has(k)) throw Object.assign(new Error('key exists'), { code: 'KEY_ALREADY_EXISTS' }); store.set(k, v); },
+  delete: async (k) => { store.delete(k); },
+  batchGet: async (items) => ({ successfulKeys: items.filter(({ key }) => store.has(key)).map(({ key }) => ({ key, value: store.get(key) })), failedKeys: [] }),
+  batchSet: async (items) => { for (const { key, value } of items) store.set(key, value); return { successfulKeys: items.map(({ key }) => ({ key })), failedKeys: [] }; },
+  batchDelete: async (items) => { for (const { key } of items) store.delete(key); return { successfulKeys: items, failedKeys: [] }; },
+  getSecret: async (k) => store.get(`secret:${k}`) ?? null,
+  setSecret: async (k, v) => { store.set(`secret:${k}`, v); },
+};
 vi.mock('@forge/kvs', () => ({ default: kvsStore, kvs: kvsStore, WhereConditions: { beginsWith: (s) => s } }));
 vi.mock('@forge/api', () => ({
   default: { asApp: () => client, asUser: () => client, fetch: vi.fn(async () => ({ ok: true })) },

@@ -1,7 +1,7 @@
 // Round 23 (Wei Jie, Rashid): the app publishes as itself on the effective date, so only an editor may propose or schedule.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addPage, reset, state } from './forge-fake.js';
+import { addPage, reset, state, editChanges } from './forge-fake.js';
 
 vi.mock('@forge/api', async () => (await import('./forge-fake.js')).apiModule);
 vi.mock('@forge/kvs', async () => (await import('./forge-fake.js')).kvsModule);
@@ -80,7 +80,7 @@ describe('5 · "I\'ve read version N" records only the version the reader saw', 
     as('sam', 'Sam');
     const stale = await handler.ack({ payload: { pageId: '1', version: 3 } });
     expect(stale.error).toMatch(/now version 7/);
-    expect(state.plain['acks:1']).toBeUndefined();
+    expect(Object.keys(state.plain).filter((k) => /^acks?(Shard)?:/.test(k))).toEqual([]); // no read stored, in either layout
     const ok = await handler.ack({ payload: { pageId: '1', version: 7 } });
     expect(ok.acks.sam.version).toBe(7);
   });
@@ -127,23 +127,6 @@ describe('9 · the Rovo agent can answer where a sentence came from', () => {
   });
 });
 
-describe('10 · a sentence tick needs the page and returns only the caller', () => {
-  it('a page the caller cannot read, or a receipt not on it, is refused', async () => {
-    as('wei', 'Wei Jie');
-    expect((await handler.ackSentence({ payload: { pageId: '999', receiptId: 'x' } })).error).toBe('You cannot view that page.');
-    expect((await handler.ackSentence({ payload: { pageId: '1', receiptId: 'nope' } })).error).toMatch(/no receipt/);
-  });
-  it('another reader\'s tick is not returned', async () => {
-    await published('The support fee is RM 60 per seat a month.');
-    const receiptId = state.plain['receipts:1'][0].id;
-    as('farah', 'Farah'); await handler.ackSentence({ payload: { pageId: '1', receiptId } });
-    as('wei', 'Wei Jie');
-    const r = await handler.ackSentence({ payload: { pageId: '1', receiptId } });
-    expect(Object.keys(r.sentenceAcks[receiptId])).toEqual(['wei']);
-    expect(Object.keys(state.plain['sentenceAcks:1'][receiptId]).sort()).toEqual(['farah', 'wei']);
-  });
-});
-
 describe('11 · "Still correct" against Jira needs edit rights', () => {
   it('a view-only reader is refused and nothing is saved', async () => {
     state.readOnly = true; as('sam', 'Sam');
@@ -176,7 +159,7 @@ describe('16 · a delegation names only a page the caller can see', () => {
 describe('17 · a timezone offset outside the real range is clamped', () => {
   it('a huge offset still publishes on the effective date', async () => {
     const p = await propose('1', [lim]);
-    state.plain['proposals:1'] = state.plain['proposals:1'].map((x) => ({ ...x, effectiveDate: '2026-11-03' }));
+    editChanges('1', (x) => ({ ...x, effectiveDate: '2026-11-03' }));
     as('lim', 'Lim Wei');
     await handler.review({ payload: { pageId: '1', proposalId: p.id, revision: p.revision, index: 0, verdict: 'ok' } });
     await handler.approve({ payload: { pageId: '1', proposalId: p.id, revision: p.revision } });

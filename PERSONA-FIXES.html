@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Persona fixes · Policy review</title>
+<style>
+  :root{
+    --bg:#f3ede0; --surface:#fbf7ec; --sunk:#efe8d8; --text:#1a1b1e; --muted:#6a6256; --faint:#9a9181;
+    --rule:#cdc1ad; --rule-strong:#a89c84; --accent:#a93c2e;
+    --done:#3a6b39; --done-bg:#dce7d2; --partial:#95681b; --partial-bg:#f0e0c2; --todo:#8a8377; --todo-bg:#e7e0d0; --na:#9a9181;
+    --serif:"Iowan Old Style","Charter","Source Serif 4",Georgia,serif;
+    --mono:ui-monospace,"SF Mono","Menlo",Consolas,monospace;
+    --sans:"Avenir Next","Inter","Segoe UI",system-ui,sans-serif;
+  }
+  @media (prefers-color-scheme: dark){:root{
+    --bg:#16171b; --surface:#1c1d22; --sunk:#131419; --text:#e3dccc; --muted:#988e7a; --faint:#5e5645;
+    --rule:#2c2e34; --rule-strong:#4a4d54; --accent:#d76958;
+    --done:#9bc599; --done-bg:#1d2a1d; --partial:#d4a268; --partial-bg:#2d2419; --todo:#8a8377; --todo-bg:#24262c; --na:#5e5645;
+  }}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--serif);font-size:16px;line-height:1.6;}
+  main{max-width:860px;margin:0 auto;padding:48px 24px 120px;}
+  .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--faint);margin-bottom:12px;}
+  h1{font-size:34px;font-weight:400;letter-spacing:-.01em;margin:0 0 8px;}
+  .sub{color:var(--muted);font-style:italic;margin:0 0 20px;}
+  .meta{font-family:var(--mono);font-size:11.5px;color:var(--muted);border-top:1px solid var(--rule-strong);border-bottom:1px solid var(--rule-strong);padding:12px 0;margin-bottom:24px;}
+  .meta code{color:var(--text);}
+  h2{font-size:23px;font-weight:400;letter-spacing:-.01em;border-bottom:1px solid var(--rule);padding-bottom:8px;margin:40px 0 14px;display:flex;gap:12px;align-items:baseline;}
+  h2 .n{font-family:var(--mono);font-size:12px;color:var(--faint);}
+  h3{font-family:var(--mono);font-size:12.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:26px 0 10px;}
+  ul{list-style:none;margin:0 0 8px;padding:0;}
+  li.item{display:grid;grid-template-columns:22px 1fr;gap:10px;padding:7px 0;border-bottom:1px solid var(--rule);align-items:start;}
+  li.item:last-child{border-bottom:none;}
+  .mk{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;border-radius:3px;line-height:1.5;cursor:pointer;user-select:none;}
+  .mk:hover{outline:1px solid var(--rule-strong);}
+  .done .mk{color:var(--done);background:var(--done-bg);}
+  .partial .mk{color:var(--partial);background:var(--partial-bg);}
+  .todo .mk{color:var(--todo);background:var(--todo-bg);}
+  .na .mk{color:var(--na);}
+  .todo .txt{color:var(--muted);}
+  .note{color:var(--faint);font-style:italic;font-size:14px;margin-top:3px;}
+  code{font-family:var(--mono);font-size:.82em;background:var(--sunk);padding:1px 5px;border-radius:2px;}
+  strong{font-weight:600;}
+  .p{margin:0 0 12px;color:var(--muted);font-size:15px;}
+  /* summary */
+  .summary{background:var(--surface);border:1px solid var(--rule);border-radius:3px;padding:18px 20px;margin-bottom:8px;}
+  .bar{display:flex;height:12px;border-radius:6px;overflow:hidden;margin:10px 0;background:var(--sunk);}
+  .bar .seg-done{background:var(--done);} .bar .seg-partial{background:var(--partial);} .bar .seg-todo{background:var(--todo);}
+  .legend{display:flex;flex-wrap:wrap;gap:16px;font-family:var(--mono);font-size:11.5px;color:var(--muted);}
+  .legend span{display:inline-flex;align-items:center;gap:6px;}
+  .swatch{width:12px;height:12px;border-radius:3px;display:inline-block;}
+  .callout{background:var(--surface);border-left:3px solid var(--accent);padding:14px 18px;margin:24px 0;}
+  .callout h3{margin-top:0;color:var(--accent);}
+  .callout li{padding:4px 0;border:none;display:list-item;margin-left:18px;}
+  .callout ul{list-style:disc;}
+  /* password-format cards */
+  .fmt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:14px 0;}
+  .fmt-card{background:var(--surface);border:1px solid var(--rule);border-radius:3px;padding:14px 16px;}
+  .fmt-card h4{margin:0 0 2px;font-family:var(--mono);font-size:13px;font-weight:700;}
+  .fmt-card .tag{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;border-radius:3px;padding:1px 7px;margin-bottom:8px;}
+  .fmt-card.now h4{color:var(--done);} .fmt-card.now .tag{color:var(--done);background:var(--done-bg);}
+  .fmt-card.legacy h4{color:var(--partial);} .fmt-card.legacy .tag{color:var(--partial);background:var(--partial-bg);}
+  .fmt-card.maybe h4{color:var(--muted);} .fmt-card.maybe .tag{color:var(--todo);background:var(--todo-bg);}
+  .fmt-card p{margin:0;font-size:13.5px;line-height:1.55;color:var(--muted);}
+  .fmt-flow{font-family:var(--mono);font-size:12px;color:var(--muted);background:var(--sunk);border:1px solid var(--rule);border-radius:3px;padding:10px 14px;margin:4px 0 8px;overflow-x:auto;white-space:nowrap;}
+  .fmt-flow b{color:var(--text);}
+  /* test-run report */
+  .run{background:var(--surface);border:1px solid var(--rule);border-radius:3px;padding:16px 18px;margin:10px 0 18px;}
+  .run h4{margin:0 0 6px;font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);}
+  .run p{margin:0 0 10px;font-size:14px;color:var(--muted);line-height:1.55;}
+  .run table{width:100%;border-collapse:collapse;font-size:13.5px;margin:8px 0 12px;}
+  .run th{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid var(--rule-strong);}
+  .run td{padding:5px 10px 5px 0;border-bottom:1px solid var(--rule);vertical-align:top;color:var(--muted);}
+  .run td:first-child{font-family:var(--mono);color:var(--faint);}
+  .run td.ok{color:var(--done);font-weight:600;white-space:nowrap;}
+  .run .claims{font-family:var(--mono);font-size:11.5px;background:var(--sunk);border:1px solid var(--rule);border-radius:3px;padding:8px 12px;overflow-x:auto;white-space:nowrap;color:var(--muted);}
+  .run .claims b{color:var(--text);}
+  /* tabs */
+  .tabbar{display:flex;gap:8px;margin:0 0 22px;border-bottom:1px solid var(--rule-strong);}
+  .tabbar button{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);padding:8px 14px;cursor:pointer;}
+  .tabbar button.active{color:var(--text);border-bottom-color:var(--accent);}
+  .tabbar button:hover{color:var(--text);}
+  /* check-in rows */
+  .ci-date{font-family:var(--mono);font-size:12px;color:var(--muted);margin-right:10px;white-space:nowrap;}
+  li.item.today{outline:2px solid var(--accent);outline-offset:4px;border-radius:2px;}
+  li.item.overdue .ci-date{color:var(--accent);font-weight:700;}
+  .ci-hint{color:var(--faint);font-style:italic;font-size:13.5px;margin:0 0 14px;}
+  /* highlighter */
+  mark.hl{background:#f5d76e;color:#1a1b1e;padding:0 1px;border-radius:2px;cursor:pointer;}
+  mark.hl code{background:rgba(0,0,0,.08);color:#1a1b1e;}
+  mark.hl strong{color:#1a1b1e;}
+  @media (prefers-color-scheme: dark){ mark.hl{background:#e8c84f;color:#141414;} mark.hl code{color:#141414;} mark.hl strong{color:#141414;} }
+  body.hl-mode li.item .txt{cursor:text;}
+  #hl-toggle.active{color:var(--accent);border-bottom-color:var(--accent);}
+  .toolbtn{font-family:var(--mono);font-size:11.5px;background:none;border:1px solid var(--rule-strong);border-radius:3px;color:var(--muted);padding:2px 10px;cursor:pointer;}
+  .toolbtn:hover{color:var(--text);}
+  /* user notes */
+  .unote{margin-top:5px;font-size:13.5px;color:var(--text);background:var(--partial-bg);border-left:3px solid var(--partial);padding:5px 10px;border-radius:2px;cursor:pointer;white-space:pre-wrap;}
+  .unote::before{content:"✎ ";color:var(--partial);font-weight:700;}
+  .notebtn{visibility:hidden;font-family:var(--mono);font-size:11px;color:var(--faint);cursor:pointer;margin-left:8px;border:none;background:none;}
+  li.item:hover .notebtn{visibility:visible;}
+  /* presented-at-check-in box (second column, Checklist tab only) */
+  #tab-main li.item{grid-template-columns:22px 22px 1fr;}
+  .ck{font-family:var(--mono);font-weight:700;font-size:13px;text-align:center;border-radius:3px;line-height:1.5;cursor:pointer;user-select:none;color:var(--faint);border:1px dashed var(--rule-strong);}
+  .ck:hover{outline:1px solid var(--rule-strong);}
+  .ck.ckd{color:var(--accent);border-style:solid;border-color:var(--accent);}
+</style></head><body><main>
+  <div class="eyebrow">Codegeist 2026 · Policy review</div>
+  <h1>Persona fixes · Policy review</h1>
+  <p class="sub">Two persona rounds: findings, fixes, live verification</p>
+  <div class="meta">Source of truth: PERSONA-FIXES.md · generated 2026-11-17 · rounds three and the stickiness batch added</div>
+  <div class="summary">
+    <div class="legend" style="margin-bottom:4px;">
+      <span><span class="swatch" style="background:var(--done)"></span> <b id="c-done">0</b>&nbsp;done</span>
+      <span><span class="swatch" style="background:var(--partial)"></span> <b id="c-partial">0</b>&nbsp;partial</span>
+      <span><span class="swatch" style="background:var(--todo)"></span> <b id="c-todo">0</b>&nbsp;not started</span>
+    </div>
+    <div class="bar"><div class="seg-done" id="bar-done"></div><div class="seg-partial" id="bar-partial"></div><div class="seg-todo" id="bar-todo"></div></div>
+    <div class="legend">Legend: <span><b>✓</b> done</span> <span><b>~</b> partial</span> <span><b>☐</b> not started</span> <span>· 2nd box □ = gone through at a check-in</span> <span>· <button class="toolbtn" id="hl-toggle">🖍 highlight: off</button></span> <span>· <a href="#" id="reset" style="color:var(--accent)">reset</a></span></div>
+  </div>
+  <div class="tabbar"><button id="tabbtn-main" class="active">Checklist</button><button id="tabbtn-checkins">Check-ins</button></div>
+  <div id="tab-main">
+  <p class="intro">Built from the power-user runs of 2026-11-17: round one with five personas (proposer, Legal approver, CFO, employee reader, compliance auditor), round two with six (page owner added) against the fixed build. Sections 01 and 02 are round one; 04 and 05 are round two. Statuses: <code>[x]</code> done and verified · <code>[~]</code> partial, gap named · <code>[ ]</code> not started · <code>[n/a]</code> out of scope.</p>
+<h2><span class="n">00</span> Your to-do (human actions)</h2>
+<p class="intro">The things only Natalie can do: the live smoke needs her screen, the merge is her call, and two product questions came out of the runs.</p>
+<ul>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Say &quot;Go now&quot; so the dev site smoke can run (<code>SMOKE.md</code> lines 1-46, about eight minutes).<div class="note">What this is: every Forge deploy is checked on the real site before it counts. → Deploy 6.21.0 (round two) is live but not yet smoked; nothing from either batch is proven in Forge until this runs.</div></div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Merge PR #1 (<code>approver-first</code> → <code>master</code>) once the smoke passes.<div class="note">What this is: the branch holding the approver-first work and these fixes. → Open at https://github.com/natalietdg/policy-review/pull/1; merge is her call after the smoke.</div></div></li>
+<li class="item na"><span class="mk"></span><div class="txt"><strong>Product calls from the runs:</strong></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Decide whether a page keeps a default approver list the propose form pre-fills.<div class="note">Built in round three as usual approvers per page, 2026-11-17.</div></div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Decide whether a reader&#x27;s question needs an answer tracked (a thread), or a page comment is enough.<div class="note">What this is: &quot;Ask about this sentence&quot; posts a comment mentioning the proposer and stops there. → Built as a comment; a tracked answer would be a new store.</div></div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Decide whether a ticked sentence keeps showing the old wording and the other approvers&#x27; verdicts, or folds to one line as now.<div class="note">What this is: Legal wanted to re-read what they signed against without un-ticking. → Not changed; the fold was a deliberate earlier call (2026-11-17).</div></div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Decide whether a person&#x27;s role is remembered across changes (Lim is always Legal) or stays per change.<div class="note">What this is: the page owner sent the AI draft &quot;waiting on Lim Wei, Mei Tan&quot; because the roles were blank. → Step 4 warns; nothing is remembered.</div></div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Decide whether Must read controls (add, remove, date) show to every reader or to owners only.<div class="note">What this is: a sales rep can remove himself from the list today. → Not changed; needs a notion of page owner the app does not have yet.</div></div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Decide which actions deserve an undo rather than a confirm step.<div class="note">What this is: round two added confirm steps (Drop, Cancel publish) and confirmation lines everywhere. → Undo is not built anywhere.</div></div></li>
+</ul>
+<h2><span class="n">01</span> Table 1 · what more than one persona found</h2>
+<p class="intro">The shared findings, each mapped to the fix that answers it and how that fix was checked.</p>
+<ul>
+<li class="item done"><span class="mk">✓</span><div class="txt">No confirmation after Approve, Send, Reword, Use wording (proposer, Legal, CFO).<div class="note">What this is: every action finished silently, so people pressed twice or left unsure. → Answered by fix 1: a green line at the top of the rail says what just happened. Verified by a headless run: after Approve the line reads &quot;Approved · Legal still to go&quot;.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Destructive clicks unconfirmed: Reword clears approvals, Use wording resets all (proposer, Legal).<div class="note">What this is: one click wiped other people&#x27;s approvals with no warning. → Answered by fix 1: both ask once (&quot;Yes, reword&quot; / &quot;Keep as is&quot;) and say how many approvals go. Verified by reading the rendered rail (<code>policy-fix-proposer.png</code> shows the button; the confirm row opens on press).</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">&quot;EARLIER WORDING&quot; reads as a link and does nothing (CFO, auditor, Legal).<div class="note">What this is: an approver who signed an older revision shows an amber lozenge that invited a click and ignored it. → Answered by fix 7: the lozenge is a button that unfolds the sentences at that revision. Verified in <code>policy-fix-approver.png</code> (Revision 1 wording under Lim Wei).</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Nobody can ask a question without approver rights (reader, proposer).<div class="note">What this is: a reader bound by the page had no way to ask about a sentence short of proposing a change. → Answered by fix 5: &quot;Ask about this sentence&quot; on the record card. Verified in <code>policy-fix-current.png</code> (form open); the resolver posts a page comment.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Per-approver wait days missing on the Approvals block (CFO, proposer).<div class="note">What this is: the report had days, the rail did not. → Answered by fix 7: pending rows read &quot;waiting N days&quot; from sent-or-reworded. Verified in both rail renders (&quot;waiting 4 days&quot;).</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Sentence read count and version read count disagree with no stated link (reader, Legal).<div class="note">What this is: &quot;Read by 2 of 4&quot; on a sentence next to &quot;Read by 1&quot; on the version looked like a bug; they count different things. → Each counter now names what it counts: &quot;Read this wording: 2 of 4&quot; and &quot;Read version 7: 1&quot;. Verified in <code>policy-fix-current.png</code>.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Who is Priya / &quot;Legal and CFO decide&quot; unexplained (CFO, reader).<div class="note">What this is: roles without names and a first name without a role. → The proposer&#x27;s block now reads &quot;Legal (Lim Wei) and CFO (Mei Tan) decide&quot; and the Approvals label says &quot;named by &lt;proposer&gt;&quot;. Verified in <code>policy-fix-proposer.png</code>.</div></div></li>
+<li class="item na"><span class="mk">n/a</span><div class="txt">Directory finds only Lim; identity contradictions on <code>?mine</code> (proposer).<div class="note">What this is: the demo&#x27;s two-person directory and the demo switch that makes the viewer the proposer. → Demo-only; the live <code>users</code> resolver searches the real directory. Not a product change.</div></div></li>
+</ul>
+<h2><span class="n">02</span> Table 2 · the eight fixes</h2>
+<p class="intro">What was built, in rank order, with the file each lives in and the check that proved it. All eight are built; none is smoked on the dev site yet (section 03).</p>
+<ul>
+<li class="item done"><span class="mk">✓</span><div class="txt">1 · Confirm line after every send and approve; one confirm step before Reword and Use wording.<div class="note">What this is: a <code>said</code> state keyed to the screen it happened on, drawn as <code>.done-line</code> at the top of the rail; Reword and Use wording open a yes/no row like Withdraw already did. → <code>static/panel/src/main.ts</code> (<code>say</code>, <code>doneLine</code>, <code>rewordConfirm</code>). Verified headless: &quot;Approved · Legal still to go&quot;, &quot;Your approval is taken back · tick every sentence to approve again&quot;. Typecheck clean.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">2 · Phone layout: one column under 720px, left list static, no first-paint overflow.<div class="note">What this is: a media query that drops the three-column grid, un-sticks the list and the rail, and caps every child at the screen width. → <code>static/panel/src/panel.css</code> (last block). Verified headless at 390px: <code>scrollWidth 390 / innerWidth 390</code>; render <code>policy-fix-phone.png</code>.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">3 · &quot;Change&quot; calls the backend; a verdict change after approving revokes the approval; a question survives a tick.<div class="note">What this is: the Change link used to edit memory only (<code>main.ts:447</code>), so a reload brought the tick back. → <code>review()</code> in <code>src/proposals.js</code> accepts <code>clear</code>, carries an earlier question onto the new verdict, and drops the approval when the sentences stop being all ticked; the resolver tells the channel. Verified by 4 new unit tests (58 pass) and the headless run above.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">4 · &quot;Send to Priya&quot; → &quot;Object with my notes&quot;, with the notes shown before the click.<div class="note">What this is: the button filed a formal objection under a label that read like a message. → The notes list as rows above the button; the button says what it does; after, &quot;Sent to Priya · N notes · posted on the page&quot;. <code>main.ts</code> approvalBlock. Verified by reading the code path; the state needs a no or a suggestion on every sentence, which the demo viewer (HR) does not have, so no render.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">5 · &quot;Ask about this sentence&quot; for any reader on the record card, posted as a page comment.<div class="note">What this is: a textarea on the record card and a new <code>askSentence</code> resolver that mentions the proposer when the receipt names one. → <code>src/index.js</code> (<code>askSentence</code>), <code>main.ts</code> receiptCard. Verified in render (form) and by reading the resolver; the comment itself is a Forge call, smoke line 28.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">6 · Version receipt at the top of Current, and <code>version</code>, <code>approval</code>, <code>objection</code>, <code>suggestion</code> rows in the CSV.<div class="note">What this is: the in-force box now carries the change, the approvers with roles and dates (and &quot;from Slack&quot;), and the effective date; the register exports every approval with its origin, every objection and every suggested wording. → <code>main.ts</code> readReceipts, downloadRegister; <code>receiptsFor</code> and <code>inForce</code> in <code>proposals.js</code> carry <code>via</code>. Verified in <code>policy-fix-current.png</code> and by a unit test on <code>via</code>.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">7 · Wait days per pending approver; &quot;EARLIER WORDING&quot; opens the wording they signed.<div class="note">What this is: <code>revise()</code> now keeps a <code>history</code> of each revision&#x27;s sentences, <code>wordingAt()</code> reads it back, <code>waitingDays()</code> counts from sent-or-reworded. → <code>proposals.js</code>, <code>main.ts</code> approvalsBlock. Verified by unit tests and <code>policy-fix-approver.png</code>. Changes reworded before this build have no history; the fold then says &quot;That wording was not kept.&quot;</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">8 · &quot;No approval on record&quot; → &quot;Written before tracking · version N&quot;; conflict and missing role shown at step 4 before Send.<div class="note">What this is: the read-back now runs <code>clashesFor</code> on the ticked sentences against open changes and lists approvers without a role, with a way back to step 3. → <code>main.ts</code> receiptCard, reviewStep. Verified in <code>policy-fix-propose-4.png</code> (the demo draft conflicts with the open change on the allowance sentence).</div></div></li>
+</ul>
+<h2><span class="n">04</span> Round two · what six personas found on the fixed build</h2>
+<p class="intro">Every round-one fix was re-verified on screen; these are the new findings, each mapped to the round-two fix that answers it.</p>
+<ul>
+<li class="item done"><span class="mk">✓</span><div class="txt">AI draft listed under Past as &quot;withdrawn&quot; while also shown as a live draft (reader, auditor, proposer).<div class="note">What this is: the Past fold took everything not open, which included held drafts, and labelled anything unmerged &quot;withdrawn&quot;. → Fix 1. Verified headless: zero Past folds on the demo, one AI DRAFT row.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">No confirmation for catch up, keep, drop, withdraw, cancel publish, Must read edits, CSV (proposer, owner).<div class="note">What this is: half the actions said nothing. → Fix 2. Verified headless: lines read after cancel (&quot;Publish cancelled · approvals stand · press Publish when ready&quot;), publish, Must read add, CSV (&quot;Downloaded … · 24 rows&quot;).</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Confirmation line lands above the fold when the rail is tall (proposer).<div class="note">What this is: the line sat at the top of a tall rail. → Fix 3: a fixed toast. Verified headless: viewport y 10 after a reword with the page scrolled 400px.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Phone: strip stops sticking under 720px; 720 to 900 band keeps the list sticky; tap targets under 24px (CFO).<div class="note">What this is: <code>overflow-x: hidden</code> made body the sticky container; the 900px rule only collapsed columns and a later sticky rule won. → Fix 4. Verified headless: strip top 0 while scrolled at 390, list static at 844x390, targets 32px.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">A suggested wording with a semicolon splits into two notes (Legal).<div class="note">What this is: the rail split the objection string on &quot;; &quot;. → Fix 5: notes carried as a list. Unit test and headless: one SENTENCE 2 row for &quot;Receipt needed; card line is not enough.&quot;.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Left-list counts and the report go stale after every action (owner).<div class="note">What this is: the list loaded once at board load. → Fix 6: recomputed from the page after each action; scheduled changes no longer count as open (backend aligned). Verified headless: &quot;2 open · 1 queued&quot; after cancelling a publish.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">&quot;Written before tracking&quot; on a proposed sentence and on headings; ask form follows you (reader, auditor).<div class="note">What this is: the record card fell through to the no-receipt label whatever the tab. → Fix 7. Verified headless: &quot;Proposed in … · not in force · effective December 1 if approved&quot;; 3 headings not clickable; ask form closes on pick.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">&quot;waiting 0 days&quot; on a fresh send and on a withdrawn change; counts from the reword, not the send (auditor, proposer, CFO).<div class="note">What this is: one number from the wrong anchor. → Fix 8. Verified headless: &quot;waiting 6 days · reworded 4 days ago&quot;; no line on closed or scheduled changes.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Versions published outside the process, withdrawn changes, sentence reads and the version&#x27;s publisher missing from the CSV (auditor).<div class="note">What this is: the register had no state and no outside rows. → Fix 9: 17 columns with <code>at</code> and <code>state</code>, <code>outside</code>, <code>withdrawn</code>, <code>read sentence</code> rows, publisher on the version row, signed wording on approval rows. Verified: 24 rows on the demo; outside and withdrawn rows need live data (smoke 43).</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">No year on dates; a past effective date accepted silently (auditor, proposer).<div class="note">What this is: <code>when()</code> and <code>longDate()</code> printed day and month only. → Fix 10. Verified headless: &quot;February 1, 2027&quot;; &quot;January 1, 2020 is past · it publishes as soon as everyone approves&quot; at step 3.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">A question drops off the Approvals row once you approve (Legal).<div class="note">→ Fix 11. Verified headless: &quot;Nov 17 · 1 question open&quot; on the approved row.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">The propose form is lost on reload (proposer).<div class="note">What this is: compose state lived in memory. → Fix 12: saved to sessionStorage per page on every edit; Current shows &quot;Continue your change&quot;. Verified headless: title restored after a navigation away and back.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Objection with an empty reason goes through in the demo (Legal, proposer).<div class="note">What this is: the backend refused it, the panel did not. → Object button disabled until a reason is typed; the local path refuses with the backend&#x27;s words; &quot;Not this&quot; and &quot;Ask&quot; Send buttons likewise. Verified headless: disabled true.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Approving silently withdraws your own objection (Legal).<div class="note">→ Part of fix 2: the line reads &quot;Approved · your objection is withdrawn · …&quot;. Code path read; demo viewer has no objection on load.</div></div></li>
+</ul>
+<h2><span class="n">05</span> Round two · the thirteen fixes, where they live</h2>
+<ul>
+<li class="item done"><span class="mk">✓</span><div class="txt">1 Past fold · <code>main.ts</code> topBar, <code>past = merged || withdrawn</code>.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">2 Confirmation lines and confirm steps · <code>main.ts</code> changeBlock, conflictBlock, merge block, audienceBlock, downloadRegister.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">3 Toast · <code>panel.css</code> <code>.done-line { position: fixed }</code>, <code>main.ts</code> doneLine with click-to-dismiss.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">4 Phone · <code>panel.css</code> 900px and 720px blocks, <code>overflow-x: clip</code>, 32px targets, title wraps.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">5 Notes list · <code>proposals.js</code> <code>objectionNotes</code>, <code>main.ts</code> approvalBlock.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">6 List refresh · <code>main.ts</code> <code>refreshPageRow()</code> after every reload and demo action; <code>index.js</code> pages open count excludes queued.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">7 Record card · <code>main.ts</code> receiptCard (proposed), docView (headings, askOpen reset).</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">8 Wait line · <code>main.ts</code> approvalsBlock <code>daysSince(createdAt)</code> and <code>revisedAt</code>.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">9 CSV · <code>main.ts</code> downloadRegister.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">10 Dates · <code>main.ts</code> <code>yearOf</code>, whenWhoStep <code>checkDate</code>, reviewStep.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">11 Questions on approved row · <code>main.ts</code> approvalsBlock sub.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">12 Form survives reload · <code>main.ts</code> <code>savedCompose</code>, <code>saveCompose</code>, <code>forgetCompose</code>.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">13 Empty objection refused · <code>main.ts</code> approvalBlock object form, sentenceReview send button.</div></li>
+</ul>
+<h2><span class="n">06</span> Round three · what six personas found after research, and the twelve calls built</h2>
+<p class="intro">Each persona researched its own kind of user on the web, re-tested 6.21.0 and wrote scenarios (PERSONA-SCENARIOS.md). Every prior fix held. These are the twelve calls Natalie chose to build, all in commit 07acd2b, deployed as 6.22.0, not yet smoked (SMOKE.md 47 to 60).</p>
+<ul>
+<li class="item done"><span class="mk">✓</span><div class="txt">1 Late approvers reminded (proposer, CFO, owner).<div class="note">What this is: the hourly job reminded Must read lists only. → <code>remindApprovers()</code> in <code>src/index.js</code> mentions the pending approvers on the page after seven days, once a week; a &quot;Remind&quot; link on the report does it by hand, once a day. Verified headless: toast &quot;Reminded Lim Wei and Dana Ong · on the page&quot;, row &quot;reminded Nov 17, 2026&quot;. Live comment: smoke 47, 48.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">2 Cancel publish and Must read gated, with a log (reader, proposer, auditor, owner).<div class="note">What this is: any viewer could cancel a publish or edit Must read, untraced. → <code>unschedule</code> needs the proposer or an approver; <code>audience</code> and <code>reviewDue</code> need page edit rights (Confluence&#x27;s own operations check); every edit is appended to <code>audienceLog:</code> and exported as &quot;must read changed&quot; rows; a cancel is kept on the change as &quot;publish cancelled&quot;. Verified headless: 2 log rows in the CSV; cancel offered to an approver. Non-editor view: smoke 49, 50.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">3 Usual approvers, replace, delegate (owner, CFO).<div class="note">What this is: approvers were typed from scratch, a departed one could not be swapped, nobody could stand in. → the last change&#x27;s approvers are stored per page and prefill step 3; &quot;Replace &lt;name&gt;&quot; on a pending row (proposer or page editor); &quot;Delegate to…&quot; in YOUR APPROVAL, the delegate reviews under the reviewer&#x27;s slot and the approval reads &quot;by X for Y&quot;. Verified headless: &quot;Usual approvers for this page · change them here&quot;; &quot;Farah Lim replaces Lim Wei as Legal · told on the page · other approvals stand&quot;; &quot;Delegated to Farah Lim · …&quot;; row &quot;delegated to Farah Lim&quot;. Smoke 51 to 53.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">4 Answer path for a question; question survives a reword (proposer, legal, reader).<div class="note">→ <code>answer</code> resolver and &quot;Answer&quot; on the sentence for the proposer; &quot;&lt;role&gt; asks: …&quot; shown to everyone; Approvals row &quot;1 question · 1 open&quot; then &quot;1 question · answered&quot;; <code>carryVerdicts</code> keeps an ask on a reworded sentence. Verified headless and by unit test. Smoke 54.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">5 A reword says what it keeps; a used wording counts as the tick (proposer, legal).<div class="note">→ copy &quot;N approvals back to waiting · ticks on unchanged sentences stay&quot;; the demo path now runs the real <code>revise</code>; <code>creditUsedWordings</code> turns a verbatim-accepted suggestion into that reviewer&#x27;s tick marked &quot;their wording was used&quot;. Verified headless and by unit test. Smoke 55.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">6 A ticked sentence keeps was and why (legal).<div class="note">→ <code>panel.css</code> hides only the verdict chips on <code>.mine-ok</code>. Verified headless: was-line visible. Smoke 56.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">7 Since you last read, and a personal Must read line (reader).<div class="note">→ <code>sinceLastRead()</code> joins the viewer&#x27;s receipt with the sentence receipts; the changed sentences carry a left mark; &quot;You must read version N by &lt;date&gt;&quot; when listed and unread; the ack says &quot;Read version N · recorded &lt;date&gt;&quot;. Verified headless. Smoke 57.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">8 Phone card scrolls into view; landscape targets (CFO, reader).<div class="note">→ sentence tap scrolls <code>#receipt-card</code> under 900px; the 32px rule now covers up to 900px. Verified headless: card top 0 at 390; min link height 32 at 844. Smoke 58.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">9 Register for an auditor (auditor).<div class="note">→ 19 columns (<code>proposal</code>, <code>revision</code>), account ids on approval and read rows, publisher id, &quot;must read&quot; state read on time / late / not read, &quot;publish cancelled&quot; and &quot;answer&quot; rows, &quot;All pages · N&quot; download; <code>approve</code> refused after publish. Verified headless: 19 columns, 27 rows. Smoke 59.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">10 Money noticed (CFO).<div class="note">→ <code>moneyChanges()</code> and the summary line under the strip: &quot;RM 40 → RM 60 (+50%) · RM 90 new · RM 50 new · 1 of 3 approved&quot; or &quot;you are the last approver&quot;. Verified headless and by unit test. Smoke 60.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">11 The why travels with the change (proposer).<div class="note">→ step 4 read-back &quot;Why · …&quot; and the propose comment ends &quot;Why: …&quot;. Verified headless. Smoke 51.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">12 The report has inputs (owner, CFO, auditor).<div class="note">→ &quot;Mine · N&quot;, &quot;Remind&quot; per row, &quot;Publishes soon&quot; calendar across pages, &quot;Download CSV&quot;. Verified headless: mine 2 rows, calendar 2 rows. Smoke 47.</div></div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">Polish · every date carries its year; &quot;and&quot; lists on the publish button and the popup; the popup lists one change per line; the done line is dropped when the screen changes; the ack says so; demo send refreshes the left list; the demo clash names a sentence the change edits; <code>stateText</code> removed.</div></li>
+</ul>
+<h2><span class="n">07</span> Stickiness audit · the 22 proposals, all built</h2>
+<p class="intro">From STICKINESS-AUDIT.md (the two role briefs Natalie pasted, run by the ux agent against 6.22.0). Natalie chose all 22 on 2026-11-17. Built in one batch; smoke 61 to 70.</p>
+<ul>
+<li class="item done"><span class="mk">✓</span><div class="txt">P1 Comment and Slack links carry the page and the change; the board opens there · <code>src/index.js</code> <code>boardLink</code>, <code>main.ts</code> <code>hostLinkTarget</code>. Verified headless on <code>?demo&amp;page=1&amp;change=1-5</code>; live link needs smoke 61.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P2 Board re-reads the draft and side facts on tab focus · <code>main.ts</code> visibilitychange listener. Live only (smoke 62).</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P3 Last tick scrolls the approve block into view on one column · verified headless: block at y 331 of 844.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P4 An objection moves the report row and the reminder to the proposer · <code>proposals.js</code> <code>waitingReport</code>, <code>index.js</code> <code>remindProposal</code>. Unit test; smoke 64.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P5 Reminder says &quot;N sentences left for you&quot; per approver · <code>index.js</code> <code>remindProposal</code>. Smoke 64.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P6 Popup since-line · verified headless &quot;Since version 6 · 1 sentence changed&quot;.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P7 Live reword from the draft sets the base version · <code>index.js</code> revise. Smoke 66.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P8 Overdue stage mentions whoever set the date; <code>review.byId</code> stored · smoke 67.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P9 Must read pages with no change are on the board with &quot;N of M still to read&quot; · verified headless on the demo&#x27;s Travel policy row.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P10 Delegation per person with an Until date, replacing the per-change delegate · <code>delegate:&lt;accountId&gt;</code> keys, <code>reviewerFor(p, id, standing)</code>. Verified headless: &quot;Delegated to Farah Lim · until November 30, 2026 · told on the page&quot;. Unit test.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P11 Mine on by default when rows wait on the viewer; the proposer&#x27;s own rows count · verified headless (button reads &quot;Everyone&quot;).</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P12 &quot;Next for you · “…”&quot; on the approve done line · verified headless.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P13 Notes listed as they land · verified headless.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P14 &quot;Object with my notes&quot; hidden while an objection stands · verified headless.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P15 Propose lands on step 2 with step 1 folded · verified headless &quot;Step 2 of 4&quot;, &quot;2 sentences&quot;.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P16 Space-level usual approvers fallback · <code>usual:space:&lt;spaceId&gt;</code>; note reads &quot;for this space&quot;. Live only (smoke 70).</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P17 &quot;Add a group by name&quot; on Must read, expanded to people · <code>groups</code>, <code>groupMembers</code> resolvers, manifest scope <code>read:group:confluence</code>. Verified headless on the demo group; live needs the install upgrade (smoke 68).</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P18 Register date range and typed toast · verified headless &quot;29 rows · 8 approval · 6 must read · 4 receipt&quot;.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P19 Eleven copy edits: no &quot;revision&quot; or &quot;merge&quot; on screen or in the CSV, step 1 and the report footer under eight words, the delegate toast shortened · verified headless.</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P20 Earlier-wording fold shows the changed words struck · verified headless (3 marks).</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P21 Empty board: &quot;No changes yet · start from a page byline&quot; · code only (the demo always has pages).</div></li>
+<li class="item done"><span class="mk">✓</span><div class="txt">P22 Phone: &quot;You must read version 7 by …&quot; in the top bar on Current · verified headless.</div></li>
+</ul>
+<h2><span class="n">03</span> Live verification (Forge-only behaviour)</h2>
+<p class="intro">What the headless demo cannot prove: comments, storage, reload. Each line is a <code>SMOKE.md</code> item; ticked only after it ran on the dev site.</p>
+<ul>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 23 · the Approved line shows after a real approve and goes on tab switch.</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 24 · Change after approving clears the tick on reload and the Approvals row goes back to Waiting.</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 25 · a question survives a tick and still counts in the Approvals row.</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 26 · &quot;Object with my notes&quot; posts the objection and confirms.</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 27 · Reword and Use wording ask once, then confirm the new revision.</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 28 · &quot;Ask about this sentence&quot; lands as a page comment mentioning the proposer.</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 29 · the version receipt on Current and &quot;Written before tracking&quot; on an untracked sentence.</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 30 · the CSV carries version, approval, objection and suggestion rows.</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 31 · wait days and the earlier-wording fold on a real reworded change.</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 32 · conflict and missing-role lines at step 4 on a real draft.</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 33 · 390px width on the live board inside Confluence&#x27;s mobile wrapper.</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt">Smoke 34 to 46 · the round-two lines (Past fold, toast, every confirmation, disabled Object, semicolon note, list refresh, proposed card, wait line, CSV columns and outside rows, years, form after reload, phone strip).</div></li>
+<li class="item todo"><span class="mk">☐</span><div class="txt"><code>forge logs -e development --since 30m</code> shows no <code>error</code> lines.</div></li>
+</ul>
+<h2><span class="n">A</span> test evidence</h2>
+<h2><span class="n">B</span> commands</h2>
+<p class="intro">```</p>
+<p class="intro">cd ~/CascadeProjects/policy-review &amp;&amp; npx vitest run</p>
+<p class="intro">cd static/panel &amp;&amp; npx tsc --noEmit &amp;&amp; npm run build</p>
+<p class="intro">cd dist &amp;&amp; python3 -m http.server 4190</p>
+<p class="intro">source ~/.nvm/nvm.sh &amp;&amp; nvm use 22 &amp;&amp; script -q /dev/null forge deploy -e development</p>
+<p class="intro">forge logs -e development --since 30m</p>
+<p class="intro">```</p>
+<h2><span class="n">C</span> renders (demo data)</h2>
+  </div>
+  <div id="tab-checkins" hidden>
+    <h2><span class="n">CI</span> Weekly check-ins — tick on the day you presented</h2>
+    <p class="ci-hint">☐ not presented · ~ partial/rescheduled · ✓ presented. Saves in your browser. Today outlined; a past ☐ shows red.</p>
+    <ul><li class="item todo" data-date="2026-11-20"><span class="mk">☐</span><div class="txt"><span class="ci-date">Fri 20 Nov</span> Codegeist check-in</div></li><li class="item todo" data-date="2026-11-27"><span class="mk">☐</span><div class="txt"><span class="ci-date">Fri 27 Nov</span> Codegeist check-in</div></li><li class="item todo" data-date="2026-12-04"><span class="mk">☐</span><div class="txt"><span class="ci-date">Fri 4 Dec</span> Codegeist check-in</div></li><li class="item todo" data-date="2026-12-11"><span class="mk">☐</span><div class="txt"><span class="ci-date">Fri 11 Dec</span> Codegeist check-in</div></li><li class="item todo" data-date="2026-12-18"><span class="mk">☐</span><div class="txt"><span class="ci-date">Fri 18 Dec</span> Codegeist check-in</div></li><li class="item todo" data-date="2026-12-25"><span class="mk">☐</span><div class="txt"><span class="ci-date">Fri 25 Dec</span> Codegeist check-in</div></li></ul>
+  </div>
+</main>
+<script>
+  (function(){
+    var GLYPH={done:'✓',partial:'~',todo:'☐'};   // ✓ ~ ☐
+    var ORDER=['todo','partial','done'];
+    var KEY='ep-auth-checklist-v4';
+    var STATES=['done','partial','todo'];
+    var items=[].slice.call(document.querySelectorAll('li.item'));
+
+    // Stable positional keys: "<section-number>.<index-in-section>". Independent
+    // of item wording, so regenerating the checklist text no longer orphans saved
+    // highlights / notes / marks (previous text-based keys broke on every edit).
+    (function assignKeys(){
+      var sec='0', n=0, node=document.querySelector('main');
+      [].forEach.call(node.querySelectorAll('h2, li.item'), function(el){
+        if(el.tagName==='H2'){
+          var s=el.querySelector('.n'); sec=s?s.textContent.trim():sec; n=0;
+        } else {
+          el.setAttribute('data-key', sec+'.'+(n++));
+        }
+      });
+    })();
+
+    var saved={};
+    try{ saved=JSON.parse(localStorage.getItem(KEY)||'{}'); }catch(e){}
+
+    function statusOf(li){
+      for(var i=0;i<STATES.length;i++){ if(li.classList.contains(STATES[i])) return STATES[i]; }
+      return 'na';
+    }
+    function keyOf(li){ return li.getAttribute('data-key') || ''; }
+    function setStatus(li,st){
+      STATES.forEach(function(c){ li.classList.remove(c); });
+      li.classList.add(st);
+      var mk=li.querySelector('.mk'); if(mk && GLYPH[st]) mk.textContent=GLYPH[st];
+    }
+    function recount(){
+      var c={done:0,partial:0,todo:0};
+      items.forEach(function(li){
+        if(li.closest('#tab-checkins')) return;   // check-ins aren't migration progress
+        var s=statusOf(li); if(c[s]!==undefined) c[s]++;
+      });
+      var total=c.done+c.partial+c.todo||1;
+      document.getElementById('c-done').textContent=c.done;
+      document.getElementById('c-partial').textContent=c.partial;
+      document.getElementById('c-todo').textContent=c.todo;
+      document.getElementById('bar-done').style.width=(c.done/total*100)+'%';
+      document.getElementById('bar-partial').style.width=(c.partial/total*100)+'%';
+      document.getElementById('bar-todo').style.width=(c.todo/total*100)+'%';
+    }
+    function persist(){
+      var out={};
+      items.forEach(function(li){ if(statusOf(li)!=='na') out[keyOf(li)]=statusOf(li); });
+      try{ localStorage.setItem(KEY,JSON.stringify(out)); }catch(e){}
+    }
+
+    items.forEach(function(li){
+      if(statusOf(li)==='na') return;                       // n/a rows aren't tickable
+      var k=keyOf(li);
+      if(saved[k] && STATES.indexOf(saved[k])>=0) setStatus(li,saved[k]);
+      var mk=li.querySelector('.mk');
+      if(mk){
+        mk.title='click to cycle: not started → partial → done';
+        mk.addEventListener('click',function(){
+          var next=ORDER[(ORDER.indexOf(statusOf(li))+1)%ORDER.length];
+          setStatus(li,next); recount(); persist();
+        });
+      }
+    });
+
+    recount();
+
+    // ---- presented-at-check-in boxes (Checklist tab) ----
+    var CKKEY='ep-auth-checkin-marks-v1';
+    var ckSaved={};
+    try{ ckSaved=JSON.parse(localStorage.getItem(CKKEY)||'{}'); }catch(e){}
+    function ckPersist(){
+      var out={};
+      [].forEach.call(document.querySelectorAll('#tab-main .ck.ckd'),function(el){
+        out[keyOf(el.parentNode)]=1;
+      });
+      try{ localStorage.setItem(CKKEY,JSON.stringify(out)); }catch(e){}
+    }
+    [].forEach.call(document.querySelectorAll('#tab-main li.item'),function(li){
+      var ck=document.createElement('span');
+      ck.className='ck'; ck.textContent='□';
+      ck.title='tick when you have gone through this item at a check-in';
+      if(ckSaved[keyOf(li)]){ ck.classList.add('ckd'); ck.textContent='✔'; }
+      ck.addEventListener('click',function(){
+        var on=ck.classList.toggle('ckd');
+        ck.textContent=on?'✔':'□';
+        ckPersist();
+      });
+      li.insertBefore(ck, li.querySelector('.txt'));
+    });
+
+    // ---- highlighter (offset-based: survives inline tags + reloads) ----
+    var HLKEY='ep-auth-highlights-v2';
+    var hlSaved={};
+    try{ hlSaved=JSON.parse(localStorage.getItem(HLKEY)||'{}'); }catch(e){}
+
+    // character offset of a (node,offset) position within txt's plain text
+    function offsetIn(txt,node,off){
+      var r=document.createRange(); r.selectNodeContents(txt); r.setEnd(node,off);
+      return r.toString().length;
+    }
+    // build a Range spanning plain-text chars [a,b) inside txt (walks text nodes)
+    function rangeFromOffsets(txt,a,b){
+      var walker=document.createTreeWalker(txt,NodeFilter.SHOW_TEXT,null,false);
+      var pos=0,node,r=document.createRange(),started=false;
+      while((node=walker.nextNode())){
+        var len=node.nodeValue.length;
+        if(!started && a<=pos+len){ r.setStart(node,a-pos); started=true; }
+        if(started && b<=pos+len){ r.setEnd(node,b-pos); return r; }
+        pos+=len;
+      }
+      return null;
+    }
+    function hlPersist(){
+      var out={};
+      items.forEach(function(li){
+        var txt=li.querySelector('.txt'); if(!txt) return;
+        var spans=[].map.call(txt.querySelectorAll('mark.hl'),function(m){
+          var r=document.createRange(); r.selectNodeContents(txt); r.setEndBefore(m);
+          var a=r.toString().length; return [a, a+m.textContent.length];
+        });
+        if(spans.length) out[keyOf(li)]=spans;
+      });
+      try{ localStorage.setItem(HLKEY,JSON.stringify(out)); }catch(e){}
+      flashSaved();
+    }
+    function wrap(range){
+      if(!range || range.collapsed) return null;
+      var m=document.createElement('mark'); m.className='hl';
+      m.appendChild(range.extractContents());
+      // drop any controls/marks that got swallowed
+      [].forEach.call(m.querySelectorAll('.notebtn,.unote,.ck'),function(x){x.remove();});
+      [].forEach.call(m.querySelectorAll('mark.hl'),function(x){
+        var pr=x.parentNode; while(x.firstChild) pr.insertBefore(x.firstChild,x); pr.removeChild(x);
+      });
+      range.insertNode(m); return m;
+    }
+    // restore: wrap saved spans, descending so earlier offsets stay valid
+    items.forEach(function(li){
+      var spans=hlSaved[keyOf(li)]; if(!spans) return;
+      var txt=li.querySelector('.txt'); if(!txt) return;
+      spans.slice().sort(function(x,y){return y[0]-x[0];}).forEach(function(sp){
+        try{ wrap(rangeFromOffsets(txt,sp[0],sp[1])); }catch(e){}
+      });
+      txt.normalize();
+    });
+
+    var hlOn=false, suppressClick=false;
+    var hlBtn=document.getElementById('hl-toggle');
+    // storage-availability check — turn a silent failure into a visible note
+    var hlStorageOk=(function(){ try{ localStorage.setItem('__t','1'); localStorage.removeItem('__t'); return true; }catch(e){ return false; } })();
+    function flashSaved(){
+      if(!hlBtn) return; var t=hlBtn.textContent; hlBtn.textContent='🖍 saved ✓';
+      setTimeout(function(){ hlBtn.textContent=t; },700);
+    }
+    hlBtn.addEventListener('click',function(){
+      hlOn=!hlOn;
+      hlBtn.textContent='🖍 highlight: '+(hlOn?'ON':'off')+(hlStorageOk?'':' (⚠ storage blocked)');
+      hlBtn.classList.toggle('active',hlOn);
+      document.body.classList.toggle('hl-mode',hlOn);
+    });
+    document.addEventListener('mouseup',function(){
+      if(!hlOn) return;
+      var sel=window.getSelection();
+      if(!sel || sel.isCollapsed || sel.toString().trim()==='') return;
+      var range=sel.getRangeAt(0);
+      var cac=range.commonAncestorContainer;
+      var li=(cac.nodeType===1?cac:cac.parentElement).closest('li.item');
+      var txt=li && li.querySelector('.txt');
+      if(!txt || !txt.contains(cac)) { sel.removeAllRanges(); return; }
+      try{
+        // clamp the range to the .txt content, then wrap by offsets so it
+        // survives <code>/<strong> boundaries
+        var a=offsetIn(txt,range.startContainer,range.startOffset);
+        var b=offsetIn(txt,range.endContainer,range.endOffset);
+        sel.removeAllRanges();
+        wrap(rangeFromOffsets(txt,Math.min(a,b),Math.max(a,b)));
+        txt.normalize();
+        suppressClick=true; setTimeout(function(){ suppressClick=false; },50);
+        hlPersist();
+      }catch(e){ sel.removeAllRanges(); }
+    });
+    document.addEventListener('click',function(ev){
+      if(suppressClick) return;               // don't unwrap the mark we just made
+      var t=ev.target;
+      if(t && t.tagName==='MARK' && t.classList.contains('hl')){
+        var parent=t.parentNode;
+        while(t.firstChild) parent.insertBefore(t.firstChild,t);
+        parent.removeChild(t); parent.normalize();
+        hlPersist();
+      }
+    });
+
+    // ---- per-item notes ----
+    var NTKEY='ep-auth-usernotes-v1';
+    var ntSaved={};
+    try{ ntSaved=JSON.parse(localStorage.getItem(NTKEY)||'{}'); }catch(e){}
+    function ntPersist(){
+      var out={};
+      items.forEach(function(li){
+        var n=li.querySelector('.unote');
+        if(n) out[keyOf(li)]=n.getAttribute('data-raw')||n.textContent;
+      });
+      try{ localStorage.setItem(NTKEY,JSON.stringify(out)); }catch(e){}
+    }
+    function renderNote(li,text){
+      var existing=li.querySelector('.unote');
+      if(!text){ if(existing) existing.remove(); ntPersist(); return; }
+      if(!existing){
+        existing=document.createElement('div'); existing.className='unote';
+        existing.title='click to edit · clear the text to delete';
+        existing.addEventListener('click',function(){
+          var cur=existing.getAttribute('data-raw')||'';
+          var next=prompt('Edit note (empty = delete):',cur);
+          if(next===null) return;
+          renderNote(li,next.trim());
+        });
+        li.querySelector('.txt').appendChild(existing);
+      }
+      existing.setAttribute('data-raw',text);
+      existing.textContent=text;
+      ntPersist();
+    }
+    items.forEach(function(li){
+      var k=keyOf(li);
+      var btn=document.createElement('button');
+      btn.className='notebtn'; btn.textContent='+ note';
+      btn.addEventListener('click',function(ev){
+        ev.stopPropagation();
+        var cur=(li.querySelector('.unote')||{getAttribute:function(){return ''}}).getAttribute('data-raw')||'';
+        var next=prompt('Note for this item:',cur);
+        if(next===null) return;
+        renderNote(li,next.trim());
+      });
+      var txtDiv=li.querySelector('.txt');
+      if(txtDiv){
+        var firstChild=txtDiv.querySelector('.note') || null;
+        txtDiv.insertBefore(btn, firstChild);
+        if(ntSaved[k]) renderNote(li, ntSaved[k]);
+      }
+    });
+
+    // ---- tabs ----
+    var TABKEY='ep-auth-checklist-tab';
+    function showTab(which){
+      document.getElementById('tab-main').hidden = which!=='main';
+      document.getElementById('tab-checkins').hidden = which!=='checkins';
+      document.getElementById('tabbtn-main').classList.toggle('active', which==='main');
+      document.getElementById('tabbtn-checkins').classList.toggle('active', which==='checkins');
+      try{ localStorage.setItem(TABKEY, which); }catch(e){}
+    }
+    document.getElementById('tabbtn-main').addEventListener('click',function(){ showTab('main'); });
+    document.getElementById('tabbtn-checkins').addEventListener('click',function(){ showTab('checkins'); });
+    try{ if(localStorage.getItem(TABKEY)==='checkins') showTab('checkins'); }catch(e){}
+
+    // ---- check-in date awareness ----
+    var today=new Date(); today.setHours(0,0,0,0);
+    [].forEach.call(document.querySelectorAll('#tab-checkins li.item[data-date]'),function(li){
+      var d=new Date(li.getAttribute('data-date')+'T00:00:00');
+      if(d.getTime()===today.getTime()) li.classList.add('today');
+      else if(d<today && statusOf(li)==='todo') li.classList.add('overdue');
+    });
+
+    var reset=document.getElementById('reset');
+    if(reset) reset.addEventListener('click',function(e){ e.preventDefault(); try{localStorage.removeItem(KEY);}catch(err){} location.reload(); });
+  })();
+</script></body></html>
