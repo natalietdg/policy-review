@@ -1,6 +1,6 @@
 // Round 21 polish and round 22 (Policy): the record keeps what a reword cleared, a stopped publish is the proposer's again,
 // one instruction for a proposer in their own approver slot, and the demo says what it cannot do.
-const REGISTER = '.rail-block:has-text("Audit register")';
+const REGISTER = '.rail-block.register';
 const myApproval = (page) => page.locator('.rail-block', { hasText: /Your approval/i }).first();
 const csvRows = (body) => body.split('\n').map((line) => line.split('","').map((c) => c.replace(/^"|"$/g, '')));
 const recordCarryOver = async ({ page, click }, link = '') => {
@@ -21,7 +21,7 @@ module.exports = [
     await page.locator('.rail .compose.form button.button', { hasText: 'Object' }).click(); await page.waitForTimeout(200);
     await click('button:text-is("Withdraw my objection")');
     await click('.modes .tab:text-is("Page settings")');
-    const { body } = await download(`${REGISTER} button:has-text("Download CSV")`);
+    const { body } = await download(`${REGISTER} button:has-text("Download the register (CSV)")`);
     const rows = csvRows(body).filter((r) => r[3] === '1-3');
     const objection = rows.find((r) => r[0] === 'objection' && r[6].startsWith('RM 60 is too steep'));
     expect.true(objection, `objection row kept after withdrawal: ${JSON.stringify(rows.map((r) => r[0]))}`);
@@ -45,7 +45,6 @@ module.exports = [
     expect.excludes(await text('.rail-block.status'), 'Publish stopped', 'no longer stopped');
   } },
   { name: 'round 22 · 9 · a proposer in their own approver slot gets one instruction everywhere', path: 'demo&mine', viewports: ['1280', '390'], run: async ({ page, text, expect }) => {
-    expect.includes([await text('.status-main'), await page.locator('.status-more').getAttribute('title')].join(' · '), 'replace yourself', 'status line (round 31: behind N more)');
     expect.includes(await text('.rail-block.status .cannot'), 'replace yourself under Approvals', 'change block');
     expect.includes(await myApproval(page).innerText(), 'replace yourself under Approvals', 'your approval');
     expect.excludes(await text('.rail'), 'withdraw and resend', 'no second instruction');
@@ -68,7 +67,7 @@ module.exports = [
     expect.true((await text('.decision-flag')).startsWith(`Decided in PAY-512 after this version · ${demoDay('2026-11-04')} · `), 'decision line, no arrow');
   } },
   { name: 'round 21 · 8 · a pack with no chain says no chain records yet', path: 'demo&settings&fresh', run: async ({ download, expect }) => {
-    const { body } = await download('button:has-text("Download evidence pack")');
+    const { body } = await download('.rail-block.register button:has-text("Download evidence pack")');
     const cover = body.split('\n')[0];
     expect.includes(cover, 'no chain records yet', 'cover');
     expect.excludes(cover, 'verified · 0', 'no zero verified');
@@ -76,7 +75,7 @@ module.exports = [
   { name: 'round 21 · 9, 10, 13, 14 · carry-over: link left, names and dates on one line, old record as its host, kept on reload', path: 'demo&current&fresh', viewports: ['1280', '390'], run: async ({ page, text, click, expect }) => {
     const link = page.locator('section.acks button:has-text("Record approval from your old app")');
     expect.equal(await page.locator('section.acks .rail-block.carry-over').count(), 0, 'no empty box around the link');
-    const linkLeft = (await link.boundingBox()).x, lineLeft = (await page.locator('section.acks p.small:has-text("Written before tracking")').boundingBox()).x;
+    const linkLeft = (await page.locator('section.acks p.carry-over-link').boundingBox()).x, lineLeft = (await page.locator('section.acks p.small:has-text("No approval on record")').boundingBox()).x;
     expect.atMost(Math.abs(linkLeft - lineLeft), 8, 'link sits left, under the line before it');
     expect.excludes(await text('.rail'), 'Periodic review', 'fresh page has no periodic review');
     const long = 'https://comala.example.com/records/service-fee-schedule/approvals/2025/03/03/version-7/approval-record-full-history';

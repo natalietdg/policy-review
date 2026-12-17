@@ -171,7 +171,7 @@ describe('E16 · signing code on the record', () => {
 describe('E18 · Must read results at each due date', () => {
   it('summarises each snapshot: on time, and who was late or did not read', () => {
     const snap = { dueDate: '2026-10-15', version: 7, takenAt: 't', people: [{ name: 'Lim', state: 'read on time' }, { name: 'Sam', state: 'not read' }, { name: 'Dana', state: 'not read' }] };
-    expect(dueDateResults([{ pageId: '1', pageTitle: 'Fees', snapshot: snap }])).toEqual([{ pageId: '1', pageTitle: 'Fees', dueDate: '2026-10-15', version: 7, total: 3, onTime: 1, notRead: ['Sam', 'Dana'], groups: [] }]);
+    expect(dueDateResults([{ pageId: '1', pageTitle: 'Fees', snapshot: snap }])).toEqual([{ pageId: '1', pageTitle: 'Fees', dueDate: '2026-10-15', version: 7, total: 3, onTime: 1, notRead: ['Sam', 'Dana'], notReadCount: 2, groups: [] }]);
   });
   it('orders newest due date first and survives no snapshots', () => {
     const s = (d) => ({ pageId: '1', pageTitle: 'F', snapshot: { dueDate: d, version: 1, people: [] } });

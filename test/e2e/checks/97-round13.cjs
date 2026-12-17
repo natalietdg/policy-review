@@ -2,7 +2,7 @@
 module.exports = [
   { name: 'round 13 · 2 · "Waiting on anyone" opens a page headed "Waiting on anyone · N", and no page stays picked', path: 'demo', viewports: ['1280', '390'], run: async ({ page, click, text, texts, expect }) => {
     await click('.board-nav .report-row');
-    expect.equal(await text('.doc-wrap h1.title'), 'Waiting on anyone · 3', 'heading');
+    expect.equal(await text('.doc-wrap h1.title'), 'All open changes · 3', 'heading');
     expect.equal(await page.locator('.board-nav .nav-row.on:not(.report-row)').count(), 0, 'page rows still picked');
     expect.equal(await page.locator('.board-nav .report-row.on').count(), 1, 'report row picked');
     // The filter is still one press away, and says so.
@@ -18,11 +18,11 @@ module.exports = [
     await click('.rail button:has-text("Reword")');
     await page.locator('.reword-confirm input.reword-title').fill('Raise the support fee to RM 75');
     await click('.reword-confirm button:has-text("Yes, reword")');
-    expect.includes([await text('.status-main'), await page.locator('.status-more').getAttribute('title')].join(' · '), '“Raise the support fee to RM 75” names RM 75 but no changed sentence does, retitle it', 'status line (round 31: behind N more)');
+    expect.includes(await text('.rail .title-flag'), 'Title names RM 75', 'the change says it (round 38: no to-do line on a change)');
     await click('.rail button:has-text("Reword")');
     await page.locator('.reword-confirm input.reword-title').fill('Support fee to RM 60, training at RM 200');
     await click('.reword-confirm button:has-text("Yes, reword")');
-    expect.excludes([await text('.status-main'), await page.locator('.status-more').getAttribute('title')].join(' · '), 'retitle it', 'status line after the fix');
+    expect.equal(await page.locator('.rail .title-flag:visible').count(), 0, 'no flag after the fix');
   } },
   // Live 2026-11-23: the report's Page column read "Expen / se policy" at desktop width.
   { name: 'round 13 · the report never breaks a word in the Page or Change column', path: 'demo', viewports: ['1280', '768'], run: async ({ page, click, expect }) => {

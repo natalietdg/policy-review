@@ -1,6 +1,6 @@
 // Round 17 · what three personas said would make them pick Policy Approvals over everything else.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { addPage, reset, state } from './forge-fake.js';
+import { addPage, reset, state, editChanges } from './forge-fake.js';
 
 vi.mock('@forge/api', async () => (await import('./forge-fake.js')).apiModule);
 vi.mock('@forge/kvs', async () => (await import('./forge-fake.js')).kvsModule);
@@ -36,8 +36,8 @@ describe('Grace · every reminder is on the audit chain and in the evidence pack
   it('two reminders: two chain records, both kept on the change with their comments, two pack rows', async () => {
     const { proposal } = await propose();
     await handler.remind({ payload: { pageId: '1', proposalId: proposal.id } });
-    const stored = state.plain['proposals:1'].find((x) => x.id === proposal.id);
-    stored.remindedAt = new Date(Date.now() - 25 * 3600 * 1000).toISOString(); // one reminder a day: yesterday's
+    const yesterday = new Date(Date.now() - 25 * 3600 * 1000).toISOString(); // one reminder a day: yesterday's
+    editChanges('1', (x) => { if (x.id === proposal.id) x.remindedAt = yesterday; });
     const { proposal: after } = await handler.remind({ payload: { pageId: '1', proposalId: proposal.id } });
     expect(after.reminders.map((r) => r.commentId)).toEqual([String(state.comments.length), String(state.comments.length - 1)]);
     const chained = Object.entries(state.plain).filter(([k, v]) => k.startsWith('chain:1:r:') && v.entry?.type === 'reminded');

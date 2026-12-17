@@ -40,11 +40,12 @@ module.exports = [
   { name: 'round 12 · 3 · the board says the audit chain verified, with its count, on every view', path: 'demo', viewports: ['1280', '390'], run: async ({ page, click, text, expect }) => {
     expect.match(await text('.rail .chain-line'), /^Audit chain verified · \d+ records$/, 'proposal view');
     await click('.modes .tab:has-text("Current")');
+    await page.locator('.version-details > summary').click(); await page.waitForTimeout(100); // 8 Dec: inside Version details
     expect.match(await text('.rail .chain-line'), /^Audit chain verified · \d+ records$/, 'Current view');
     expect.equal(await page.locator('.board :text("Audit chain verified")').count(), 1, 'said once on Current');
   } },
   { name: 'round 12 · 3 · a broken chain is said in the warning, not as verified', path: 'demo&chainbreak', run: async ({ page, text, expect }) => {
-    expect.match(await text('.rail .integrity'), /Audit chain broken/i, 'warning');
+    expect.match(await text('.rail .integrity'), /audit record is broken/i, 'warning');
     expect.equal(await page.locator('.rail .chain-line').count(), 0, 'no verified line');
   } },
   { name: 'round 12 · 4 · Current says the Must read deadline once', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, expect, demoDay }) => {
@@ -78,7 +79,8 @@ module.exports = [
   } },
   { name: 'round 12 · 5 · the popup fits for someone not on Must read', path: 'demo&view=popup&guest', viewports: ['popup'], run: async ({ page, expect }) => {
     const lines = await popupLines(page);
-    expect.true(lines.some((l) => /^Open the board/.test(l.text)), `board button ${JSON.stringify(lines.map((l) => l.text))}`);
+    expect.true(lines.some((l) => /^I’ve read version 7/.test(l.text)), `read button, the one primary for everyone (round 38) ${JSON.stringify(lines.map((l) => l.text))}`);
+    expect.equal(await page.locator('.popup-row button.primary').count(), 1, 'one primary');
     for (const l of lines) {
       expect.atMost(l.bottom, 112, `"${l.text}" bottom`);
       if (l.cut) expect.equal(l.title, l.text, `"${l.text}" tooltip`);

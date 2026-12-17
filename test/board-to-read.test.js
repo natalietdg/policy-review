@@ -13,7 +13,7 @@ const client = {
   },
 };
 vi.mock('@forge/resolver', () => ({ default: class { define(name, fn) { defs[name] = fn; } getDefinitions() { return {}; } } }));
-const kvsStore = { query: () => ({ where: () => ({ limit: () => ({ getMany: async () => ({ results: [] }) }) }) }), get: async (k) => store.get(k) ?? null, set: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); }, getSecret: async () => null, setSecret: async () => {} };
+const kvsStore = { query: () => ({ where: () => ({ limit: () => ({ getMany: async () => ({ results: [] }) }) }) }), get: async (k) => store.get(k) ?? null, batchGet: async (items) => ({ successfulKeys: items.filter(({ key }) => store.has(key)).map(({ key }) => ({ key, value: store.get(key) })), failedKeys: [] }), set: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); }, getSecret: async () => null, setSecret: async () => {} };
 vi.mock('@forge/kvs', () => ({ default: kvsStore, kvs: kvsStore, WhereConditions: { beginsWith: (s) => s } }));
 vi.mock('@forge/api', () => ({
   default: { asApp: () => client, asUser: () => client, fetch: vi.fn(async () => ({ ok: true })) },

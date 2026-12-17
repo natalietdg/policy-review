@@ -1,6 +1,6 @@
 // Anti-switch batch: what an auditor (Rashid) needs before trusting the evidence pack over the incumbent's export.
 const col = (line, k) => line.split('","')[k];
-const pack = async ({ download }) => (await download('.rail button:has-text("Download evidence pack")')).body.split('\n');
+const pack = async ({ download }) => (await download('.rail-block.register button:has-text("Download evidence pack")')).body.split('\n');
 
 module.exports = [
   { name: 'anti-switch · Rashid · a row for every page version, receipt or not', path: 'demo&settings', run: async (h) => {
@@ -21,18 +21,17 @@ module.exports = [
     await page.locator('.step.open input').first().fill('Training fee'); await click('.steps-nav button:has-text("Next")');
     await page.locator('.step.open .picker input, .step.open input[placeholder="Add an approver by name"]').first().fill('Mei'); await page.waitForTimeout(200);
     await click('.step.open .results button:has-text("Mei Tan")');
-    await click('.steps-nav button:has-text("Next")'); await click('.steps-nav button:has-text("Send for approval")');
-    await click('.topbar .tab:has-text("Page settings")');
-    const row = (await download('.rail button:has-text("Download evidence pack")')).body.split('\n').find((l) => l.startsWith('"approvers"') && l.includes('Training fee'));
+    await click('.steps-nav button:has-text("Next")'); await click('.steps-nav button:has-text("Send")');
+    const row = (await download('.rail-block.register button:has-text("Download evidence pack")')).body.split('\n').find((l) => l.startsWith('"approvers"') && l.includes('Training fee'));
     expect.includes(row, 'required by the space: Legal (Lim Wei, lim)', 'required list');
     expect.includes(row, 'named: Legal (Lim Wei, lim); Mei Tan (Mei Tan, mei)', 'named list (Mei added with no role)');
     expect.includes(row, 'missing required Legal', 'verdict names only the required');
     expect.excludes(row, 'missing required Legal and CFO', 'verdict');
   } },
-  { name: 'anti-switch · Rashid · a dated period keeps Must read at each due date and says what it leaves out', path: 'demo&settings', run: async ({ page, download, expect, demoIso }) => {
+  { name: 'anti-switch · Rashid · a dated period keeps Must read at each due date and says what it leaves out', path: 'demo&report', run: async ({ page, download, expect, demoIso }) => {
     const [from, to] = [demoIso('2026-10-01'), demoIso('2026-10-31')]; // demo dates shift with today
-    await page.locator('.rail input[title="From"]').fill(from); await page.locator('.rail input[title="To"]').fill(to);
-    const { name, body } = await download('.rail button:has-text("Download evidence pack")');
+    await page.locator('.rail-block.register input[title="From"]').fill(from); await page.locator('.rail-block.register input[title="To"]').fill(to);
+    const { name, body } = await download('.rail-block.register button:has-text("Download evidence pack")');
     const lines = body.split('\n');
     expect.equal(name, `evidence-pack-${from}-to-${to}.csv`, 'file');
     expect.includes(lines[0], 'excluded: rows dated outside the period; undated current state, including today’s live Must read (Must read at each due date in the period is kept)', 'cover');
@@ -44,7 +43,7 @@ module.exports = [
     h.expect.includes(row, '"PAY-512"', 'issue'); h.expect.includes(row, 'not yet reviewed against the page', 'state');
   } },
   { name: 'anti-switch · receipts property compared with the app record', path: 'demo&settings', run: async ({ download, expect }) => {
-    const row = (await download('.rail button:has-text("Download CSV")')).body.split('\n').find((l) => l.startsWith('"receipts property"'));
+    const row = (await download('.rail-block.register button:has-text("Download the register (CSV)")')).body.split('\n').find((l) => l.startsWith('"receipts property"'));
     expect.includes(row, 'the copy on the page matches the app record', 'register row');
   } },
 ];

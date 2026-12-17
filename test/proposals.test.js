@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, waitingDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot, signedSentences, versionInForceAt, swapInList, mergeLists, newProposalId, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, decisionsAfter, compareReceipts } from '../src/proposals.js';
+import { answer, delegateActive, moneyChanges, publishCalendar, questions, replaceReviewer, reviewerFor, object, withdrawObjection, approve, blame, inForce, isOpen, isStale, newProposal, outsideVersions, receiptsFor, resolveClash, review, reviewProgress, reviewState, revise, selfApprovalBlocked, allOk, objectionNotes, objectionText, sentDays, waitingReport, withdraw, wordingAt, largestMoneyChange, sentBy, replaceEverywhere, signedCopy, mustReadSnapshot, signedSentences, versionInForceAt, swapInList, mergeLists, newProposalId, missingRequired, addMonths, periodicDue, newPeriodicReview, confirmPeriodic, decisionsAfter, compareReceipts } from '../src/proposals.js';
 import { applyChanges, blocksOf } from '../src/storage-text.js';
 // The page these tests edit; the judges' sample page is a fee schedule, this fixture keeps the original wording.
 const SAMPLE_PAGE = { storage: ['<p>This policy covers expenses claimed by staff while working away from their usual place of work.</p>', '<h2>Meals</h2>', '<p>Staff may claim meals while travelling for work.</p>', '<p>The allowance is RM 40 per day.</p>', '<h2>Receipts</h2>', '<p>Claims are submitted in the expenses tool within 30 days.</p>', '<p>A card statement line is accepted as proof of payment.</p>', '<h2>Travel</h2>', '<p>Economy class applies to flights under six hours.</p>'].join('') };
@@ -195,8 +195,10 @@ describe('per-sentence review', () => {
     let p = review(two, lim, 0, { verdict: 'ok' }, 't1');
     p = approved(p);
     const r = receiptsFor(p, { version: 2, at: 't9', by: 'Sam', byId: 'sam' });
-    expect(r[0].reviewedBy).toEqual([{ name: 'Lim Wei', role: 'Legal', at: 't1' }]);
-    expect(r[1].reviewedBy).toEqual([]);
+    // Lim ticked sentence 1 only; the second approver approved with no ticks on record, which counts as every sentence ticked.
+    expect(r[0].reviewedBy.map((x) => x.name)).toEqual(['Lim Wei', reviewers[1].name]);
+    expect(r[0].reviewedBy[0]).toEqual({ name: 'Lim Wei', role: 'Legal', at: 't1' });
+    expect(r[1].reviewedBy.map((x) => x.name)).toEqual([reviewers[1].name]);
   });
 });
 
@@ -231,9 +233,9 @@ describe('persona fixes', () => {
     expect(wordingAt(p, 3)).toBeNull();
     expect(wordingAt(two, 0)).toBeNull();
   });
-  it('counts whole days since sent or reworded', () => {
-    expect(waitingDays(two, '2026-11-13T08:00:00.000Z')).toBe(2);
-    expect(waitingDays(revise(two, two.changes, '2026-11-12T09:00:00.000Z'), '2026-11-13T08:00:00.000Z')).toBe(0);
+  it('counts whole days since first sent; a reword does not reset the count', () => {
+    expect(sentDays(two, '2026-11-13T08:00:00.000Z')).toBe(2);
+    expect(sentDays(revise(two, two.changes, '2026-11-12T09:00:00.000Z'), '2026-11-13T08:00:00.000Z')).toBe(2);
   });
   it('carries a Slack approval onto the receipt and the in-force record', () => {
     let p = review(review(two, lim, 0, { verdict: 'ok' }, 't1'), lim, 1, { verdict: 'ok' }, 't2');

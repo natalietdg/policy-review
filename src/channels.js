@@ -123,9 +123,9 @@ export async function pairSlack({ accountId, name, slackUserId, appName = '' }) 
     return { slackUserId: null };
   }
   // The code is checked before the old link goes, so a typo leaves the person linked.
-  if (code.length !== 6 || SLACK_ID.test(code)) return { error: 'Paste the 6-character code Slack gave you. Type the Slack command to get one.' };
+  if (code.length !== 6 || SLACK_ID.test(code)) return { error: 'Paste the 6-character code Slack gave you. Press Approve on a Slack post for a code.' };
   const issued = await kvs.get(codeKey(code));
-  if (!issued || issued.expires < Date.now()) return { error: 'That code is unknown or older than 15 minutes. Type the Slack command again for a fresh one.' };
+  if (!issued || issued.expires < Date.now()) return { error: 'That code is unknown or older than 15 minutes. Press Approve on a Slack post for a code.' };
   await kvs.delete(codeKey(code));
   const id = issued.slackUserId;
   const pending = issued.pending ?? null;
@@ -160,6 +160,8 @@ export const toMarkdown = (text, site = '') => String(text).split(SLACK_LINK).ma
   const [, url, label] = part.match(/^<(https?:[^|>]+)\|([^>]*)>$/);
   return `[${label.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/[[\]]/g, '')}](${url})`;
 }).join('');
+// A line written for Slack, read on the board: <url|label> becomes the label, a bare <url> the url.
+export const slackPlain = (text) => String(text).replace(/<(https?:[^|>\s]+)\|([^>]*)>/g, '$2').replace(/<(https?:[^|>\s]+)>/g, '$1');
 const teamsCard = (text) => ({ type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: { type: 'AdaptiveCard', version: '1.4', body: [{ type: 'TextBlock', text, wrap: true }] } }] });
 
 async function post(url, payload) {

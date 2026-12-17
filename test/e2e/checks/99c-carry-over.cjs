@@ -2,7 +2,7 @@
 module.exports = [
   { name: 'carry-over · a page with no Policy history records its old approval and every sentence says carried over', path: 'demo&current&fresh', viewports: ['1280', '390'], run: async ({ page, text, click, expect }) => {
     const ACKS = 'section.acks';
-    expect.includes(await text(ACKS), 'Written before tracking · version 7', 'before');
+    expect.includes(await text(ACKS), 'No approval on record for this version', 'before');
     await click(`${ACKS} button:has-text("Record approval from your old app")`);
     const FORM = '.carry-over';
     expect.match(await text(FORM), /who approved version 7 before policy/i, 'form title');

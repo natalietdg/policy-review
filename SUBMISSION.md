@@ -93,12 +93,22 @@ From Atlassian's documentation, https://support.atlassian.com/confluence-cloud/d
 | What is approved | The page | Each changed sentence, ticked one by one |
 | Required approvers | A space-admin list, "maximum of five" | A space list, required on every change, no fixed cap |
 | Before publishing | "new pages must have approval before publishing" when turned on | The live page stays in force; the change publishes on its effective date |
-| After an edit | Not stated in the doc | Earlier approval kept as earlier wording; unchanged ticks carry |
+| After an edit | Re-asks for approval on the new page version (October 2026 update) | Earlier approval kept as earlier wording; unchanged ticks carry |
 | Diff | Not mentioned | Sentence diff from the page draft |
 | Record | An activity log; no export mentioned | Audit register CSV and an evidence pack with SHA-256 and a hash chain |
 | Jira | Not mentioned | Named issues asked "still complies" |
 
 If a team is on Premium and the wording, amount and date do not matter, Confluence's own approvals are free and good enough.
+
+## Against past Codegeist winners
+
+| Past winner | What it does | How Policy Approvals differs |
+|---|---|---|
+| Frank. (2025, 1st Business) | Rovo answers HR questions from approved Confluence policy | Frank answers from approved policy. Policy Approvals is how the wording gets approved. They work together |
+| Immutable Ledger for Jira (2025 winner) | Hash-chained log of every Jira issue change, with a Verify button | Same kind of chain, but here it backs up the product. The product is approving a change before it goes live |
+| File Approvals for Jira (2024, 2nd) | Feedback and sign-off on files attached in Jira | Approves a whole file in Jira. Policy Approvals approves each sentence of a live Confluence page |
+| Compliant Workflows for Jira (2025, 3rd) | Checks Jira workflow settings against FDA/ISO rules | Checks Jira configuration. Policy Approvals governs the text of documents |
+| Comala Read Confirmations (2020, honourable mention) | Assign readers, track who has read a page | Read receipts are one feature here, tied to the exact approved version |
 
 ## What we learned
 
@@ -146,8 +156,8 @@ Flora, the sister entry in the Software Teams track, reads a Jira thread as Deci
 
 ## Links
 
-- Video: <video URL>
+- Video: https://youtu.be/r9iC89p4St0
 - Demo site, no Confluence needed: <demo site URL>
 - Atlassian Community thread: <Community thread URL>
 - Source: https://github.com/natalietdg/policy-review
-- Sister entry: https://github.com/natalietdg/petal-for-jira
+- Sister entry: https://github.com/natalietdg/flora-for-jira

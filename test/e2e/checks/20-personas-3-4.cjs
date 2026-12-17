@@ -23,7 +23,7 @@ module.exports = [
     name: `${R3}auditor · approval and read rows carry account ids`,
     path: 'demo&settings',
     run: async ({ download, expect }) => {
-      const { body } = await download('button:text-is("Download CSV")');
+      const { body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
       const approval = rowsOf(body, 'approval').join('\n');
       expect.includes(approval, 'Mei Tan (CFO, mei)', 'approval row person');
       expect.includes(rowsOf(body, 'read').join('\n'), '"Lim Wei (lim)"', 'read row person');
@@ -33,7 +33,7 @@ module.exports = [
     name: `${R3}auditor · register has proposal and wording columns`,
     path: 'demo&settings',
     run: async ({ download, expect }) => {
-      const { body } = await download('button:text-is("Download CSV")');
+      const { body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
       const head = body.split('\n')[0];
       expect.includes(head, '"type","page","version","proposal","wording"', 'CSV header');
       expect.excludes(head, 'revision', 'CSV header');
@@ -42,10 +42,10 @@ module.exports = [
   },
   {
     name: `${R3}auditor · one register across every page`,
-    path: 'demo&settings',
+    path: 'demo&report',
     run: async ({ download, text, expect }) => {
-      expect.includes(await text('.rail button:has-text("All pages")'), 'All pages · 3', 'all pages link');
-      const { name, body } = await download('button:has-text("All pages · 3")');
+      expect.equal(await text('.rail-block.register button:has-text("Download the register (CSV)")'), 'Download the register (CSV)', 'one CSV, all pages');
+      const { name, body } = await download('.rail-block.register button:has-text("Download the register (CSV)")');
       expect.equal(name, 'audit-register-all-pages-all-time.csv', 'file name');
       expect.includes(body, '"Service fee schedule"', 'rows from page 1');
       expect.includes(body, '"Leave policy"', 'rows from page 2');
@@ -55,7 +55,7 @@ module.exports = [
     name: `${R3}auditor · must read rows say read on time or not read`,
     path: 'demo&settings',
     run: async ({ download, expect }) => {
-      const { body } = await download('button:text-is("Download CSV")');
+      const { body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
       const rows = rowsOf(body, 'must read');
       expect.true(rows.some((r) => r.includes('"Lim Wei (lim)"') && r.includes('"read on time"')), `Lim Wei row read on time: ${rows.join(' | ')}`);
       expect.true(rows.some((r) => r.includes('"Sam Lee (sam)"') && r.includes('"not read"')), `Sam Lee row not read: ${rows.join(' | ')}`);
@@ -69,7 +69,7 @@ module.exports = [
       await page.waitForTimeout(150);
       await click('button:text-is("Yes, remove")');
       expect.includes(await toast(), 'Removed Lim Wei from Must read', 'done line');
-      const { body } = await download('button:text-is("Download CSV")');
+      const { body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
       const logged = rowsOf(body, 'must read changed');
       expect.true(logged.some((r) => r.includes('removed Lim Wei') && r.includes('Dana Ong (dana)')), `must read changed rows: ${logged.join(' | ')}`);
     },
@@ -82,11 +82,10 @@ module.exports = [
       await page.locator('input[placeholder="Add an approver by name"]').fill('Dana');
       await click('.who-reviews .results button:text-is("Dana Ong")');
       await click('button:text-is("Next")');
-      await click('button:text-is("Send for approval")');
+      await click('.steps-nav button:has-text("Send")');
       for (let i = 0; i < 2; i++) { await page.locator('.verdict-ok').first().click(); await page.waitForTimeout(150); }
       await visibleButton(page, 'Approve this wording').click(); await page.waitForTimeout(200);
-      await click('.modes .tab:text-is("Page settings")');
-      const { body } = await download('button:text-is("Download CSV")');
+      const { body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
       const self = rowsOf(body, 'approval').filter((r) => r.includes('Training fee and the support fee'));
       expect.equal(self.length, 1, 'approval rows for the new change');
       expect.includes(self[0], 'self-approved · sole approver', 'approval row why');
@@ -105,7 +104,7 @@ module.exports = [
     name: `${R3}auditor · read rows say current or older version`,
     path: 'demo&settings',
     run: async ({ download, expect }) => {
-      const { body } = await download('button:text-is("Download CSV")');
+      const { body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
       const reads = rowsOf(body, 'read');
       expect.true(reads.some((r) => r.includes('"Sam Lee (sam)"') && r.endsWith('"older version","",""')), `Sam Lee read row: ${reads.join(' | ')}`);
       expect.true(reads.some((r) => r.includes('"Lim Wei (lim)"') && r.endsWith('"current","",""')), `Lim Wei read row: ${reads.join(' | ')}`);
@@ -115,7 +114,7 @@ module.exports = [
     name: `${R3}auditor · waiting report downloads as CSV`,
     path: 'demo&report', viewports: ALL,
     run: async ({ download, expect }) => {
-      const { name, body } = await download('.report-controls button:text-is("Download CSV")');
+      const { name, body } = await download('.report-controls button:text-is("Download this list")');
       expect.equal(name, 'waiting-on-someone.csv', 'file name');
       expect.atLeast(rowsOf(body, 'waiting').length, 1, 'waiting rows');
       expect.equal(rowsOf(body, 'publishes').length, 2, 'publishes rows');
@@ -130,7 +129,7 @@ module.exports = [
       await page.locator('.reason-input:visible').first().fill('Date moved'); await click('button:text-is("Yes, cancel")');
       expect.includes(await toast(), 'Publish cancelled · approvals stand · press Publish when ready', 'done line');
       await click('.modes .tab:text-is("Page settings")');
-      const { body } = await download('button:text-is("Download CSV")');
+      const { body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
       const rows = rowsOf(body, 'publish cancelled');
       expect.equal(rows.length, 1, 'publish cancelled rows');
       expect.includes(rows[0], `was to publish ${demoIso('2027-01-01')}`, 'why');
@@ -143,7 +142,7 @@ module.exports = [
     run: async ({ click, download, expect }) => {
       await click('button:text-is("I’ve read version 7")');
       await click('.modes .tab:text-is("Page settings")');
-      const { body } = await download('button:text-is("Download CSV")');
+      const { body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
       const dana = rowsOf(body, 'read').filter((r) => r.includes('"Dana Ong (dana)"'));
       expect.equal(dana.length, 2, `Dana read rows: ${dana.join(' | ')}`);
       expect.true(dana.some((r) => /"6","\d{4}-\d{2}-\d{2}T/.test(r) && r.endsWith('"older version","",""')), 'earlier read of version 6 kept');
@@ -179,10 +178,10 @@ module.exports = [
     name: `${R3}cfo · report opens on what waits on me`,
     path: 'demo&report', viewports: ALL,
     run: async ({ text, texts, click, expect }) => {
-      expect.equal(await text('.doc-wrap h1.title'), 'Waiting on you · 2', 'report title');
+      expect.equal(await text('.doc-wrap h1.title'), 'All open changes · 3', 'report title (round 38: one title, as the nav row)');
       expect.equal((await texts('table.report:not(.sent) tr.late-row, table.report:not(.sent) tr:has(td)')).length > 0, true, 'rows shown');
       await click('.report-controls button:text-is("Show everyone · 3")');
-      expect.equal(await text('.doc-wrap h1.title'), 'Waiting on anyone · 3', 'report title after toggle');
+      expect.equal(await text('.doc-wrap h1.title'), 'All open changes · 3', 'report title after toggle');
       expect.equal(await text('.report-controls button:has-text("Show mine")'), 'Show mine · 2', 'toggle back');
     },
   },
@@ -280,9 +279,9 @@ module.exports = [
       await page.locator('#change-1 textarea').fill('No source for the RM 50 limit.');
       await click('#change-1 .sentence-form button:text-is("Send")');
       const block = await text('.rail-block.quiet');
-      expect.includes(block, 'SENTENCE 2', 'note row tag');
+      expect.includes(block, 'Sentence 2', 'note row tag');
       expect.includes(block, 'Not this: No source for the RM 50 limit.', 'note listed');
-      expect.includes(block, 'Tick 1 more sentence', 'what is left still counts');
+      expect.includes(block, 'Review the next sentence · 1 left', 'what is left still counts');
     },
   },
   {
@@ -317,7 +316,7 @@ module.exports = [
       await click('#change-1 .sentence-form button:text-is("Send")');
       await click('button:text-is("Object with my notes")');
       await click('.modes .tab:text-is("Page settings")');
-      const { body } = await download('button:text-is("Download CSV")');
+      const { body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
       const formal = rowsOf(body, 'objection').filter((r) => r.includes('Dana Ong (HR, dana)'));
       expect.true(formal.some((r) => r.includes('“Any single invoice above RM 50 needs a purchase order number. A bank reference is not a purchase order.”: No source for the RM 50 limit.')), `objection rows: ${formal.join(' | ')}`);
       expect.true(formal.every((r) => !/sentence \d:/.test(r)), 'no bare sentence numbers');
@@ -331,7 +330,7 @@ module.exports = [
       await visibleButton(page, 'Yes, reword').click(); await page.waitForTimeout(200);
       const mei = await text('.related-row:has-text("Mei Tan")');
       expect.includes(mei, 'EARLIER WORDING', 'CFO approval pinned to the earlier wording');
-      expect.match(await text('.rail p.label:has-text("Approvals")'), /APPROVALS · 0 OF 3/, 'count on this wording');
+      expect.match(await text('.rail p.label:has-text("Approvals")'), /Approvals · 0 of 3/, 'count on this wording');
     },
   },
   {
@@ -367,7 +366,7 @@ module.exports = [
       await pickerFor(page, 'Replace Lim Wei').locator('input').fill('Farah');
       await click('.picker .results button:text-is("Farah Lim")');
       expect.includes(await toast(), 'Farah Lim replaces Lim Wei as Legal · told on the page · other approvals stand', 'done line');
-      expect.match(await text('.rail p.label:has-text("Approvals")'), /APPROVALS · 1 OF 3/, 'other approvals stand');
+      expect.match(await text('.rail p.label:has-text("Approvals")'), /Approvals · 1 of 3/, 'other approvals stand');
     },
   },
   {
@@ -377,7 +376,7 @@ module.exports = [
       await page.locator('input[placeholder="Add a group by name"]').fill('Sales');
       await click('.rail button:text-is("Sales")');
       expect.includes(await toast(), 'Added group Sales to Must read · 3 people now', 'done line (round 9: a group stays a group)');
-      expect.match(await mustReadBlock(page).locator('p.label').innerText(), /MUST READ · 6/, 'list size');
+      expect.match(await mustReadBlock(page).locator('p.label').innerText(), /Must read · 6/, 'list size');
       await page.locator('input[placeholder="Add a group by name"]').fill('Sales');
       await click('.rail button:text-is("Sales")');
       expect.includes(await text('input[placeholder="Add a group by name"] + .results'), 'Sales is already on the list', 'repeat add');
@@ -387,9 +386,9 @@ module.exports = [
     name: `${R3}owner · sending refreshes the left list`,
     path: 'demo&propose=4',
     run: async ({ click, toast, text, expect }) => {
-      await click('button:text-is("Send for approval")');
+      await click('.steps-nav button:has-text("Send")');
       expect.includes(await toast(), 'Sent to Legal and CFO · they are told on the page', 'done line');
-      expect.includes(await text('.nav-row:has-text("Service fee schedule")'), '2 open · 2 queued', 'left list row');
+      expect.includes(await text('.nav-row:has-text("Service fee schedule")'), 'waiting on you · 2 scheduled', 'left list row'); // round 38e: no in-review count beside waiting on you
     },
   },
   {
@@ -414,7 +413,7 @@ module.exports = [
     path: 'demo&settings', viewports: ALL,
     run: async ({ page, base, expect, demoDay }) => {
       // Round 12: the date is said once on Current, in the reader's own top bar line, with its year.
-      expect.equal(await mustReadBlock(page).locator('p.label').innerText(), 'MUST READ · 4', 'Must read label');
+      expect.equal(await mustReadBlock(page).locator('p.label').innerText(), 'Must read · 4', 'Must read label');
       await page.goto(`${base}?demo&current`); await page.waitForTimeout(300);
       expect.equal((await page.locator('.topbar-right p.small').innerText()).trim(), `You must read version 7 by ${demoDay('2027-05-01')}`, 'the date, once, with its year');
     },
@@ -427,7 +426,7 @@ module.exports = [
       await page.waitForTimeout(150);
       expect.includes(await mustReadBlock(page).innerText(), 'Remove Lim Wei from Must read?', 'confirm');
       await click('button:text-is("Keep")');
-      expect.match(await mustReadBlock(page).locator('p.label').innerText(), /MUST READ · 4/, 'list unchanged after Keep');
+      expect.match(await mustReadBlock(page).locator('p.label').innerText(), /Must read · 4/, 'list unchanged after Keep');
     },
   },
   {
@@ -493,7 +492,7 @@ module.exports = [
     run: async ({ page, click, expect }) => {
       await click('button:text-is("Reword · 1 approval back to waiting")');
       await visibleButton(page, 'Yes, reword').click(); await page.waitForTimeout(200);
-      const tab = (await page.locator('.modes .tab', { hasText: 'Raise the support fee' }).first().innerText()).replace(/\s+/g, ' ');
+      const tab = ((await page.locator('.modes .tab', { hasText: 'Raise the support fee' }).first().getAttribute('title')) ?? '').replace(/\s+/g, ' '); // 8 Dec: the state is the tooltip
       expect.includes(tab, 'waiting on Legal, HR and CFO', 'tab line (round 31: no Publish block until it can be pressed)');
       expect.excludes(tab, 'and HR and', 'tab line');
     },
@@ -501,9 +500,9 @@ module.exports = [
   {
     name: `${R3}proposer · effective dates carry the year`,
     path: 'demo&mine', viewports: ALL,
-    run: async ({ text, texts, expect, demoDay }) => {
+    run: async ({ page, text, expect, demoDay }) => {
       expect.includes(await text('.rail-block.status'), `${demoDay('2026-12-01')}`, 'effective on the rail');
-      expect.true((await texts('.modes .tab')).some((t) => t.includes(`effective ${demoDay('2027-01-01')}`)), 'scheduled tab date');
+      expect.true((await page.locator('.modes .tab').evaluateAll((n) => n.map((x) => x.title))).some((t) => t.includes(`live from ${demoDay('2027-01-01')}`)), 'scheduled tab date (8 Dec: in the tooltip)');
     },
   },
   {
@@ -587,10 +586,10 @@ module.exports = [
   },
   {
     name: `${R3}reader · a reader sees the change without approver controls`,
-    path: 'demo&reader', viewports: ALL,
+    path: 'demo&reader&change=1-3', viewports: ALL, // round 38: a reader lands on Current; a link still opens the change
     run: async ({ page, text, expect, demoDay }) => {
       expect.equal(await page.locator('.strip, .summary-line, .rail-block.quiet, .rail-block.review, .changed.focus, .verdict-actions').count(), 0, 'approver chrome');
-      expect.equal(await text('.doc-wrap > p.doc-note'), `Proposed · not in force · effective ${demoDay('2026-12-01')} if approved`, 'not in force line');
+      expect.equal(await text('.doc-wrap > p.doc-note'), `Proposed · not live yet · effective ${demoDay('2026-12-01')} if approved`, 'not in force line');
       expect.equal(await page.locator('.rail .label:text-is("Publish")').count(), 0, 'no Publish block until it can be pressed (round 31)');
       expect.equal(await page.locator('.rail button:has-text("Waiting on")').count(), 0, 'disabled publish button');
     },
@@ -600,7 +599,7 @@ module.exports = [
     path: 'demo&current&reader', viewports: ALL,
     run: async ({ page, text, expect, demoDay }) => {
       expect.equal(await text('.topbar-right p.small'), `You must read version 7 by ${demoDay('2027-05-01')}`, 'reader top bar line');
-      expect.equal(await page.locator('button:has-text("Propose your edits"), button:text-is("Edit the page"), button:text-is("Propose a change from it")').count(), 0, 'edit controls');
+      expect.equal(await page.locator('button:has-text("Propose your edits"), button:text-is("Propose a change"), button:text-is("Propose a change from it")').count(), 0, 'edit controls');
     },
   },
 
@@ -609,7 +608,7 @@ module.exports = [
     name: `${R4}auditor · version and receipt rows carry account ids`,
     path: 'demo&settings',
     run: async ({ download, expect }) => {
-      const { body } = await download('button:text-is("Download CSV")');
+      const { body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
       const receipt = rowsOf(body, 'receipt').find((r) => r.includes('Urgent tickets are answered within six hours.'));
       expect.match(receipt, /Lim Wei \(Legal, lim, \d{4}-\d{2}-\d{2}T09:00:00\.000Z\)/, 'receipt approved by');
       expect.includes(receipt, '"Sam Lee (sam)"', 'receipt published by');
@@ -618,17 +617,17 @@ module.exports = [
   },
   {
     name: `${R4}auditor · a period file drops undated rows and keeps the version in force`,
-    path: 'demo&settings',
+    path: 'demo&report',
     run: async ({ page, download, toast, expect }) => {
       await page.locator('label.range-field:has-text("From") input').fill('2026-10-01');
       await page.locator('label.range-field:has-text("To") input').fill('2026-10-31');
-      const { name, body } = await download('button:text-is("Download CSV")');
-      expect.equal(name, 'Service-fee-schedule-audit-register-2026-10-01-to-2026-10-31.csv', 'file name');
+      const { name, body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
+      expect.equal(name, 'audit-register-all-pages-2026-10-01-to-2026-10-31.csv', 'file name');
       expect.equal(rowsOf(body, 'version').length, 1, 'version in force row');
       expect.equal(rowsOf(body, 'review due').length, 0, 'undated review due rows');
       expect.equal(rowsOf(body, 'must read').length, 0, 'live must read rows outside the period');
       expect.equal(rowsOf(body, 'approval').length, 0, 'November approvals');
-      expect.match(await toast(), /^✓ Downloaded Service-fee-schedule-audit-register-2026-10-01-to-2026-10-31\.csv · \d+ rows · /, 'typed done line');
+      expect.match(await toast(), /^✓ Downloaded audit-register-all-pages-2026-10-01-to-2026-10-31\.csv · \d+ rows · /, 'typed done line');
     },
   },
   {
@@ -656,16 +655,16 @@ module.exports = [
     name: `${R4}auditor · late count in the left list is grey`,
     path: 'demo', viewports: ALL,
     run: async ({ page, expect }) => {
-      const late = page.locator('.nav-row:has-text("Leave policy") span:has-text("late")');
-      expect.equal(await late.innerText(), '2 late', 'late count');
-      expect.equal(await late.getAttribute('class'), 'small muted', 'late count class');
+      const late = page.locator('.nav-row:has-text("Leave policy") span:has-text("overdue")');
+      expect.includes(await late.innerText(), '2 overdue', 'late count');
+      expect.equal(await late.getAttribute('class'), 'small', 'late count class (grey, like the other counts)');
     },
   },
   {
     name: `${R4}auditor · register dates are labelled`,
-    path: 'demo&settings', viewports: ALL,
+    path: 'demo&report', viewports: ALL,
     run: async ({ texts, expect }) => {
-      expect.equal(JSON.stringify(await texts('.rail label.range-field')), JSON.stringify(['From', 'To']), 'range labels');
+      expect.equal(JSON.stringify(await texts('.rail-block.register label.range-field')), JSON.stringify(['From', 'To']), 'range labels');
     },
   },
   {
@@ -675,7 +674,7 @@ module.exports = [
       await mustReadBlock(page).locator('input[type=date]').fill('');
       await click('button:text-is("Change date")');
       expect.includes(await toast(), 'Due date cleared · no reminders', 'done line');
-      const { body } = await download('button:text-is("Download CSV")');
+      const { body } = await download('.rail-block.register button:text-is("Download the register (CSV)")');
       const lim = rowsOf(body, 'must read').find((r) => r.includes('"Lim Wei (lim)"'));
       expect.true(Boolean(lim) && lim.includes('"read"') && !lim.includes('on time'), `Lim Wei must read row: ${lim}`);
     },
@@ -684,7 +683,7 @@ module.exports = [
     name: `${R4}auditor · report CSV names approvers with account ids`,
     path: 'demo&report',
     run: async ({ download, expect }) => {
-      const { body } = await download('.report-controls button:text-is("Download CSV")');
+      const { body } = await download('.report-controls button:text-is("Download this list")');
       expect.includes(rowsOf(body, 'waiting').join('\n'), 'Lim Wei (Legal, lim)', 'waiting row person');
     },
   },
@@ -698,7 +697,7 @@ module.exports = [
       expect.includes(await toast(), 'Next for you · “Count public holidays in leave”', 'done line');
       await page.locator('.done-line .next-link').click(); await page.waitForTimeout(200);
       expect.equal(await text('.doc-title'), 'Leave policy', 'page');
-      expect.includes(await text('.modes .tab.on'), 'Count public holidays in leave', 'open tab');
+      expect.includes(await page.locator('.modes .tab.on').getAttribute('title'), 'Count public holidays in leave', 'open tab (8 Dec: full title in the tooltip)');
       expect.equal(await page.locator('.strip').count(), 1, 'strip on the next change');
     },
   },
@@ -746,14 +745,14 @@ module.exports = [
     path: 'demo&page=1&change=1-5', viewports: ALL,
     run: async ({ page, text, expect, demoDay }) => {
       expect.equal(await page.locator('.strip, .summary-line').count(), 0, 'strip and summary on a scheduled change');
-      expect.equal(await text('.doc-wrap > p.doc-note'), `Approved · in force from ${demoDay('2027-01-01')}`, 'state line');
+      expect.equal(await text('.doc-wrap > p.doc-note'), `Approved · live from ${demoDay('2027-01-01')}`, 'state line');
     },
   },
   {
     name: `${R4}cfo · Leave policy counts its open changes`,
     path: 'demo', viewports: ALL,
     run: async ({ text, expect }) => {
-      expect.includes(await text('.nav-row:has-text("Leave policy")'), '2 open', 'left list row');
+      expect.includes(await text('.nav-row:has-text("Leave policy")'), 'waiting on you · 2 overdue', 'left list row'); // round 38e: waiting on you replaces the in-review count
     },
   },
   {
@@ -811,7 +810,7 @@ module.exports = [
     name: `${R4}owner · report toggle and export read apart`,
     path: 'demo&report', viewports: ALL,
     run: async ({ texts, expect }) => {
-      expect.equal(JSON.stringify(await texts('.report-controls button')), JSON.stringify(['Show everyone · 3', 'Download CSV', 'Usual approvers ›']), 'controls');
+      expect.equal(JSON.stringify(await texts('.report-controls button')), JSON.stringify(['Show everyone · 3', 'Download this list', 'Usual approvers ›']), 'controls');
     },
   },
   {
@@ -839,7 +838,7 @@ module.exports = [
     path: 'demo&settings&overdue', viewports: ALL,
     run: async ({ page, base, text, expect, demoDay }) => {
       const line = mustReadBlock(page).locator('p.error:not(.small)');
-      expect.equal(await line.innerText(), 'Overdue · 3 still to read', 'owner overdue line (round 12: the date is in the top bar)');
+      expect.equal(await line.innerText(), `Overdue since ${demoDay('2026-11-01')} · 3 still to read`, 'owner overdue line (round 38c: settings has no top bar date, so the date is here)');
       await page.goto(`${base}?demo&current&overdue`); await page.waitForTimeout(300);
       expect.equal(await text('.topbar-right p.warn-text'), `Version 7 · overdue since ${demoDay('2026-11-01')}`, 'top bar line');
     },
@@ -948,13 +947,14 @@ module.exports = [
     },
   },
   {
-    name: `${R4}reader · overdue reads overdue, red stays with the owner`,
+    name: `${R4}reader · overdue reads overdue, no count for a reader`,
     path: 'demo&current&reader&overdue', viewports: ALL,
     run: async ({ page, base, text, expect, demoDay }) => {
       expect.equal(await text('.topbar-right p.warn-text'), `Version 7 · overdue since ${demoDay('2026-11-01')}`, 'top bar line');
       await page.goto(`${base}?demo&settings&reader&overdue`); await page.waitForTimeout(300);
       expect.equal(await mustReadBlock(page).locator('p.error:not(.small)').count(), 0, 'red lines for a reader');
-      expect.equal(await mustReadBlock(page).locator('p.small.muted:has-text("Overdue")').innerText(), 'Overdue · 3 still to read', 'grey overdue line (round 12: the date is in the top bar)');
+      // Round 38 P3: the reader sees only their own line, never the others' count.
+      expect.equal(await mustReadBlock(page).locator('p:has-text("still to read")').count(), 0, 'no count for a reader');
     },
   },
 ];

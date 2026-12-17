@@ -1,7 +1,7 @@
 // Round 9: the receipts-batch bugs, the five long-open findings, the new asks and one switch reason per persona.
 const col = (line, k) => line.split('","')[k];
-const pack = async ({ download }) => (await download('.rail button:has-text("Download evidence pack")')).body.split('\n');
-const register = async ({ download }) => (await download('.rail button:has-text("Download CSV")')).body.split('\n');
+const pack = async ({ download }) => (await download('.rail-block.register button:has-text("Download evidence pack")')).body.split('\n');
+const register = async ({ download }) => (await download('.rail-block.register button:has-text("Download the register (CSV)")')).body.split('\n');
 // RFC 6238 from the secret the setup screen shows; offset in 30-second steps from now.
 const code = (secret, offset) => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = '', out = []; for (const ch of secret) bits += A.indexOf(ch).toString(2).padStart(5, '0'); for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2)); const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + offset)); const h = require('crypto').createHmac('sha1', Buffer.from(out)).update(msg).digest(); const o = h[19] & 15; return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0'); };
 const tickLast = async (page) => { await page.locator('#change-1 .verdict-ok').click(); await page.waitForTimeout(150); };
@@ -11,8 +11,8 @@ module.exports = [
   // ---- B · round-9 bugs
   { name: 'round 9 · B3 · Rashid · edited receipts warn even with an outside version', path: 'demo&current&receiptsedited&outside', run: async ({ text, expect }) => {
     const box = (await text('.rail .integrity')).toLowerCase();
-    expect.includes(box, 'receipts on the page edited', 'receipts warning'); expect.includes(box, '1 differ', 'count');
-    expect.includes(box, 'published without approval', 'outside warning'); expect.includes(box, 'version 6', 'outside version');
+    expect.includes(box, '1 approval note on the page was edited outside the app', 'receipts warning, with its count');
+    expect.includes(box, 'published in confluence without approval', 'outside warning'); expect.includes(box, 'version 6', 'outside version');
   } },
   { name: 'round 9 · B4 · Rashid · a page with no receipts reads no receipts yet', path: 'demo&settings', run: async (h) => {
     const row = (await pack(h)).find((l) => l.startsWith('"receipts property","Travel policy"'));
@@ -52,7 +52,7 @@ module.exports = [
     expect.includes(await toast(), 'reason kept', 'toast');
     expect.includes(await page.locator('.doc-wrap .doc-note').last().innerText(), 'Budget moved to Q2', 'change note');
     await click('.topbar .tab:has-text("Page settings")');
-    const row = (await download('.rail button:has-text("Download CSV")')).body.split('\n').find((l) => l.startsWith('"withdrawn"'));
+    const row = (await download('.rail-block.register button:has-text("Download the register (CSV)")')).body.split('\n').find((l) => l.startsWith('"withdrawn"'));
     expect.equal(col(row, 6), 'Budget moved to Q2', 'why column');
   } },
   { name: 'round 9 · C9 · Grace · cancel asks why and the pack keeps it', path: 'demo&change=1-5', run: async ({ page, click, download, expect }) => {
@@ -62,14 +62,14 @@ module.exports = [
     await page.locator('.rail .reason-input').first().fill('Legal wants a January date'); await yes.click(); await page.waitForTimeout(150);
     expect.includes(await page.locator('.rail').innerText(), 'Legal wants a January date', 'change record');
     await click('.topbar .tab:has-text("Page settings")');
-    const row = (await download('.rail button:has-text("Download evidence pack")')).body.split('\n').find((l) => l.startsWith('"publish cancelled"'));
+    const row = (await download('.rail-block.register button:has-text("Download evidence pack")')).body.split('\n').find((l) => l.startsWith('"publish cancelled"'));
     expect.includes(row, 'Legal wants a January date', 'pack row');
   } },
   { name: 'round 9 · C10 · Grace · Must read per reader, due date and list changed', path: 'demo&settings', run: async ({ text, texts, expect, demoDay }) => {
     const readers = await texts('.rail .readers li');
     expect.true(readers.some((r) => r.startsWith('Lim Wei · read on time')), `Lim on time: ${readers.join(' | ')}`);
     expect.true(readers.some((r) => r.startsWith('Sam Lee · not read · last read v6')), `Sam: ${readers.join(' | ')}`);
-    expect.includes(await text('.rail .due-line'), 'Due date set by Dana Ong', 'due line (round 12: the date is in the top bar)');
+    expect.includes(await text('.rail .due-line'), `Due ${demoDay('2027-05-01')} · set by Dana Ong`, 'due line (round 38c: settings has no top bar date, so the date is here)');
     expect.equal(await text('.rail .list-changed'), `List changed ${demoDay('2026-10-20')} by Dana Ong · removed Farah Lim`, 'list changed');
   } },
   { name: 'round 9 · C10 · overdue reader reads late or overdue', path: 'demo&settings&overdue', run: async ({ texts, expect }) => {
@@ -81,9 +81,9 @@ module.exports = [
     expect.includes(body, 'Version: 1 of the wording (current is 2)', 'copy'); expect.excludes(body, 'Revision:', 'copy');
   } },
   // ---- D · new asks
-  { name: 'round 9 · D12 · Rashid · dated pack has no undated rows', path: 'demo&settings', run: async ({ page, download, expect, demoIso }) => {
-    await page.locator('.rail input[title="From"]').fill(demoIso('2026-07-01')); await page.locator('.rail input[title="To"]').fill(demoIso('2026-09-30'));
-    const lines = (await download('.rail button:has-text("Download evidence pack")')).body.split('\n').slice(2);
+  { name: 'round 9 · D12 · Rashid · dated pack has no undated rows', path: 'demo&report', run: async ({ page, download, expect, demoIso }) => {
+    await page.locator('.rail-block.register input[title="From"]').fill(demoIso('2026-07-01')); await page.locator('.rail-block.register input[title="To"]').fill(demoIso('2026-09-30'));
+    const lines = (await download('.rail-block.register button:has-text("Download evidence pack")')).body.split('\n').slice(2);
     const undated = lines.filter((l) => !l.startsWith('"version"') && col(l, 17) === '');
     expect.equal(undated.length, 0, `undated rows: ${undated.map((l) => l.slice(0, 60)).join(' | ')}`);
     expect.equal(lines.filter((l) => l.startsWith('"page version"')).map((l) => col(l, 2)).join(','), '7', 'only v7 is dated in Q3');
@@ -150,16 +150,16 @@ module.exports = [
   } },
   { name: 'round 9 · E20a · Rashid · control ID on every register row', path: 'demo&settings', run: async ({ page, click, download, expect }) => {
     await page.locator('.rail .control-input').fill('CC5.3'); await click('.rail .control-field + button:has-text("Save")');
-    const lines = (await download('.rail button:has-text("Download CSV")')).body.split('\n');
+    const lines = (await download('.rail-block.register button:has-text("Download the register (CSV)")')).body.split('\n');
     expect.equal(lines[0].split(',').pop(), '"control"', 'header');
-    expect.true(lines.slice(1).every((l) => l.endsWith('"CC5.3"')), 'every row');
+    expect.true(lines.slice(1).filter((l) => l.includes('"Service fee schedule"')).every((l) => l.endsWith('"CC5.3"')), 'every row of this page'); // round 38: the CSV holds every page
   } },
   { name: 'round 9 · E20b · Rashid · pack cover says the chain verified', path: 'demo&settings', run: async (h) => {
     const cover = (await pack(h))[0];
     h.expect.match(cover, /chain verified · \d+ records/, 'cover');
   } },
   { name: 'round 9 · E20b · a broken chain is shown on the rail and the cover', path: 'demo&settings&chainbreak', run: async (h) => {
-    h.expect.includes((await h.text('.rail .integrity')).toLowerCase(), 'audit chain broken', 'rail');
+    h.expect.includes((await h.text('.rail .integrity')).toLowerCase(), 'audit record is broken', 'rail');
     h.expect.includes((await pack(h))[0], 'chain BROKEN: Service fee schedule at record 3', 'cover');
   } },
   { name: 'round 9 · E20c · Rashid · Must read against a group stays a group', path: 'demo&settings', run: async ({ page, toast, text, texts, expect }) => {

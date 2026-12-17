@@ -2,7 +2,7 @@
 // on a schedule. The board's "Download evidence pack" stays the full register; this is the quarter's events per page.
 import { createHash } from 'node:crypto';
 import { encode } from './storage-text.js';
-import { changeEvents, selfApproved } from './proposals.js';
+import { AUDIT_RECORD_LINE, changeEvents, selfApproved } from './proposals.js';
 
 export const PACK_HEAD = ['type', 'page', 'version', 'proposal', 'title', 'detail', 'person', 'at', 'state', 'control'];
 
@@ -46,6 +46,7 @@ function pageRows({ title, receipts = [], proposals = [], snapshots = [], audien
   }
   // Must read as of each due date: the frozen verdict per person, dated by the due date.
   for (const s of snapshots) for (const x of s.people) rows.push(['must read at due date', title, String(s.version), '', '', `due ${s.dueDate}`, `${x.name} · ${x.accountId}`, s.dueDate, x.state]);
+  for (const s of snapshots.filter((x) => AUDIT_RECORD_LINE[x.auditRecord])) rows.push(['must read result', title, String(s.version), '', '', `due ${s.dueDate} · ${AUDIT_RECORD_LINE[s.auditRecord]}`, '', s.dueDate, s.auditRecord]);
   for (const e of audienceLog) rows.push(['must read changed', title, '', '', '', [e.added?.length ? `added ${e.added.join(', ')}` : '', e.removed?.length ? `removed ${e.removed.join(', ')}` : '', e.dueDate ? `due date ${e.dueDate}` : ''].filter(Boolean).join(' · '), `${e.by} · ${e.byId}`, e.at, '']);
   for (const o of outside) rows.push(['outside', title, String(o.version), '', o.message ?? '', 'published without approval', o.by && o.byId && o.by !== o.byId ? `${o.by} · ${o.byId}` : o.byId ?? '', o.at, 'in history']);
   return rows;

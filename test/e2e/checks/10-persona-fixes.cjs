@@ -78,7 +78,7 @@ module.exports = [
     path: 'demo&sentence',
     run: async ({ text, expect }) => {
       expect.excludes(await text('#receipt-card'), 'Read this wording', 'no per-sentence read count (round 31: reads are per version)');
-      expect.includes(await text('.rail'), 'Read version 7: 1 · older version: Sam Lee (v6), Dana Ong (v6)', 'version counter');
+      expect.includes(await text('.rail'), '1 person has read version 7', 'version counter');
     },
   },
   {
@@ -152,7 +152,7 @@ module.exports = [
     path: 'demo&current',
     run: async ({ page, expect, demoDay }) => {
       const first = (await page.locator('.rail > *').first().innerText()).replace(/\s+/g, ' ');
-      expect.match(first, /^Version 7 is in force/i, 'first rail block');
+      expect.match(first, /^Version 7 is live/i, 'first rail block');
       expect.includes(first, `Legal (Lim Wei) · ${demoDay('2026-09-27')}, CFO (Mei Tan) · ${demoDay('2026-09-28')}`, 'approvers with roles and dates');
       expect.includes(first, `${demoDay('2026-10-01')}`, 'effective date');
     },
@@ -161,7 +161,7 @@ module.exports = [
     name: 'fixes · round 1 · auditor · CSV carries version, approval and suggestion rows',
     path: 'demo&settings&mine',
     run: async ({ download, expect }) => {
-      const { body } = await download('button:has-text("Download CSV")');
+      const { body } = await download('.rail-block.register button:has-text("Download the register (CSV)")');
       const types = new Set(csvRows(body).slice(1).map((r) => r[0]));
       for (const t of ['version', 'approval', 'suggestion']) expect.true(types.has(t), `row type ${t} in ${[...types].join(', ')}`);
     },
@@ -180,7 +180,7 @@ module.exports = [
     path: 'demo&current',
     run: async ({ page, text, expect }) => {
       await sentence(page, 'This schedule sets the fees clients pay').click(); await page.waitForTimeout(150);
-      expect.includes(await text('#receipt-card'), 'Written before tracking · version 7', 'record card');
+      expect.includes(await text('#receipt-card'), 'No approval on record · from before version 7', 'record card');
     },
   },
   {
@@ -252,10 +252,10 @@ module.exports = [
     name: 'fixes · round 2 · owner · left list recounts after an action',
     path: 'demo&page=1&change=1-5',
     run: async ({ page, text, expect, demoDay }) => {
-      expect.includes(await text('.nav-row:has-text("Service fee schedule")'), '1 open · 2 queued', 'before');
+      expect.includes(await text('.nav-row:has-text("Service fee schedule")'), 'waiting on you · 2 scheduled', 'before'); // round 38e: waiting on you replaces the in-review count
       await button(page, `Cancel the ${demoDay('2027-01-01')} publish`).click();
       await page.locator('.reason-input:visible').first().fill('Date moved'); await button(page, 'Yes, cancel').click(); await page.waitForTimeout(200);
-      expect.includes(await text('.nav-row:has-text("Service fee schedule")'), '2 open · 1 queued', 'after cancel');
+      expect.includes(await text('.nav-row:has-text("Service fee schedule")'), 'waiting on you · 1 scheduled', 'after cancel');
     },
   },
   {
@@ -263,7 +263,7 @@ module.exports = [
     path: 'demo',
     run: async ({ page, text, expect, demoDay }) => {
       await sentence(page, 'The support fee is RM 60 per seat a month').click(); await page.waitForTimeout(150);
-      expect.includes(await text('#receipt-card'), `Proposed in “Raise the support fee and require purchase orders” · not in force · effective ${demoDay('2026-12-01')} if approved`, 'record card');
+      expect.includes(await text('#receipt-card'), `Proposed in “Raise the support fee and require purchase orders” · not live yet · effective ${demoDay('2026-12-01')} if approved`, 'record card');
       await button(page, 'Ask about this sentence').click(); await page.waitForTimeout(150);
       expect.equal(await page.locator('#receipt-card textarea').count(), 1, 'ask form open');
       await sentence(page, 'Invoices are payable within 30 days.').click(); await page.waitForTimeout(150);
@@ -283,13 +283,13 @@ module.exports = [
     },
   },
   {
-    name: 'fixes · round 2 · auditor · CSV has at and state, read sentence rows, publisher',
+    name: 'fixes · round 2 · auditor · CSV has at and state, no read sentence rows, publisher',
     path: 'demo&settings',
     run: async ({ download, expect }) => {
-      const rows = csvRows((await download('button:has-text("Download CSV")')).body);
+      const rows = csvRows((await download('.rail-block.register button:has-text("Download the register (CSV)")')).body);
       const head = rows[0];
       for (const col of ['at', 'state', 'published by']) expect.true(head.includes(col), `column ${col} in ${head.join(',')}`);
-      expect.true(rows.some((r) => r[0] === 'read sentence'), 'read sentence rows');
+      expect.true(!rows.some((r) => r[0] === 'read sentence'), 'no read sentence rows: nothing writes them');
       const version = rows.find((r) => r[0] === 'version');
       expect.match(version[head.indexOf('published by')], /\S/, 'publisher on the version row');
     },
@@ -298,7 +298,7 @@ module.exports = [
     name: 'fixes · round 2 · auditor · dates carry the year, a past date warns',
     path: 'demo&propose=3',
     run: async ({ page, text, expect, demoDay }) => {
-      expect.includes(await text('.topbar'), `effective ${demoDay('2027-02-01')}`, 'top bar date');
+      expect.true((await page.locator('.modes .tab').evaluateAll((n) => n.map((x) => x.title))).some((t) => t.includes(`live from ${demoDay('2027-02-01')}`)), 'top bar date (8 Dec: in the tab tooltip)');
       await page.locator('.rail input[type=date]').first().fill('2020-01-01'); await page.waitForTimeout(150);
       expect.includes(await text('.rail'), '1 Jan 2020 is past · it publishes as soon as everyone approves', 'step 3');
     },
@@ -364,11 +364,11 @@ module.exports = [
     name: 'fixes · round 3 · auditor · Must read is edited by page editors only, and logged',
     path: 'demo&settings&reader',
     run: async ({ page, base, text, expect, download }) => {
-      const block = page.locator('.rail-block', { hasText: /Must read · 4/i }).first();
+      const block = page.locator('.rail-block:has(p.label:text-is("Must read"))').first();
       expect.includes((await block.innerText()).replace(/\s+/g, ' '), 'Set by whoever can edit this page', 'reader Must read');
       expect.equal(await block.locator('input, button').count(), 0, 'reader controls');
       await page.goto(`${base}?demo&settings`); await page.waitForTimeout(300);
-      const rows = csvRows((await download('button:has-text("Download CSV")')).body);
+      const rows = csvRows((await download('.rail-block.register button:has-text("Download the register (CSV)")')).body);
       expect.atLeast(rows.filter((r) => r[0] === 'must read changed').length, 1, 'must read changed rows');
     },
   },
@@ -457,12 +457,12 @@ module.exports = [
     name: 'fixes · round 3 · auditor · register ties rows to a change and a wording',
     path: 'demo&settings',
     run: async ({ page, toast, download, expect }) => {
-      const rows = csvRows((await download('button:has-text("Download CSV")')).body);
+      const rows = csvRows((await download('.rail-block.register button:has-text("Download the register (CSV)")')).body);
       expect.equal(rows[0].length, 21, 'columns (round 9 adds control)');
       for (const col of ['proposal', 'wording']) expect.true(rows[0].includes(col), `column ${col}`);
       const approval = rows.find((r) => r[0] === 'approval');
       expect.match(approval.join(','), /\((Legal|HR|CFO), (lim|dana|mei)\)/, 'account id on approval row');
-      await download('button:has-text("All pages · 3")');
+      await download('.rail-block.register button:has-text("Download the register (CSV)")');
       expect.match(await toast(), /^✓ Downloaded .*\.csv · \d+ rows/, 'all pages done line');
     },
   },
@@ -486,7 +486,7 @@ module.exports = [
     run: async ({ page, text, expect, demoDay }) => {
       expect.equal(await page.getByRole('button', { name: 'Remind' }).count(), 1, 'Remind on the sent row only (round 31: none on rows waiting on you)');
       expect.true(await button(page, 'Show everyone · 3').isVisible(), 'mine toggle');
-      expect.true(await button(page, 'Download CSV').isVisible(), 'CSV');
+      expect.true(await button(page, 'Download this list').isVisible(), 'CSV');
       const body = await text('main, .board');
       expect.includes(body, 'Publishes soon · 2', 'calendar heading');
       expect.includes(body, `“Answer disputed invoices within 10 days” · Sam Lee ${demoDay('2027-01-01')}`, 'calendar row');
@@ -496,7 +496,7 @@ module.exports = [
     name: 'fixes · round 3 · polish · and-lists on the publish line and the popup',
     path: 'demo&mine',
     run: async ({ page, base, text, expect }) => {
-      expect.true((await page.locator('.modes .tab').allInnerTexts()).some((t) => t.includes('waiting on Legal and HR')), 'tab line (round 31: the Publish block waits until it can be pressed)');
+      expect.true((await page.locator('.modes .tab').evaluateAll((n) => n.map((x) => x.title))).some((t) => t.includes('waiting on Legal and HR')), 'tab line (round 31: the Publish block waits until it can be pressed)');
       await page.goto(`${base}?demo&view=popup`); await page.waitForTimeout(300);
       const lines = (await page.evaluate(() => document.body.innerText)).split('\n').map((l) => l.trim());
       expect.true(lines.includes('Waiting on HR · “Raise the support fee and require purchase orders”'), `popup lines ${JSON.stringify(lines)}`);
@@ -507,9 +507,9 @@ module.exports = [
   {
     name: 'fixes · stickiness · P1 · a link opens the board on that page and change',
     path: 'demo&page=2&change=2-1',
-    run: async ({ text, expect }) => {
+    run: async ({ page, text, expect }) => {
       expect.includes(await text('.nav-row.on'), 'Leave policy', 'page');
-      expect.includes(await text('.topbar .tab.on'), 'Count public holidays in leave', 'change');
+      expect.includes(await page.locator('.topbar .tab.on').getAttribute('title'), 'Count public holidays in leave', 'change (8 Dec: full title in the tooltip)');
     },
   },
   {
@@ -551,7 +551,7 @@ module.exports = [
     name: 'fixes · stickiness · P11 · report opens on Mine when rows wait on you',
     path: 'demo&report',
     run: async ({ page, text, expect }) => {
-      expect.equal(await text('h1.title'), 'Waiting on you · 2', 'report title');
+      expect.equal(await text('h1.title'), 'All open changes · 3', 'report title (round 38: one title, as the nav row)');
       expect.true(await button(page, 'Show everyone · 3').isVisible(), 'toggle offers everyone');
     },
   },
@@ -574,7 +574,7 @@ module.exports = [
       await page.locator('#change-0').getByRole('button', { name: 'Send', exact: true }).click(); await page.waitForTimeout(200);
       const block = (await myApproval(page).innerText()).replace(/\s+/g, ' ');
       expect.match(block, /Sentence 1 Not this: RM 60 is too steep/i, 'note listed');
-      expect.includes(block, 'Tick 1 more sentence', 'still one to go');
+      expect.includes(block, 'Review the next sentence · 1 left', 'still one to go');
     },
   },
   {
@@ -610,12 +610,12 @@ module.exports = [
   },
   {
     name: 'fixes · stickiness · P18 · register date range and a typed done line',
-    path: 'demo&settings',
+    path: 'demo&report',
     run: async ({ page, toast, download, expect }) => {
-      const all = await download('button:has-text("Download CSV")');
+      const all = await download('.rail-block.register button:has-text("Download the register (CSV)")');
       expect.match(await toast(), /^✓ Downloaded .*-all-time\.csv · \d+ rows · \d+ [a-z ]+ · \d+ [a-z ]+ · \d+ [a-z ]+$/, 'typed done line');
       await page.locator('label.range-field', { hasText: 'From' }).locator('input').fill('2026-11-01'); await page.waitForTimeout(150);
-      const cut = await download('button:has-text("Download CSV")');
+      const cut = await download('.rail-block.register button:has-text("Download the register (CSV)")');
       expect.includes(cut.name, '2026-11-01-to-today', 'range file name');
       expect.atMost(csvRows(cut.body).length, csvRows(all.body).length, 'range cuts rows');
     },
@@ -624,7 +624,7 @@ module.exports = [
     name: 'fixes · stickiness · P19 · no revision or merge in the CSV',
     path: 'demo&settings',
     run: async ({ download, text, expect }) => {
-      const { body } = await download('button:has-text("Download CSV")');
+      const { body } = await download('.rail-block.register button:has-text("Download the register (CSV)")');
       const word = body.match(/\b(merge|merged|revision|revisions|rebase)\b/i);
       expect.equal(word ? word[0] : null, null, 'banned word in the CSV');
     },

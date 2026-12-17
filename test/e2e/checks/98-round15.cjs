@@ -24,6 +24,7 @@ module.exports.push(
 );
 module.exports.push(
   { name: 'round 15 · D1 · the version box reverts the version in force, with a reason, through approvers', path: 'demo&current', viewports: ['1280', '390'], run: async ({ page, click, text, toast, expect }) => {
+    await click('.version-details > summary');
     await click('.acks summary:has-text("Revert version 7")');
     expect.includes(await text('.acks .revert'), 'Nothing changes on the page until they do', 'what happens');
     await click('.acks button:has-text("Send revert for approval")');

@@ -1,20 +1,20 @@
 // Round 11 · live findings on the development site, 2026-11-21.
 const lines = (page, sel) => page.locator(sel).first().evaluate((node) => { const r = document.createRange(); r.selectNodeContents(node); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; });
 module.exports = [
-  { name: 'round 11 · 1 · a verified chain says so, with its count, in the register block', path: 'demo&current', run: async ({ text, expect }) => {
-    // Round 12: said once on Current, in the version box at the rail top; the register block keeps a break only.
+  { name: 'round 11 · 1 · a verified chain says so, with its count, in the register block', path: 'demo&current', run: async ({ page, text, expect }) => {
+    await page.locator('.version-details > summary').click(); await page.waitForTimeout(100); // Round 12: said once on Current, in the version box at the rail top; the register block keeps a break only.
     expect.match(await text('.rail .chain-line'), /Audit chain verified · \d+ records/, 'version box');
   } },
   { name: 'round 11 · 1 · the Audit register link opens the register block in sight', path: 'demo&chainbreak', viewports: ['1280', '390'], run: async ({ page, click, text, expect }) => {
-    await click('.rail .integrity button:has-text("Audit register")'); await page.waitForTimeout(150);
-    expect.equal(await text('.modes .tab.on'), 'Page settings', 'on Page settings (round 31: the register lives there)');
+    await click('.rail .integrity button.link'); // "See it" for one fact, "Review them" for more await page.waitForTimeout(150);
+    expect.match(await text('h1.title'), /^Audit register$/, 'on the register view (round 38d: the register leads)');
     const seen = await page.evaluate(() => { const b = document.querySelector('.rail-block.register').getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: innerHeight, focused: document.activeElement?.classList.contains('register') ?? false }; });
     expect.true(seen.top >= 0 && seen.top < seen.h, `register block in the viewport ${JSON.stringify(seen)}`);
     expect.true(seen.focused, 'register block has focus');
     expect.includes(await text('.rail-block.register'), 'Audit chain broken at record 3', 'the break is named there too');
   } },
   { name: 'round 11 · 1 · a register download is confirmed where the button is', path: 'demo&settings', run: async ({ download, text, expect }) => {
-    const { name } = await download('.rail-block.register button:has-text("Download CSV")');
+    const { name } = await download('.rail-block.register button:has-text("Download the register (CSV)")');
     expect.includes(await text('.rail-block.register .ok'), `Downloaded ${name}`, 'inline confirmation');
   } },
   { name: 'round 11 · 3 · a Must read reader confirms in the popup\'s first row', path: 'demo&view=popup', viewports: ['1280', '390'], run: async ({ page, click, text, expect }) => {
@@ -26,11 +26,11 @@ module.exports = [
     expect.match(await text('p.small.ok'), /^✓ You read version 7 on /, 'read');
     expect.equal(await page.locator('.popup-row button:has-text("I’ve read")').count(), 0, 'button gone once read');
   } },
-  { name: 'round 11 · 3 · the "to read" status line opens the page to read on its Current tab', path: 'demo&reader', viewports: ['1280', '390'], run: async ({ page, click, text, expect }) => {
-    expect.match(await text('.status-line a.status-read'), /^2 policies to read/, 'link text');
-    await click('.status-line a.status-read'); await page.waitForTimeout(150);
-    expect.equal(await text('.modes .tab.on'), 'Current', 'Current tab');
-    expect.includes(await page.locator('.topbar .label').textContent(), 'Travel policy', 'soonest-due page');
+  { name: 'round 11 · 3 · the "to read" status line opens the page to read on its Current tab', path: 'demo&report&reader', viewports: ['1280', '390'], run: async ({ page, click, text, expect }) => {
+    expect.match(await text('.status-line .status-main'), /^2 policies to read/, 'status text');
+    await click('.status-line .status-read'); await page.waitForTimeout(150);
+    expect.true(await page.locator('section.acks').isVisible(), 'Current (a reader has no tabs, round 38)');
+    expect.equal(await text('.doc-title'), 'Travel policy', 'soonest-due page');
   } },
   { name: 'round 11 · 4 · the Must read line never sits under Propose your edits', path: 'demo&current', viewports: ['1280', '768', '390'], run: async ({ page, expect }) => {
     const r = await page.evaluate(() => { const p = document.querySelector('.topbar-right p.small'), btn = document.querySelector('.topbar-right button')?.getBoundingClientRect(); if (!p || !btn) return {}; const range = document.createRange(); range.selectNodeContents(p); const t = [...range.getClientRects()]; return { line: { l: Math.min(...t.map((x) => x.left)), r: Math.max(...t.map((x) => x.right)), t: Math.min(...t.map((x) => x.top)), b: Math.max(...t.map((x) => x.bottom)) }, btn: { l: btn.left, r: btn.right, t: btn.top, b: btn.bottom } }; }); // the text itself, not its box: the text overflowed a shrunken box
