@@ -128,6 +128,7 @@ permissions:
   scopes:
     - read:confluence-user
     - read:content-details:confluence
+    - read:content.permission:confluence
     - read:page:confluence
     - write:page:confluence
     - delete:page:confluence

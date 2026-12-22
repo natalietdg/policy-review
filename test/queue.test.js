@@ -77,8 +77,10 @@ describe('clashes', () => {
 const store = new Map();
 const page = { id: '1', title: 'Expense policy', version: 1, storage: PAGE_V1 };
 const writes = [];
+const editors = new Set(['sam']); // who the fake Confluence lets edit page 1
 const client = {
   requestConfluence: async (path, opts = {}) => {
+    if (/\/permission\/check$/.test(path)) { const { subject } = JSON.parse(opts.body); return { ok: true, status: 200, json: async () => ({ hasPermission: editors.has(subject.identifier) }) }; }
     const m = /\/wiki\/api\/v2\/pages\/(\d+)(\?|$)/.exec(path);
     if (m && !opts.method) return { ok: true, status: 200, json: async () => ({ id: page.id, title: page.title, version: { number: page.version }, body: { storage: { value: page.storage } }, status: 'current' }) };
     if (m && opts.method === 'PUT') { const body = JSON.parse(opts.body); page.version = body.version.number; page.storage = body.body.value; writes.push(body); return { ok: true, status: 200, json: async () => ({ version: { number: page.version } }) }; }
@@ -97,6 +99,17 @@ vi.mock('@forge/api', () => ({
 }));
 
 describe('publishDue', () => {
+  it('does not publish for someone who lost edit permission after scheduling, and says why', async () => {
+    const { publishDue } = await import('../src/index.js');
+    page.version = 1; page.storage = PAGE_V1; writes.length = 0; editors.clear();
+    const a = scheduled(make('1-1', 'Alpha one.', 'Alpha changed.', '2020-01-01'), '2020-01-01', '2019-12-01T00:00:00.000Z');
+    store.set('proposals:1', [a]);
+    store.set('scheduled:merges', [{ pageId: '1', proposalId: a.id }]);
+    await publishDue();
+    expect(writes).toEqual([]);
+    expect(store.get('proposals:1')[0].scheduled.error).toMatch(/no longer has edit permission/);
+    editors.add('sam'); store.clear();
+  });
   it('publishes two due items on one page in queue order, re-basing the second onto the first, and stops a clashing third', async () => {
     const { publishDue } = await import('../src/index.js');
     const a = scheduled(make('1-1', 'Alpha one.', 'Alpha changed.', '2020-01-01'), '2020-01-01', '2019-12-01T00:00:00.000Z');

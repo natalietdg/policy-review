@@ -9,6 +9,7 @@ import api, { route, storage, startsWith } from '@forge/api';
 import { applyChanges, blocksOf, diffBlocks, encode, issueKeysOn } from './storage-text.js';
 import { approve, object, withdrawObjection, blame, inForce, isOpen, isQueued, isStale, newProposal, outsideVersions, queueFor, rebaseClean, receiptsFor, reviewState, revise, withClashes, withdraw } from './proposals.js';
 import { SAMPLE_PAGE } from './sample.js';
+import { userCan } from './permissions.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
@@ -422,6 +423,8 @@ resolver.define('merge', async ({ payload }) => update(payload.pageId, payload.p
   if (conflicts.length) return { error: movedError(stored, page, conflicts), conflicts };
   const tz = Number(payload.tzOffsetMinutes) || 0;
   if (p.effectiveDate && p.effectiveDate > today(tz)) {
+    // The write happens later as the app, so check now that this person could make it themselves.
+    if (!(await userCan(api.asApp(), p.pageId, me.accountId, 'update'))) return { error: 'You need edit permission on this page to schedule its publish.' };
     const at = new Date().toISOString();
     const queue = await readList(SCHEDULED);
     await storage.set(SCHEDULED, [...queue.filter((q) => q.proposalId !== p.id), { pageId: p.pageId, proposalId: p.id }]);
@@ -486,8 +489,12 @@ export async function publishDue() {
       if (stored.scheduled.at > today(stored.scheduled.tzOffsetMinutes ?? 0)) { remaining.push({ pageId, proposalId }); continue; }
       const page = await readPage(pageId, api.asApp());
       const { proposal: p, conflicts } = rebaseClean(stored, page);
+      // Permissions can change between scheduling and the effective date: the app writes only if the scheduler still could.
+      const allowed = conflicts.length ? true : await userCan(api.asApp(), pageId, stored.scheduled.byId, 'update');
       const result = conflicts.length
         ? { error: `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this proposal changes ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
+        : !allowed
+        ? { error: `${p.scheduled.by} no longer has edit permission on this page, so it was not published on their behalf.` }
         : await writeMerge(p, page, { displayName: `${p.scheduled.by} (on the effective date)`, accountId: p.scheduled.byId }, api.asApp());
       if (result.error) {
         await postComment(pageId, `<p>${mention(p.scheduled.byId)} the scheduled publish of “${encode(p.title)}” did not run: ${encode(result.error)}</p>`, api.asApp());
@@ -561,6 +568,7 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   if (!p) return { error: 'That proposal no longer exists.' };
   const reviewer = p.reviewers.find((r) => r.accountId === person.accountId);
   if (!reviewer) return { error: `Only a named reviewer can approve. Reviewers: ${names(p.reviewers)}.` };
+  if (!(await userCan(api.asApp(), pageId, person.accountId, 'read'))) return { error: 'You no longer have access to this page, so your approval was not recorded.' };
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
   if (revision !== p.revision) {
     const board = await homeUrl();
