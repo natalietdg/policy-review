@@ -77,13 +77,14 @@ describe('clashes', () => {
 const store = new Map();
 const page = { id: '1', title: 'Expense policy', version: 1, storage: PAGE_V1 };
 const writes = [];
+const editors = new Set(['sam']);
 const client = {
   requestConfluence: async (path, opts = {}) => {
     const m = /\/wiki\/api\/v2\/pages\/(\d+)(\?|$)/.exec(path);
     if (m && !opts.method) return { ok: true, status: 200, json: async () => ({ id: page.id, title: page.title, version: { number: page.version }, body: { storage: { value: page.storage } }, status: 'current' }) };
     if (m && opts.method === 'PUT') { const body = JSON.parse(opts.body); page.version = body.version.number; page.storage = body.body.value; writes.push(body); return { ok: true, status: 200, json: async () => ({ version: { number: page.version } }) }; }
     if (/\/properties/.test(path) && !opts.method) return { ok: true, status: 200, json: async () => ({ results: [] }) };
-    if (/\/permission\/check/.test(path)) return { ok: true, status: 200, json: async () => ({ hasPermission: true }) }; // Sam can still edit
+    if (/\/permission\/check/.test(path)) return { ok: true, status: 200, json: async () => ({ hasPermission: editors.has(JSON.parse(opts.body).subject.identifier) }) }; // editors: who can still edit
     return { ok: true, status: 200, json: async () => ({}) };
   },
   requestJira: async () => ({ ok: true, status: 200, json: async () => ({ value: { flags: [] } }) }),
@@ -120,5 +121,18 @@ describe('publishDue', () => {
     expect(after['1-4'].scheduled.error).toBeUndefined();
     expect(store.get('scheduled:merges')).toEqual([{ pageId: '1', proposalId: '1-4' }]);
     expect(store.get('receipts:1').map((r) => r.version)).toEqual([2, 3]);
+  });
+
+  it('does not publish for someone who lost edit permission after scheduling, and says why', async () => {
+    const { publishDue } = await import('../src/index.js');
+    store.clear(); writes.length = 0; editors.delete('sam');
+    const e = scheduled(make('1-5', 'Gamma three.', 'Gamma now.', '2020-01-01'), '2020-01-01', '2019-12-05T00:00:00.000Z');
+    store.set('proposals:1', [e]);
+    store.set('scheduled:merges', [{ pageId: '1', proposalId: '1-5' }]);
+    await publishDue();
+    editors.add('sam');
+    expect(writes).toEqual([]);
+    expect(store.get('proposals:1')[0].merged).toBeFalsy();
+    expect(store.get('proposals:1')[0].scheduled.error).toMatch(/can no longer edit this page/);
   });
 });

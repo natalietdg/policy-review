@@ -141,6 +141,7 @@ permissions:
   scopes:
     - read:confluence-user
     - read:content-details:confluence
+    - read:confluence-content.permission # asks whether a scheduler can still edit, or a Slack approver still see, a page the app acts on
     - read:page:confluence
     - write:page:confluence
     - delete:page:confluence

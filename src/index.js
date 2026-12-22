@@ -169,6 +169,17 @@ async function canEditPage(pageId) {
   } catch { return false; }
 }
 
+// Whether another account may read or update the page, asked as the app: true, false, or null when Confluence won't say.
+// Used where the app writes or records on someone's behalf without them in the request (scheduled publish, Slack approval).
+async function accountCan(pageId, accountId, operation) {
+  if (!accountId) return false;
+  try {
+    const res = await api.asApp().requestConfluence(route`/wiki/rest/api/content/${pageId}/permission/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subject: { type: 'user', identifier: accountId }, operation }) });
+    if (!res.ok) return null;
+    return Boolean((await res.json()).hasPermission);
+  } catch { return null; }
+}
+
 // Who stands in for each reviewer today: the per-person delegate keys, read for the reviewers on hand.
 async function standingFor(reviewers) {
   const today = new Date().toISOString().slice(0, 10);
@@ -1483,6 +1494,16 @@ async function publishScheduled(deadline) {
           await writeProposals(pageId, base, proposals);
           continue;
         }
+        // The app writes as itself on the date, so the person it publishes for must still be able to edit the page.
+        const canEdit = await accountCan(pageId, stored.scheduled.byId, 'update');
+        if (canEdit === null) { await retryLater('Confluence did not answer the edit-permission check'); break; }
+        if (!canEdit) {
+          const error = `${stored.scheduled.by} can no longer edit this page, so it was not published on their behalf`;
+          await tellNotRun(stored, error, page.title);
+          proposals[i] = { ...stored, scheduled: { ...stored.scheduled, error } };
+          await writeProposals(pageId, base, proposals);
+          continue;
+        }
         const { proposal: p, conflicts } = (await writtenVersion(stored, page, api.asApp())) ? { proposal: stored, conflicts: [] } : rebaseClean(stored, page);
         const result = conflicts.length
           ? { error: conflictError(conflicts) ?? `The page moved to version ${page.version} before the effective date and ${conflicts.length} sentence${conflicts.length === 1 ? '' : 's'} this change edits ${conflicts.length === 1 ? 'is' : 'are'} no longer on it; reword it and approve again.` }
@@ -1756,6 +1777,10 @@ async function approveFromSlack(person, { pageId, proposalId, revision }) {
   const found = reviewerFor(p, person.accountId, await standingFor(p.reviewers));
   if (!found) return { error: `Only a named approver can approve. Approvers: ${names(p.reviewers)}.` };
   const { reviewer } = found;
+  // Slack approvals are recorded by the app, so the approver must still be able to see the page in Confluence.
+  const canView = await accountCan(pageId, person.accountId, 'read');
+  if (canView === null) return { error: 'Confluence did not answer the access check; try again in a minute.' };
+  if (!canView) return { error: 'You no longer have access to this page in Confluence, so your approval was not recorded.' };
   if (selfApprovalBlocked(p, person.accountId)) return { error: 'You proposed this change; the other approvers decide.' };
   if (delegateSelfApproval(p, person.accountId, found)) return { error: 'You proposed this change, so you cannot approve it for the person you stand in for. They approve it themselves.' };
   if (p.merged || p.scheduled || p.withdrawn) return { error: 'This change is already published, scheduled or withdrawn.' };
